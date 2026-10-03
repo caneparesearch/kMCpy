@@ -36,6 +36,9 @@ logger = logging.getLogger(__name__)
 # Largest distance (Angstrom) between a local-environment site and the atom read
 # onto it from an NEB endpoint; relaxed endpoints move atoms by a few tenths.
 NEB_SITE_TOLERANCE = 1.0
+# Largest relative difference between an NEB cell and the nearest supercell of
+# the model's lattice: DFT cell parameters differ from the CIF by a few percent.
+NEB_CELL_TOLERANCE = 0.05
 logging.getLogger('pymatgen').setLevel(logging.WARNING)
 logging.getLogger('numba').setLevel(logging.WARNING)
 
@@ -65,6 +68,8 @@ class LocalClusterExpansion(BaseModel):
         # Cartesian rotations of the crystal's symmetry (identity first), used
         # to read environments of symmetry-equivalent sites from NEB cells.
         self.symmetry_rotations: list[list[list[float]]] | None = None
+        # Lattice vectors (rows, Angstrom) of the cell the model was built on.
+        self.reference_lattice: list[list[float]] | None = None
 
         # Clusters and correlation-vector terms.
         self.clusters: list[Cluster] | None = None  # build() only
@@ -176,6 +181,7 @@ class LocalClusterExpansion(BaseModel):
             for index in local_lattice_structure.site_indices
         ]
         self.symmetry_rotations = _symmetry_rotations(local_lattice_structure.template_structure)
+        self.reference_lattice = local_lattice_structure.template_structure.lattice.matrix.tolist()
         self.basis = local_lattice_structure.basis
         self.local_site_order = local_lattice_structure.local_site_order
         self.local_environment_signature = (
@@ -229,6 +235,7 @@ class LocalClusterExpansion(BaseModel):
         "local_environment_hash",
         "local_allowed_species",
         "symmetry_rotations",
+        "reference_lattice",
     })
     # Older payload keys: renamed, or no longer used by the model.
     RENAMED_PAYLOAD_KEYS = {"MigrationUnit_structure": "migration_unit_structure"}
@@ -303,6 +310,7 @@ class LocalClusterExpansion(BaseModel):
         if data.get("local_allowed_species") is not None:
             obj.local_allowed_species = [list(allowed) for allowed in data["local_allowed_species"]]
         obj.symmetry_rotations = data.get("symmetry_rotations")
+        obj.reference_lattice = data.get("reference_lattice")
 
         obj.correlation_fingerprints = data.get("correlation_fingerprints")
         if obj.orbits is not None:
@@ -579,6 +587,7 @@ class LocalClusterExpansion(BaseModel):
         away from that end (the model's orientation) and -1 if it hops
         towards it.
         """
+        self.check_cell(entry.initial, name=entry.name)
         moving_site = entry.moving_site
         problems = []
         for structure, direction in ((entry.initial, 1), (entry.final, -1)):
@@ -589,9 +598,30 @@ class LocalClusterExpansion(BaseModel):
         raise ValueError(
             f"NEB entry {entry.name!r} does not fit the local environment at either "
             f"end of its hop (initial end: {problems[0]}; final end: {problems[1]}). "
-            "Check that it is the same kind of hop and that its cell has the "
-            "orientation of the lattice."
+            "Check that it is the same kind of hop as the model's."
         )
+
+    def check_cell(self, structure: Structure, name: str = "") -> None:
+        """Raise unless ``structure``'s cell is a supercell of the model's lattice, unrotated.
+
+        The cell vectors must be whole-number combinations of the lattice
+        vectors (any supercell, including non-diagonal ones), within
+        ``NEB_CELL_TOLERANCE`` to allow for DFT lattice parameters. A rotated
+        cell gives non-whole numbers and is rejected.
+        """
+        if self.reference_lattice is None:
+            return
+        reference = np.asarray(self.reference_lattice, dtype=float)
+        cell = structure.lattice.matrix
+        multiples = np.round(cell @ np.linalg.inv(reference))
+        mismatch = np.linalg.norm(cell - multiples @ reference) / np.linalg.norm(cell)
+        if abs(np.linalg.det(multiples)) < 0.5 or mismatch > NEB_CELL_TOLERANCE:
+            raise ValueError(
+                f"NEB entry {name!r}: its cell is not a supercell of the model's "
+                f"lattice in the same orientation (off by {100 * mismatch:.0f}%). "
+                "Build NEB cells from the lattice (e.g. with make_supercell), or "
+                "rotate them back to the lattice's orientation."
+            )
 
     def correlations(self, occupation) -> np.ndarray:
         """Correlation vector of a local occupation (see :meth:`local_states`)."""
@@ -1117,6 +1147,8 @@ class LocalClusterExpansion(BaseModel):
             payload["local_allowed_species"] = self.local_allowed_species
         if self.symmetry_rotations is not None:
             payload["symmetry_rotations"] = self.symmetry_rotations
+        if self.reference_lattice is not None:
+            payload["reference_lattice"] = self.reference_lattice
         return payload
 
 

@@ -203,33 +203,65 @@ class LatticeStructure(ABC):
                 occupations[site] = states[site].index("X")
         return occupations
 
-    def structure_from_occupations(self, occupations: Sequence[int]) -> Structure:
-        """Return the ordered supercell structure for active-site occupations.
+    def as_structure(self) -> Structure:
+        """The simulated cell as a pymatgen ``Structure``, with what each site may hold.
 
-        Vacancies are left out; fixed sites keep their species.
+        A site that can hold several species is disordered, with equal
+        occupancies (Na or vacancy -> ``Na: 0.5``; Si or P -> ``Si: 0.5, P: 0.5``;
+        a vacancy is the missing occupancy). Fixed sites are ordered, so a
+        lattice without variable sites gives an ordered structure. The cell is
+        repeated by ``supercell_shape``; CIF site labels are kept.
+
+        ``LatticeStructure(lattice.as_structure())`` describes the same
+        sites again (when the vacancy is listed last in ``site_mapping``).
         """
+        return self._as_structure(None)
+
+    def from_occupations(self, occupations: Sequence[int]) -> Structure:
+        """One configuration as an ordered pymatgen ``Structure``.
+
+        ``occupations`` has one state index per active site (e.g.
+        ``tracker.state.occupations``). Vacancies are left out; the other
+        sites are in the order of :meth:`as_structure`. The reverse is
+        :meth:`occupations_from_structure`.
+        """
+        return self._as_structure(occupations)
+
+    def _as_structure(self, occupations: Sequence[int] | None) -> Structure:
         order = self.active_site_order
+        if order is None:  # no variable sites
+            if occupations:
+                raise ValueError("This lattice has no active sites to occupy")
+            structure = self.template_structure.copy()
+            structure.make_supercell(self.supercell_shape)
+            return _without_internal_properties(structure)
+
         states = order.allowed_species_by_active_site
-        if len(occupations) != len(states):
+        if occupations is not None and len(occupations) != len(states):
             raise ValueError(
                 f"Expected {len(states)} occupations for this supercell, got {len(occupations)}"
             )
         structure = order.full_structure_with_properties()
         vacancies = []
-        for site, (original, occupation) in enumerate(zip(order.active_to_original, occupations)):
-            label = states[site][int(occupation)]
-            if is_vacancy_species(label):
-                vacancies.append(original)
+        for site, original in enumerate(order.active_to_original):
+            template_specie = structure[original].specie
+            if occupations is None:
+                # Keep the template species (with its oxidation state) for its own label.
+                share = 1.0 / len(states[site])
+                species = {
+                    template_specie if label == species_label(template_specie) else normalize_species(label): share
+                    for label in states[site]
+                    if label != "X"
+                }
             else:
-                structure.replace(
-                    original,
-                    normalize_species(label),
-                    properties=structure[original].properties,
-                )
+                label = states[site][int(occupations[site])]
+                if is_vacancy_species(label):
+                    vacancies.append(original)
+                    continue
+                species = template_specie if label == species_label(template_specie) else normalize_species(label)
+            structure.replace(original, species, properties=structure[original].properties)
         structure.remove_sites(vacancies)
-        for name in [key for key in structure.site_properties if key.startswith("_kmcpy_")]:
-            structure.remove_site_property(name)
-        return structure
+        return _without_internal_properties(structure)
 
     def get_active_site_order(self, supercell_shape=None):
         """Return the compact active-site order (of ``supercell_shape``, default this supercell)."""
@@ -595,3 +627,8 @@ def _with_site_labels(structure: Structure) -> Structure:
     structure.add_site_property("wyckoff_sequence", sequence)
     return structure
 
+
+def _without_internal_properties(structure: Structure) -> Structure:
+    for name in [key for key in structure.site_properties if key.startswith("_kmcpy_")]:
+        structure.remove_site_property(name)
+    return structure

@@ -46,10 +46,15 @@ it into the simulated supercell, and from it comes the order of the active sites
 files, models, and states are checked against it, so they cannot silently refer
 to a different cell.
 
-A run takes and returns ordered structures as well: `state=` accepts a pymatgen
-`Structure` with one configuration (each active site matched by position, empty
-sites read as vacancies), and `lattice.structure_from_occupations(
-tracker.state.occupations)` turns the occupations back into a structure.
+Conversions to pymatgen structures:
+
+- `lattice.as_structure()`: the simulated cell with every site and what it
+  may hold (disordered sites with equal occupancies, fixed sites ordered), for
+  example to check the setup or write it as a CIF;
+- `lattice.from_occupations(tracker.state.occupations)`: that configuration,
+  ordered;
+- `state=` accepts an ordered pymatgen `Structure` (each active site matched by
+  position, empty sites read as vacancies).
 
 Each slot accepts files or objects:
 

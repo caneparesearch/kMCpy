@@ -130,10 +130,50 @@ def test_entries_read_like_the_structure_route(lattice, pairs):
 
 
 @pytest.mark.unit
+def test_neb_cell_must_be_an_unrotated_supercell(model, pairs):
+    lce = model.kra_model
+    pair = pairs[1]
+    expected = lce.correlations(lce.match_neb_entry(NEBEntry(pair.initial, pair.final, [0, 0.3, 0]))[0])
+
+    def remake(structure, matrix):
+        return Structure(Lattice(matrix), structure.species, structure.frac_coords)
+
+    # Accepted: a non-diagonal supercell, and a DFT-strained cell (+2%).
+    for transform in ([[1, 1, 0], [-1, 1, 0], [0, 0, 1]], np.eye(3) * 1.02):
+        initial, final = pair.initial.copy(), pair.final.copy()
+        if np.allclose(transform, np.round(transform)):
+            initial.make_supercell(transform)
+            final.make_supercell(transform)
+        else:
+            initial = remake(initial, initial.lattice.matrix @ transform)
+            final = remake(final, final.lattice.matrix @ transform)
+        states, _ = lce.match_neb_entry(NEBEntry(initial, final, [0, 0.3, 0]))
+        np.testing.assert_allclose(lce.correlations(states), expected)
+
+    # Rejected: the same cell rotated by 30 degrees about z.
+    angle = np.radians(30)
+    rotation = np.array([[np.cos(angle), -np.sin(angle), 0], [np.sin(angle), np.cos(angle), 0], [0, 0, 1]])
+    rotated = [remake(structure, structure.lattice.matrix @ rotation.T) for structure in (pair.initial, pair.final)]
+    with pytest.raises(ValueError, match="'turned': its cell is not a supercell .* same orientation"):
+        lce.match_neb_entry(NEBEntry(*rotated, [0, 0.3, 0], name="turned"))
+
+
+@pytest.mark.unit
 def test_entry_of_another_hop_type_is_rejected(model, pairs):
-    entry = two_atom_entry(name="nacl")
-    with pytest.raises(ValueError, match="'nacl' does not fit the local environment"):
-        model.kra_model.match_neb_entry(entry)
+    # A hop between two neighboring Na2 sites, in the right cell.
+    lce = model.kra_model
+    pair = pairs[0]
+    na = [i for i, site in enumerate(pair.final) if site.specie.symbol == "Na"]
+    moving = max(na, key=lambda i: pair.initial[i].distance(pair.final[i]))
+    others = [i for i in na if i != moving]
+    initial = pair.final.copy()
+    final = pair.final.copy()
+    target = min(others, key=lambda i: initial[moving].distance(initial[i]))
+    final.replace(moving, initial[moving].species, coords=(initial[moving].frac_coords + initial[target].frac_coords) / 2)
+    with pytest.raises(ValueError, match="'other' does not fit the local environment"):
+        lce.match_neb_entry(NEBEntry(initial, final, [0, 0.3, 0], name="other"))
+    with pytest.raises(ValueError, match="not a supercell"):
+        lce.match_neb_entry(two_atom_entry(name="nacl"))
 
 
 @pytest.mark.integration
@@ -201,7 +241,7 @@ def test_fitted_model_matches_kmc_evaluation(lattice, model, entries):
         start, end = event.mobile_ion_indices
         occupations = [int(rng.integers(len(states))) for states in allowed]
         occupations[start], occupations[end] = allowed[start].index("Na"), allowed[end].index("X")
-        initial = supercell.structure_from_occupations(occupations)
+        initial = supercell.from_occupations(occupations)
         moving = next(i for i, site in enumerate(initial) if site.distance(positions[start]) < 1e-6)
         final = initial.copy()
         final.replace(moving, initial[moving].species, coords=positions[end].frac_coords)

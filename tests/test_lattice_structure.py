@@ -72,11 +72,31 @@ def test_occupations_and_ordered_structures_round_trip(disordered):
     supercell = LatticeStructure(disordered).make_supercell((2, 1, 1))
     occupations = [0, 1, 1, 0]  # Li, vacancy, P, Si
 
-    structure = supercell.structure_from_occupations(occupations)
+    structure = supercell.from_occupations(occupations)
 
     assert structure.is_ordered
     assert structure.composition.as_dict() == {"Li": 1, "P": 1, "Si": 1, "O": 2}
     assert supercell.occupations_from_structure(structure) == occupations
+
+
+@pytest.mark.unit
+def test_as_structure_shows_what_each_site_may_hold(disordered):
+    lattice = LatticeStructure(disordered)
+    structure = lattice.as_structure()
+
+    assert not structure.is_ordered
+    assert [dict((str(k), v) for k, v in site.species.items()) for site in structure] == [
+        {"Li": 0.5}, {"Si": 0.5, "P": 0.5}, {"O": 1.0}
+    ]
+    # The same lattice again, and the supercell repeated.
+    back = LatticeStructure(structure)
+    assert back.site_mapping == lattice.site_mapping
+    assert back.n_active_sites == lattice.n_active_sites
+    assert len(lattice.make_supercell((2, 1, 1), in_place=False).as_structure()) == 2 * len(structure)
+
+    # A lattice without variable sites gives an ordered structure.
+    ordered = Structure(disordered.lattice, ["Li", "Si", "O"], disordered.frac_coords)
+    assert LatticeStructure(ordered).as_structure().is_ordered
 
 
 @pytest.mark.unit
@@ -109,7 +129,7 @@ def test_ordered_structure_is_an_initial_state(disordered, tmp_path):
     )
 
     from_structure = kmcpy.Simulation(
-        supercell, state=supercell.structure_from_occupations(occupations), **settings
+        supercell, state=supercell.from_occupations(occupations), **settings
     ).build()
     from_list = kmcpy.Simulation(supercell, state=occupations, **settings).build()
 

@@ -90,9 +90,12 @@ When the model is fitted, it reads each entry locally:
 3. Each local site takes the species of the atom within 1 angstrom of it, or
    is vacant if there is none, so relaxed endpoints work.
 
-NEB cells can be any supercell with the orientation of the lattice; hops
-around symmetry-equivalent sites are read through the crystal's symmetry. An
-entry that does not fit (another kind of hop, or a rotated cell) is reported
-by name.
+NEB cells can be any supercell of the lattice, also non-diagonal ones, with
+DFT lattice parameters a few percent off the CIF. They must keep the lattice's
+orientation: build them from the lattice (e.g. with `make_supercell`) rather
+than re-orienting them in another program. Each cell is checked first, and a
+rotated cell, or an entry that does not fit (another kind of hop), is
+reported by name. Hops around symmetry-equivalent sites are read through the
+crystal's symmetry.
 
 Next: [Fit A Local Cluster Expansion](lce_fitting.md).

@@ -51,12 +51,14 @@
     stored and serialized. It replaces the old `make_supercell(sc_matrix)`,
     which expanded the template in place without updating the active-site
     order; `get_structure_from_occ` is replaced by
-    `structure_from_occupations`. The CIF path and `primitive` flag are loading options and
+    `from_occupations(occupations)`. The CIF path and `primitive` flag are loading options and
     are not stored.
-  - `occupations_from_structure(structure)` and
-    `structure_from_occupations(occupations)` convert between active-site
-    occupations and ordered pymatgen structures, so `Simulation(state=...)`
-    also accepts an ordered `Structure`.
+  - `as_structure()` returns the simulated cell as a pymatgen
+    `Structure`: sites that can hold several species are disordered with
+    equal occupancies, fixed sites ordered. `from_occupations(occupations)`
+    returns one configuration, ordered; `occupations_from_structure(structure)`
+    is the reverse, so `Simulation(state=...)` also accepts an ordered
+    `Structure`.
   - Plain pymatgen structures get default `label`/`local_index`/
     `wyckoff_sequence` site properties, so they can generate events like
     CIF-loaded structures.
@@ -88,7 +90,9 @@
     choice can be one value or `{"kra": ..., "site": ...}`.
   - Entries are read locally around the hop: NEB cells can be relaxed, any
     supercell, and run in either direction; hops around symmetry-equivalent
-    sites are read through the crystal's symmetry. The fitted model gives the
+    sites are read through the crystal's symmetry. Each NEB cell is first
+    checked to be a supercell of the model's lattice in the same orientation
+    (within 5% for DFT lattice parameters); rotated cells are rejected. The fitted model gives the
     same E_KRA and dE for a configuration as the kMC evaluation of the
     matching event.
   - `model.json` stores the entries and the report of the last fit, so a
