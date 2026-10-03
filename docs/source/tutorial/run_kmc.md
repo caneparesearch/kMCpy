@@ -60,7 +60,7 @@ Each slot accepts files or objects:
 
 | Slot | Accepts |
 |---|---|
-| `events` | an event-file path, an `EventLib`, or a generator such as `kmcpy.HopEvents(cutoff=4.0)` |
+| `events` | an event-file path, an `EventLib`, or a generator such as `kmcpy.HopEvents(cutoff=4.0)`; leave it out for a model from `CompositeLCEModel.build`, which brings its own hop |
 | `model` | a model-file path of any registered type, or a model object such as `LocalBarrierModel` or `CompositeLCEModel` |
 | `state` | an initial-state file path, a `State`, a list of active-site occupations, or a builder such as `kmcpy.RandomOccupation({"Na": 0.75})` |
 

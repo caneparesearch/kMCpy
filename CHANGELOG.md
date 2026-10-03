@@ -97,6 +97,11 @@
     matching event.
   - `model.json` stores the entries and the report of the last fit, so a
     loaded model can be refitted with more entries.
+  - The built model records its hop (`Na1 -> Na2`, `hop_to` inferred or
+    given) and local environment: `model.endpoint_pairs(cell, ...)` lists NEB
+    endpoints for that hop in the unit cell or a supercell, and
+    `Simulation(...)` / input files need no `events` for it
+    (`model.hop_events()` generates matching events).
   - `LocalClusterExpansion.fit_data(correlation_matrix, targets, alpha=...)`
     fits arrays in memory (`LCEFitter.fit_arrays` is the shared core of the
     file-based `fit`).

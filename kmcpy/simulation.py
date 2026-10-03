@@ -8,7 +8,9 @@ component per slot; any component that fits the slot can be used:
 Slot      Accepts                                                    Built-in options
 ========  =========================================================  ==========================
 events    ``EventLib``, an event-file path, or an object with        :class:`HopEvents`
-          ``generate(lattice_structure) -> EventLib``
+          ``generate(lattice_structure) -> EventLib``; may be
+          omitted for a model that records its hop
+          (``CompositeLCEModel.build``)
 model     a rate model object (``compute_probability``) or a         ``LocalBarrierModel``,
           model-file path (any registered model type)                ``CompositeLCEModel``, ...
 state     an ordered pymatgen ``Structure`` (one configuration),     :class:`RandomOccupation`
@@ -241,7 +243,9 @@ class Simulation:
     Parameters:
         lattice_structure: The simulated supercell (``LatticeStructure``,
             see ``LatticeStructure.make_supercell``).
-        events: Event slot (see the module docstring).
+        events: Event slot (see the module docstring). ``None`` (the
+            default) uses the events of the model's own hop, for a model from
+            ``CompositeLCEModel.build``.
         model: Rate-model slot.
         state: Initial-state slot.
         output_dir: Default result folder for :meth:`run`.
@@ -264,9 +268,9 @@ class Simulation:
         self,
         lattice_structure: LatticeStructure,
         *,
-        events: Any,
         model: Any,
         state: Any,
+        events: Any = None,
         output_dir: str | Path | None = None,
         **settings: Any,
     ) -> None:
@@ -301,6 +305,7 @@ class Simulation:
             **settings,
         )
         self._event_lib: EventLib | None = None
+        self._model = None
         self._attachments: list[tuple[Callable, dict[str, Any]]] = []
 
     def attach(self, func: Callable, **kwargs: Any) -> "Simulation":
@@ -311,8 +316,24 @@ class Simulation:
     def event_lib(self) -> EventLib:
         """Return the event library, generating or loading it once."""
         if self._event_lib is None:
-            self._event_lib = _resolve_events(self.events, self.lattice_structure)
+            events = self.events
+            if events is None:
+                hop_events = getattr(self.model_object(), "hop_events", None)
+                events = hop_events() if callable(hop_events) else None
+                if events is None:
+                    raise ValueError(
+                        "events= is needed: this model does not record its hop. Pass "
+                        "events=kmcpy.HopEvents(...) or an event file, or build the "
+                        "model with CompositeLCEModel.build(...)."
+                    )
+            self._event_lib = _resolve_events(events, self.lattice_structure)
         return self._event_lib
+
+    def model_object(self):
+        """Return the rate model, loading it once if it was given as a file."""
+        if self._model is None:
+            self._model = _resolve_model(self.model)
+        return self._model
 
     def build(self) -> KMC:
         """Assemble a ready-to-run ``KMC`` with a fresh copy of the initial state."""
@@ -323,7 +344,7 @@ class Simulation:
             self._derive_hop_distance = False
         kmc = KMC.from_parts(
             self.lattice_structure,
-            _resolve_model(self.model),
+            self.model_object(),
             self.event_lib(),
             _resolve_state(self.state, self.lattice_structure),
             self.config,
@@ -366,7 +387,11 @@ class Simulation:
         output_dir = run.pop("output_dir", None)
         return cls(
             lattice_structure,
-            events=_component_from_spec(data["events"], EVENT_SOURCES, base),
+            events=(
+                _component_from_spec(data["events"], EVENT_SOURCES, base)
+                if data.get("events") is not None
+                else None
+            ),
             model=_model_from_spec(data["model"], base),
             state=_state_from_spec(data["state"], base),
             output_dir=_resolve_path(output_dir, base) if output_dir is not None else None,
@@ -390,7 +415,7 @@ def validate_simulation_input(data: Mapping[str, Any]) -> None:
     unknown = sorted(set(data) - set(SIMULATION_SECTIONS))
     if unknown:
         raise ValueError(f"Unknown simulation input sections: {unknown}. Expected {list(SIMULATION_SECTIONS)}")
-    missing = [section for section in ("lattice_structure", "events", "model", "state") if section not in data]
+    missing = [section for section in ("lattice_structure", "model", "state") if section not in data]
     if missing:
         raise ValueError(f"Simulation input is missing sections: {missing}")
 
@@ -404,7 +429,7 @@ def validate_simulation_input(data: Mapping[str, Any]) -> None:
         )
 
     for section, registry in (("events", EVENT_SOURCES), ("state", STATE_BUILDERS)):
-        spec = data[section]
+        spec = data.get(section)
         if isinstance(spec, Mapping) and "type" in spec and spec["type"] not in registry:
             raise ValueError(f"Unknown {section} type {spec['type']!r}. Available: {sorted(registry)}")
     model = data["model"]

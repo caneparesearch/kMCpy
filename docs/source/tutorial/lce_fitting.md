@@ -62,7 +62,6 @@ call, the cluster space stays the same.
 ```python
 simulation = kmcpy.Simulation(
     lattice.make_supercell((2, 1, 1), in_place=False),
-    events=kmcpy.HopEvents(cutoff=4.0, labels=("Na1", "Na2")),
     model="model.json",
     state=kmcpy.RandomOccupation({"Na": 0.75, "P": 0.5}, seed=1),
     temperature=600.0,
@@ -70,9 +69,11 @@ simulation = kmcpy.Simulation(
 )
 ```
 
-The events must use the model's local environment (same center and cutoff);
-the simulation checks this when it starts and stops with an error if they
-differ.
+No `events=` is needed: the model records its hop (`Na1 -> Na2`) and local
+environment, and the simulation generates the matching events
+(`model.hop_events()`). If you pass events yourself, they must use the same
+environment; the simulation checks this when it starts. In an input file,
+leave out the `events:` section the same way.
 
 ## Cluster, Orbit, Correlation
 

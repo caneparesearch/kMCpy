@@ -272,3 +272,45 @@ def test_built_model_runs_kmc_and_rejects_other_environments(lattice, model, ent
     with_center.fit(entries, alpha=0.01)
     with pytest.raises(ValueError, match="has 12 local sites but the model"):
         kmcpy.Simulation(supercell, events=kmcpy.HopEvents(**NASICON_EVENTS), model=with_center, **run).build()
+
+
+@pytest.mark.integration
+def test_model_records_its_hop_and_generates_matching_events(lattice, model, entries, tmp_path):
+    assert model.environment == {"center": "Na1", "hop_to": "Na2", "cutoff": 4.0}
+    supercell = lattice.make_supercell((2, 1, 1), in_place=False)
+    from_model = model.hop_events().generate(supercell)
+    by_hand = kmcpy.HopEvents(cutoff=4.0, labels=("Na1", "Na2")).generate(supercell)
+    assert [e.mobile_ion_indices for e in from_model.events] == [e.mobile_ion_indices for e in by_hand.events]
+
+    # NEB endpoints for the model's hop, in the unit cell and in a supercell.
+    for cell in (lattice, lattice.make_supercell((2, 2, 1), in_place=False)):
+        pair = model.endpoint_pairs(cell, variable_species=["Si", "P"], max_results=2)[1]
+        assert model.kra_model.match_neb_entry(NEBEntry(pair.initial, pair.final, [0, 0.3, 0]))[1] == 1
+
+    # The simulation takes the events from the model; the hop survives model.json.
+    model.fit(entries, alpha=0.01)
+    model.to(tmp_path / "model.json")
+    assert kmcpy.BaseModel.load(tmp_path / "model.json").environment == model.environment
+    run = dict(state=kmcpy.RandomOccupation({"Na": 0.75, "P": 0.5}, seed=1),
+               temperature=600.0, kmc_passes=1, equilibration_passes=0, random_seed=1)
+    simulation = kmcpy.Simulation(supercell, model=tmp_path / "model.json", **run)
+    assert len(simulation.build().event_lib) == len(by_hand)
+
+    # Same from an input file without an events section.
+    (tmp_path / "nasicon.cif").write_text(CIF.read_text())
+    (tmp_path / "input.yaml").write_text(
+        "lattice_structure:\n"
+        "  structure: nasicon.cif\n"
+        "  site_mapping: {Na: [Na, X], Si: [Si, P]}\n"
+        "  supercell_shape: [2, 1, 1]\n"
+        "  primitive: true\n"
+        "model: model.json\n"
+        "state: {type: random, fractions: {Na: 0.75, P: 0.5}, seed: 1}\n"
+        "run: {temperature: 600.0, kmc_passes: 1, equilibration_passes: 0, random_seed: 1}\n"
+    )
+    assert len(kmcpy.Simulation.from_file(tmp_path / "input.yaml").build().event_lib) == len(by_hand)
+
+    # A model that does not record its hop needs events.
+    legacy = kmcpy.Simulation(supercell, model=CIF.parent / "input" / "model.json", **run)
+    with pytest.raises(ValueError, match="events= is needed"):
+        legacy.build()

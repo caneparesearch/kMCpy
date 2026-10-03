@@ -59,6 +59,7 @@ def build_simulation_template() -> str:
         # Events: an event file, or a generator, for example
         #   events: {type: hop, cutoff: 4.0}                       # Angstrom
         #   events: {type: hop, cutoffs: [[Li+, Li+, 4.0]], labels: [Li1, Li2]}
+        # Leave it out for a model from CompositeLCEModel.build (it brings its hop).
         events: path/to/events.json
 
         # Rate model: a model file of any registered type, or inline parameters

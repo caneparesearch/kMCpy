@@ -10,34 +10,29 @@ page chooses which NEB calculations to run and reads their results as
 
 ## Choose Configurations
 
-[`LocalEnvironmentEnumerator`](../modules/local_environment_enumerator.rst)
-generates ordered configurations of the local environment around one hop and
-turns each into an initial/final pair of structures for an NEB calculation:
+The model knows its hop (`Na1 -> Na2`) and local environment, so it can list
+configurations of that environment as initial/final structures for NEB
+calculations:
 
 ```python
-from kmcpy.structure import LocalEnvironmentEnumerator
-
-pairs = LocalEnvironmentEnumerator(lattice).endpoint_pairs(
-    mobile_ion_indices=(0, 4),   # the hop: active-site indices of its two ends
-    center=0,                    # the model's center site
-    cutoff=4.0,                  # the model's cutoff
-    variable_species=["Si", "P"],
-    max_results=20,
-)
+supercell = lattice.make_supercell((2, 2, 1), in_place=False)   # or the unit cell `lattice`
+pairs = model.endpoint_pairs(supercell, variable_species=["Si", "P"], max_results=20)
 for index, pair in enumerate(pairs):
     pair.initial.to(f"neb/{index:03d}/initial.vasp")
     pair.final.to(f"neb/{index:03d}/final.vasp")
 ```
 
-- `mobile_ion_indices`: active-site indices of the two hop ends; the first is
-  the center end (the `Na1` site for a `center="Na1"` model).
+- The first argument is the cell of the NEB calculations: the unit cell or a
+  supercell. Both endpoints have the same atom order.
 - `variable_species`: species to vary on the local sites; `species_counts`
   (e.g. `{"Si": 2, "P": 1}`) fixes the composition.
 - `max_results`: safety limit on the number of configurations.
 
 kMCpy prepares the ordered endpoints; it does not write VASP inputs or
-interpolate images. You can also build NEB cells yourself, for example as a
-larger supercell: only the local environment around the hop is used.
+interpolate images. You can also build NEB cells yourself: only the local
+environment around the hop is used. For full control over the enumeration,
+use [`LocalEnvironmentEnumerator`](../modules/local_environment_enumerator.rst)
+directly.
 
 For more options, see [Enumerate Local Environments](../howto/local_environment_enumeration.md).
 

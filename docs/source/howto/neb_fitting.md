@@ -23,18 +23,9 @@ lattice; only the local environment around the hop matters.
   whole-number combinations of the model's lattice vectors (any supercell,
   including non-diagonal ones), within 5% to allow for DFT lattice
   parameters. A rotated cell gives non-whole numbers and is rejected; the
-  origin does not matter. To make NEB endpoints in a larger cell with the
-  right orientation and the same atom order in both endpoints:
-
-  ```python
-  supercell = lattice.make_supercell((2, 2, 1), in_place=False)
-  pair = LocalEnvironmentEnumerator(supercell).endpoint_pair(occupations, (start, end))
-  pair.initial.to("neb/000/initial.vasp"); pair.final.to("neb/000/final.vasp")
-  ```
-
-  `occupations` is one state index per active site of the supercell and
-  `(start, end)` the hop's active sites, e.g. `event.mobile_ion_indices` of an
-  event from `kmcpy.HopEvents(...).generate(supercell)`.
+  origin does not matter. `model.endpoint_pairs(lattice.make_supercell((2, 2, 1),
+  in_place=False), ...)` makes NEB endpoints in a larger cell with the right
+  orientation and the same atom order in both endpoints.
 - **Symmetry**: environments of symmetry-equivalent sites are read through
   the crystal's symmetry rotations.
 

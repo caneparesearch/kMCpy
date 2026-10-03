@@ -118,7 +118,13 @@ The arguments:
   size in angstrom; sizes not listed are not used. Point clusters are always
   included. `{"kra": {...}, "site": {...}}` gives the two parts different
   clusters.
+- `hop_to`: label of the hop's other end (`"Na2"`). By default it is the
+  label of the sites around the center that can be vacant, if there is one.
 - `site=False`: build only the KRA part (no site-energy term).
+
+The model records its hop and local environment. It lists NEB configurations
+for that hop (`model.endpoint_pairs(...)`) and generates matching events, so
+a simulation with this model needs no `events=`.
 
 The model uses the local-site order of the event generator, so it lines up
 with events from `kmcpy.HopEvents`; the simulation checks this when it starts.
