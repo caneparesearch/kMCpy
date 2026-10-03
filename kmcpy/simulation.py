@@ -13,7 +13,7 @@ events    ``EventLib``, an event-file path, or an object with        :class:`Hop
           (``CompositeLCEModel.build``)
 model     a rate model object (``compute_probability``) or a         ``LocalBarrierModel``,
           model-file path (any registered model type)                ``CompositeLCEModel``, ...
-state     an ordered pymatgen ``Structure`` (one configuration),     :class:`RandomOccupation`
+state     an ordered pymatgen ``Structure`` (one configuration),     ``lattice.random_occupations``
           ``State``, an initial-state file path, a list of active-
           site occupations, or an object with
           ``build(lattice_structure) -> State``
@@ -29,7 +29,7 @@ Example::
         lattice,
         events=kmcpy.HopEvents(cutoff=4.0),
         model=kmcpy.LocalBarrierModel.constant_barrier(300.0),
-        state=kmcpy.RandomOccupation({"Na": 0.75}, seed=1),
+        state=lattice.random_occupations({"Na": 0.75}, seed=1),
         temperature=298.0,
         kmc_passes=1000,
         random_seed=1,
@@ -71,7 +71,6 @@ from kmcpy.simulator.kmc import KMC
 from kmcpy.simulator.state import State
 from kmcpy.simulator.tracker import Tracker
 from kmcpy.structure.lattice_structure import LatticeStructure
-from kmcpy.structure.species import normalize_species, species_label
 
 # Configuration fields that Simulation takes from the lattice structure or the slots.
 _FIELDS_FROM_PARTS = {
@@ -191,22 +190,13 @@ class HopEvents:
 
 @register_state_builder("random")
 class RandomOccupation:
-    """State slot: random occupation with given species fractions.
+    """Input-file state ``{type: random, fractions: {...}, seed: ...}``.
 
-    Each entry ``species: fraction`` places ``species`` on that fraction
-    (rounded) of the active sites that allow it, chosen at random; the other
-    sites of that kind get their first allowed species other than ``species``.
-    Sites not covered by any entry keep their first allowed species. Use
-    ``"X"`` (or ``"Va"``) for vacancies.
-
-    Example: ``RandomOccupation({"Na": 0.75, "P": 0.5}, seed=1)`` fills 75% of
-    the Na/vacancy sites with Na and half of the Si/P sites with P.
+    In Python, pass ``lattice.random_occupations(fractions, seed=...)`` as the
+    state instead; see :meth:`LatticeStructure.random_occupations`.
     """
 
     def __init__(self, fractions: Mapping[str, float], seed: int | None = None) -> None:
-        for species, fraction in fractions.items():
-            if not 0.0 <= float(fraction) <= 1.0:
-                raise ValueError(f"Fraction for {species!r} must be between 0 and 1")
         self.fractions = dict(fractions)
         self.seed = seed
 
@@ -215,26 +205,7 @@ class RandomOccupation:
         return cls(**data)
 
     def build(self, lattice_structure: LatticeStructure) -> State:
-        allowed = lattice_structure.active_site_order.allowed_species_by_active_site
-        occupations = [0] * len(allowed)
-        rng = np.random.default_rng(self.seed)
-        for species, fraction in self.fractions.items():
-            token = species_label(normalize_species(species))
-            sites = [index for index, states in enumerate(allowed) if token in states]
-            if not sites:
-                raise ValueError(f"No active site allows species {species!r}")
-            chosen = set(
-                rng.choice(sites, size=round(float(fraction) * len(sites)), replace=False).tolist()
-            )
-            for index in sites:
-                states = allowed[index]
-                if index in chosen:
-                    occupations[index] = states.index(token)
-                else:
-                    occupations[index] = next(
-                        state for state, label in enumerate(states) if label != token
-                    )
-        return State(occupations=occupations)
+        return State(occupations=lattice_structure.random_occupations(self.fractions, self.seed))
 
 
 class Simulation:

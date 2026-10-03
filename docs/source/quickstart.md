@@ -34,7 +34,7 @@ simulation = kmcpy.Simulation(
     lattice,
     events=kmcpy.HopEvents(cutoff=4.0),                     # or an events.json path
     model=kmcpy.LocalBarrierModel.constant_barrier(300.0),  # or a model.json path
-    state=kmcpy.RandomOccupation({"Na": 0.75}, seed=1),     # or an initial-state path
+    state=lattice.random_occupations({"Na": 0.75}, seed=1), # or an initial-state path
     temperature=298.0,     # K
     kmc_passes=1000,
     random_seed=1,

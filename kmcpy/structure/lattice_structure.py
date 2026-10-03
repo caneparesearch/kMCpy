@@ -217,6 +217,39 @@ class LatticeStructure(ABC):
         """
         return self._as_structure(None)
 
+    def random_occupations(self, fractions: Mapping[str, float], seed: int | None = None) -> list[int]:
+        """Random occupations (one state index per active site) with given fractions.
+
+        Each ``species: fraction`` puts ``species`` on that fraction (rounded)
+        of the active sites that allow it, chosen at random; the other sites
+        of that kind get their first allowed species other than ``species``.
+        Sites not covered by any entry keep their first allowed species. Use
+        ``"X"`` (or ``"Va"``) for vacancies.
+
+        Example: ``supercell.random_occupations({"Na": 0.75, "P": 0.5}, seed=1)``
+        fills 75% of the Na/vacancy sites with Na and half of the Si/P sites
+        with P. Pass the result as a simulation's ``state``.
+        """
+        allowed = self.active_site_order.allowed_species_by_active_site
+        occupations = [0] * len(allowed)
+        rng = np.random.default_rng(seed)
+        for species, fraction in fractions.items():
+            if not 0.0 <= float(fraction) <= 1.0:
+                raise ValueError(f"Fraction for {species!r} must be between 0 and 1")
+            token = species_label(normalize_species(species))
+            sites = [index for index, states in enumerate(allowed) if token in states]
+            if not sites:
+                raise ValueError(f"No active site allows species {species!r}")
+            chosen = set(rng.choice(sites, size=round(float(fraction) * len(sites)), replace=False).tolist())
+            for index in sites:
+                states = allowed[index]
+                occupations[index] = (
+                    states.index(token)
+                    if index in chosen
+                    else next(state for state, label in enumerate(states) if label != token)
+                )
+        return occupations
+
     def from_occupations(self, occupations: Sequence[int]) -> Structure:
         """One configuration as an ordered pymatgen ``Structure``.
 

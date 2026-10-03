@@ -60,10 +60,11 @@ call, the cluster space stays the same.
 ## Use The Model
 
 ```python
+supercell = lattice.make_supercell((2, 1, 1), in_place=False)
 simulation = kmcpy.Simulation(
-    lattice.make_supercell((2, 1, 1), in_place=False),
+    supercell,
     model="model.json",
-    state=kmcpy.RandomOccupation({"Na": 0.75, "P": 0.5}, seed=1),
+    state=supercell.random_occupations({"Na": 0.75, "P": 0.5}, seed=1),
     temperature=600.0,
     kmc_passes=1000,
 )

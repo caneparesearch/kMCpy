@@ -30,11 +30,11 @@ def build_model(name: str):
     raise ValueError(f"Unknown model {name!r}")
 
 
-def build_state(na_fraction: float | None, seed: int):
+def build_state(lattice, na_fraction: float | None, seed: int):
     """The state slot: a stored initial state or a random occupation."""
     if na_fraction is None:
         return DATA / "input" / "initial_state.json"
-    return kmcpy.RandomOccupation({"Na": na_fraction}, seed=seed)
+    return lattice.random_occupations({"Na": na_fraction}, seed=seed)
 
 
 def main(argv=None):
@@ -62,7 +62,7 @@ def main(argv=None):
             labels=("Na1", "Na2"),
         ),
         model=build_model(args.model),
-        state=build_state(args.na_fraction, args.random_seed),
+        state=build_state(lattice, args.na_fraction, args.random_seed),
         temperature=args.temperature,
         attempt_frequency=5e12,
         equilibration_passes=1,

@@ -29,7 +29,8 @@
     `kmcpy.HopEvents(cutoff=...)`;
   - model: a model file of any registered type or a model object;
   - state: an initial-state file, a `State`, occupations, or a builder such as
-    `kmcpy.RandomOccupation({"Na": 0.75}, seed=...)`.
+    random occupations from `lattice.random_occupations({"Na": 0.75}, seed=...)`
+    (`state: {type: random, ...}` in input files).
   `Configuration`/`KMC.from_config` and input files keep working; both paths
   build the simulation through the new `KMC.from_parts`.
 - `Simulation` derives settings that previously had to be entered by hand,
@@ -53,6 +54,8 @@
     order; `get_structure_from_occ` is replaced by
     `from_occupations(occupations)`. The CIF path and `primitive` flag are loading options and
     are not stored.
+  - `random_occupations(fractions, seed=...)` places species on exact
+    fractions of their sites, as a random initial state.
   - `as_structure()` returns the simulated cell as a pymatgen
     `Structure`: sites that can hold several species are disordered with
     equal occupancies, fixed sites ordered. `from_occupations(occupations)`

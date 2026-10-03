@@ -25,7 +25,6 @@ from .structure.lattice_structure import LatticeStructure
 from .io.neb.entry import NEBEntry
 from .simulation import (
     HopEvents,
-    RandomOccupation,
     Simulation,
     register_event_source,
     register_state_builder,
@@ -42,7 +41,6 @@ __all__ = [
     "NEBEntry",
     "Simulation",
     "HopEvents",
-    "RandomOccupation",
     "register_model",
     "register_event_source",
     "register_state_builder",

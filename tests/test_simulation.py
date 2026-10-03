@@ -12,7 +12,7 @@ import kmcpy
 from kmcpy.cli.main import main as kmcpy_main
 from kmcpy.models.base import MODEL_FILETYPE, BaseModel
 from kmcpy.models.registry import MODEL_CLASS_REGISTRY
-from kmcpy.simulation import validate_simulation_input
+from kmcpy.simulation import RandomOccupation, validate_simulation_input
 from kmcpy.simulator.config import Configuration
 from kmcpy.simulator.kmc import KMC
 
@@ -84,7 +84,7 @@ def test_models_and_states_are_interchangeable(supercell, tmp_path):
         supercell,
         events=kmcpy.HopEvents(**NASICON_EVENTS),
         model=kmcpy.LocalBarrierModel.constant_barrier(300.0),
-        state=kmcpy.RandomOccupation({"Na": 0.5}, seed=3),
+        state=supercell.random_occupations({"Na": 0.5}, seed=3),
         temperature=600,
         kmc_passes=5,
         equilibration_passes=0,
@@ -98,17 +98,18 @@ def test_models_and_states_are_interchangeable(supercell, tmp_path):
 
 
 @pytest.mark.unit
-def test_random_occupation_places_exact_fractions(supercell):
-    state = kmcpy.RandomOccupation({"Na": 0.75, "P": 0.5}, seed=7).build(supercell)
+def test_random_occupations_place_exact_fractions(supercell):
+    occupations = supercell.random_occupations({"Na": 0.75, "P": 0.5}, seed=7)
     allowed = supercell.active_site_order.allowed_species_by_active_site
-    labels = [states[occupation] for states, occupation in zip(allowed, state.occupations)]
+    labels = [states[occupation] for states, occupation in zip(allowed, occupations)]
 
     assert labels.count("Na") == 12 and labels.count("X") == 4
     assert labels.count("P") == 6 and labels.count("Si") == 6
-    again = kmcpy.RandomOccupation({"Na": 0.75, "P": 0.5}, seed=7).build(supercell)
-    assert again.occupations == state.occupations
-    vacancies = kmcpy.RandomOccupation({"Va": 0.25}, seed=7).build(supercell)
-    assert sum(states[o] == "X" for states, o in zip(allowed, vacancies.occupations)) == 4
+    assert supercell.random_occupations({"Na": 0.75, "P": 0.5}, seed=7) == occupations
+    vacancies = supercell.random_occupations({"Va": 0.25}, seed=7)
+    assert sum(states[o] == "X" for states, o in zip(allowed, vacancies)) == 4
+    with pytest.raises(ValueError, match="between 0 and 1"):
+        supercell.random_occupations({"Na": 1.5})
 
 
 @pytest.mark.unit
@@ -234,7 +235,7 @@ run: {temperature: 600, kmc_passes: 3, equilibration_passes: 0, random_seed: 1}
     simulation = kmcpy.Simulation.from_file(tmp_path / "input.yaml")
 
     assert isinstance(simulation.model, kmcpy.LocalBarrierModel)
-    assert isinstance(simulation.state, kmcpy.RandomOccupation)
+    assert isinstance(simulation.state, RandomOccupation)
     simulation.run(output_dir=tmp_path / "out")
 
 
