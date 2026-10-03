@@ -28,6 +28,11 @@ BUILTIN_LOCAL_SITE_ORDERS = {
     },
 }
 
+# The order the event generator gives each event's local sites (species, then
+# x coordinate, center excluded); models evaluated on generated events use it.
+EVENT_SITE_ORDER = "nasicon_nat_commun_2022"
+
+
 @dataclass(frozen=True)
 class LocalSiteOrder(MSONable):
     """Rules that define a local occupation-vector sequence.

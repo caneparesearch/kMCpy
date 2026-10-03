@@ -1,96 +1,90 @@
 # Fit A Local Cluster Expansion
 
-This page starts after you have built the
-[`LocalClusterExpansion`](../modules/local_cluster_expansion.rst) in
-[Choose And Build A Model](models.md) and written fitting files with
-[`NEBDataLoader`](../modules/neb.rst) in [Local Environments And NEB Data](local_environments_neb.md).
+This page starts with the unfitted `model` from
+[Choose And Build A Model](models.md) and the NEB `entries` from
+[Local Environments And NEB Data](local_environments_neb.md). Fitting finds the
+coefficients (ECIs) of the cluster space the model already defines; it does
+not change the local environment or the clusters.
 
-Fitting does not decide the local environment. It only finds coefficients for
-the fixed feature order already defined by the LCE object.
+## Auto Mode
+
+```python
+report = model.fit(entries)
+print(report)
+model.to("model.json")
+```
+
+```text
+kra (e_kra): 40 entries, 7/19 non-zero ECIs, alpha = 0.398 (cross-validation)
+  RMSE = 6.1 meV, LOOCV = 9.4 meV
+  largest errors: neb/017 +21.0, neb/004 -14.2, ...
+site (delta_e): 40 entries, 9/19 non-zero ECIs, alpha = 0.0398 (cross-validation)
+  RMSE = 8.3 meV, LOOCV = 12.0 meV
+  largest errors: ...
+```
+
+The KRA part is fitted to `entry.e_kra` and the site part to `entry.delta_e`,
+all entries with weight 1, and the Lasso `alpha` of each part is chosen by
+leave-one-out cross-validation. `model.json` is the only file to keep: it
+holds the fitted model, the entries, and the report, so it can be refitted
+later.
+
+## Manual Mode
+
+Every fitting choice is an argument of the same `fit` call. Fitting is
+usually iterative: look at the report, change something, and call `fit`
+again.
+
+```python
+report = model.fit(
+    entries,
+    alpha={"kra": 1e-2, "site": 1e-1},                  # or one number for both parts
+    weights={"kra": {"neb/012": 0.2}, "site": None},    # entries not listed keep weight 1
+    exclude=["neb/007"],                                # leave entries out of this fit
+)
+report.table()      # per entry: NEB value, fitted value, error, weight (pandas DataFrame)
+report.plot()       # parity plots of fitted vs NEB values
+```
+
+- `alpha`: `None` (cross-validation), a number for both parts, or
+  `{"kra": ..., "site": ...}`. Larger values give fewer non-zero ECIs.
+- `weights`: `{entry name: weight}`, a function `entry -> weight`, or
+  `{"kra": ..., "site": ...}` with one of those per part. Use them to trust
+  some calculations less or to emphasize low barriers, which dominate
+  diffusion.
+- `exclude`: entry names to leave out, e.g. a poorly converged NEB.
+
+Refitting is fast; the local environment of each entry is read again on every
+call, the cluster space stays the same.
+
+## Use The Model
+
+```python
+simulation = kmcpy.Simulation(
+    lattice.make_supercell((2, 1, 1), in_place=False),
+    events=kmcpy.HopEvents(cutoff=4.0, labels=("Na1", "Na2")),
+    model="model.json",
+    state=kmcpy.RandomOccupation({"Na": 0.75, "P": 0.5}, seed=1),
+    temperature=600.0,
+    kmc_passes=1000,
+)
+```
+
+The events must use the model's local environment (same center and cutoff);
+the simulation checks this when it starts and stops with an error if they
+differ.
 
 ## Cluster, Orbit, Correlation
 
 A cluster is a set of local sites: point, pair, triplet, or quadruplet. An orbit
 is a group of symmetry-equivalent clusters. The correlation vector evaluates the
-basis-decorated orbit functions for one local occupation.
-
-The fitted scalar is
-
-$$
-y(\sigma) = E_0 + \sum_j \alpha_j \Phi_j(\sigma)
-$$
-
-where:
-
-- `sigma` is the ordered local occupation vector,
-- `Phi_j` is one decorated cluster-orbit feature,
-- `alpha_j` is the fitted coefficient,
-- `E_0` is the empty-cluster term.
+basis-decorated orbit functions for one local occupation; `model.kra_model.features(entries)`
+returns it for every entry, if you want to fit with your own tools (attach
+the result with `set_parameters`).
 
 For a multicomponent site with `q` allowed states, the Chebyshev basis uses
 `q - 1` non-constant site functions. Cluster features are products of these site
 functions, so multicomponent sites add more decorated features.
-
-## Fit Parameters
-
-Fit the coefficients directly from the loaded NEB data:
-
-```python
-params, y_pred, y_true = loader.fit(alpha=1e-4)   # sets kra_lce's parameters
-kra_lce.to("kra_lce.json")
-```
-
-`loader.fit(...)` calls `kra_lce.fit_data(correlation_matrix, targets, ...)`,
-which you can also call with your own arrays. Both fit in memory and attach
-the parameters to the model.
-
-To keep the fitting inputs as files, or to fit from files written earlier, use
-the file-based path:
-
-```python
-fit_files = loader.write_fitting_inputs(output_dir="fit_kra")
-
-params, y_pred, y_true = kra_lce.fit(
-    **fit_files,
-    alpha=1e-4,
-    lce_params_fname="fit_kra/lce_params.json",
-)
-
-kra_lce.set_parameters(params)
-```
-
-The important [`LocalClusterExpansion.fit(...)`](../modules/local_cluster_expansion.rst)
-arguments are:
-
-- `alpha`: Lasso regularization strength. Larger values usually produce fewer
-  active coefficients.
-- `corr_fname`: correlation matrix file from `NEBDataLoader`.
-- `ekra_fname`: target-value file. The name is historical; the values can be
-  `E_KRA` or another fitted scalar as long as the model usage is consistent.
-- `weight_fname`: sample weights, one per target value.
-- `lce_params_fname`: output JSON for fitted coefficients and metadata.
-- `max_iter`: maximum Lasso iterations.
-
-`fit(...)` returns:
-
-- `params`: fitted LCE parameters.
-- `y_pred`: model predictions for the training rows.
-- `y_true`: target values loaded from `ekra_fname`.
-
-With the file-based `fit(...)`, call `set_parameters(params)` before saving or
-using the LCE in kMC; `fit_data(...)` and `loader.fit(...)` do this for you.
-
-For a composite model, fit the KRA LCE and site-energy-difference model
-separately, then combine them:
-
-```python
-from kmcpy.models import CompositeLCEModel
-
-model = CompositeLCEModel(kra_model=kra_lce, site_model=site_lce)
-model.to("model.json")
-```
-
-If you only have a KRA model, omit `site_model`.
 
 ## Underfit And Overfit
 
@@ -98,26 +92,29 @@ NEB data is usually expensive, so the number of training structures is often
 small compared with the number of possible local environments. Do not chase a
 perfect training error without checking whether the model is physically useful.
 
-Typical symptoms:
-
 - Underfit: the model has too few active features or too strong regularization;
-  both training RMSE and validation error are large.
-- Overfit: training RMSE is very small, but leave-one-out or held-out error is
-  large; the model is fitting noise or sparse sampling artifacts.
+  both RMSE and LOOCV are large.
+- Overfit: RMSE is very small, but LOOCV is large; the model is fitting noise
+  or sparse sampling artifacts.
 
-Some residual fitting error is normal for sparse NEB datasets. Prefer a stable
-model with sensible errors and few active coefficients over a model that only
-reproduces the training set.
+Prefer a stable model with sensible errors and few non-zero ECIs over a model
+that only reproduces the training set. If LOOCV stays large, add NEB
+calculations for the environments with the largest errors, or use a smaller
+cluster space.
 
 ## Practical Fitting Checks
 
 Before using an LCE in kMC:
 
-- confirm all training structures map to the expected local occupation length,
-- inspect the correlation matrix shape,
-- compare `y_true` and `y_pred`,
-- inspect RMSE and LOOCV,
-- keep the model, fitting parameters, local site order, and training data
-  together.
+- compare NEB and fitted values with `report.table()` and `report.plot()`,
+- check RMSE and LOOCV of both parts,
+- look at the entries with the largest errors; a wrong NEB (e.g. a different
+  hop) often shows up there,
+- keep `model.json`: it records the entries, the choices, and the errors of
+  the last fit.
+
+The older route through `NEBDataLoader` and fitting files
+(`LocalClusterExpansion.fit(corr_fname=...)`) still works but is deprecated;
+see [NEB fitting details](../howto/neb_fitting.md).
 
 Next: [Prepare Input And Run kMC](run_kmc.md).

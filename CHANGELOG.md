@@ -72,10 +72,30 @@
   `kmcpy run` still accepts). `kmcpy run --output_dir` sets the result folder.
 - `register_event_source` / `register_state_builder` make custom event sources
   and initial-state builders available by `type` name in input files.
-- In-memory LCE fitting: `LocalClusterExpansion.fit_data(correlation_matrix,
-  targets, alpha=...)` and `NEBDataLoader.fit(alpha=...)` fit and attach the
-  parameters without writing fitting files (`LCEFitter.fit_arrays` is the
-  shared core of the file-based `fit`).
+- Fitting from NEB results in three steps, without intermediate files:
+  - `kmcpy.NEBEntry`: one NEB calculation as plain data (endpoint structures
+    and image energies in eV), like pymatgen's `PDEntry`, with `e_kra`,
+    `delta_e`, and `barrier` in meV. `NEBEntry.from_vasp_dir` reads a VASP NEB
+    folder through pymatgen's `NEBAnalysis`; lists of entries save to one JSON
+    file with `dumpfn`.
+  - `CompositeLCEModel.build(lattice, center="Na1", cutoff=4.0,
+    cluster_cutoffs={2: 6.0, 3: 6.0})` sets up the unfitted KRA and site LCEs
+    on one local environment, in the local-site order of the event generator.
+  - `CompositeLCEModel.fit(entries, alpha=, weights=, exclude=)` fits both
+    parts in one call (KRA to `e_kra`, site to `delta_e`) and returns a
+    `FitReport` (RMSE, LOOCV, per-entry `table()`, parity `plot()`). Without
+    arguments, `alpha` is chosen by leave-one-out cross-validation; each
+    choice can be one value or `{"kra": ..., "site": ...}`.
+  - Entries are read locally around the hop: NEB cells can be relaxed, any
+    supercell, and run in either direction; hops around symmetry-equivalent
+    sites are read through the crystal's symmetry. The fitted model gives the
+    same E_KRA and dE for a configuration as the kMC evaluation of the
+    matching event.
+  - `model.json` stores the entries and the report of the last fit, so a
+    loaded model can be refitted with more entries.
+  - `LocalClusterExpansion.fit_data(correlation_matrix, targets, alpha=...)`
+    fits arrays in memory (`LCEFitter.fit_arrays` is the shared core of the
+    file-based `fit`).
 - `LocalLatticeStructure.from_lattice_structure(...)` accepts an event as
   `center`, and `LocalEnvironmentEnumerator(lattice)` uses the supercell's
   active-site indices for a supercell lattice, so LCE and NEB steps reuse the
@@ -96,6 +116,10 @@
   updates.
 
 ### Changed
+
+- `NEBDataLoader` is deprecated in favor of a list of `NEBEntry` objects and
+  `CompositeLCEModel.fit`; its per-structure record is now `NEBDataEntry`.
+  `LCEFitter.leave_one_out_rmse` is public.
 
 - `LocalBarrierModel.rules` holds `BarrierRule` objects instead of plain
   dictionaries. `BarrierRule.from_dict`/`as_dict` validate and serialize rules;
@@ -176,6 +200,11 @@
   the structure code.
 
 ### Fixed
+
+- A model whose local environment did not match the events (for example a
+  different cutoff, or the center site counted as a local site) crashed the
+  kMC run with a segmentation fault. The simulation now checks this when it
+  starts and stops with an error naming the mismatch.
 
 - Event generation silently produced wrong events when the supercell was
   shorter than the local-environment cutoff along some axis: periodic images

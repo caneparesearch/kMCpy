@@ -70,22 +70,21 @@ For exact-match tables, wildcard patterns, and more rule examples, see
 
 ## LCE Branch
 
-Use `LocalClusterExpansion` when a local scalar should be fitted from local
-environment data. The scalar can be `E_KRA`, a site-energy-difference term, or
-another model quantity. The meaning comes from where the LCE is used later.
+Use a local cluster expansion (LCE) when barriers should be fitted to NEB
+calculations. A `CompositeLCEModel` holds two LCEs on the same local
+environment: one for `E_KRA` and one for the site-energy change of a hop. The
+effective barrier of a hop is
 
-An LCE is built in two stages:
+$$
+E_{\mathrm{eff}} = E_{\mathrm{KRA}} + \frac{\Delta E_{\mathrm{site}}}{2}
+$$
 
-1. Build a [`LocalLatticeStructure`](../modules/local_lattice_structure.rst).
-   This defines the local environment and the local site order.
-2. Build the [`LocalClusterExpansion`](../modules/local_cluster_expansion.rst).
-   This enumerates point, pair, triplet, and quadruplet clusters inside the
-   local environment.
+Building the model is the first of three steps: choose the cluster space
+(like choosing a basis set), then [collect NEB entries](local_environments_neb.md),
+then [fit](lce_fitting.md).
 
 ```python
 import kmcpy
-from kmcpy.models import LocalClusterExpansion
-from kmcpy.structure import LocalLatticeStructure
 
 lattice = kmcpy.LatticeStructure.from_cif(
     "nasicon.cif",
@@ -93,89 +92,54 @@ lattice = kmcpy.LatticeStructure.from_cif(
     primitive=True,
 )
 
-local_lattice = LocalLatticeStructure.from_lattice_structure(
+model = kmcpy.CompositeLCEModel.build(
     lattice,
-    center=0,          # a structure site index, fractional coordinates, or an event
-    cutoff=4.0,
-    local_site_order="kmcpy_default",
+    center="Na1",                       # hop end at the center (CIF label or site index)
+    cutoff=4.0,                         # local-environment radius, Angstrom
+    cluster_cutoffs={2: 6.0, 3: 6.0},   # pairs and triplets up to 6 Angstrom
 )
-
-kra_lce = LocalClusterExpansion()
-kra_lce.build(
-    local_lattice_structure=local_lattice,
-    cutoff_cluster=[6.0, 6.0, 0.0],
-)
+print(model)
+# CompositeLCEModel (0 NEB entries)
+#   kra: 12 local sites, 19 cluster functions, not fitted
+#   site: 12 local sites, 19 cluster functions, not fitted
 ```
 
-`from_lattice_structure` takes the structure and `site_mapping` from the
-[`LatticeStructure`](../modules/lattice_structure.rst) used for the whole
-study, so the local
-environment cannot drift from the simulated structure. The constructor
-`LocalLatticeStructure(template_structure=..., site_mapping=..., ...)` takes the
-same arguments explicitly.
+Check the number of cluster functions before running NEBs: you need clearly
+more NEB calculations than cluster functions. Reduce `cluster_cutoffs` (or drop
+triplets with `{2: 6.0}`) if there are too many.
 
-The important `LocalLatticeStructure` arguments are:
+The arguments:
 
-- `template_structure`: structure containing every possible mobile-ion site.
-- `center`: local-environment origin. It can be a structure site index or a
-  fractional-coordinate point. If it is a real site, the local site order
-  controls whether the center is included in the occupation vector.
-- `cutoff`: radius used to select local-environment sites.
-- `site_mapping`: allowed occupation states for active sites and fixed species
-  for inactive sites.
-- `basis_type`: occupation encoding. Use `"chebyshev"` for multicomponent
-  active sites.
-- `local_site_order`: deterministic order for the local occupation vector. See
-  [Control local site order](../howto/local_site_order.md).
+- `center`: the end of the hop at the center of the local environment. The
+  default is the first site that can hold a vacancy.
+- `cutoff`: radius of the local environment in angstrom. Use the cutoff of
+  your events (`kmcpy.HopEvents(cutoff=...)`).
+- `cluster_cutoffs`: largest pair (`2`), triplet (`3`), and quadruplet (`4`)
+  size in angstrom; sizes not listed are not used. Point clusters are always
+  included. `{"kra": {...}, "site": {...}}` gives the two parts different
+  clusters.
+- `site=False`: build only the KRA part (no site-energy term).
 
-The important `LocalClusterExpansion.build(...)` arguments are:
+The model uses the local-site order of the event generator, so it lines up
+with events from `kmcpy.HopEvents`; the simulation checks this when it starts.
 
-- `local_lattice_structure`: the ordered local lattice just built.
-- `cutoff_cluster`: `[pair, triplet, quadruplet]` cutoffs in angstrom. The LCE
-  always includes point clusters; the list controls higher-body clusters.
-
-The fitted scalar is
+The fitted scalar of each part is
 
 $$
 y(\sigma) = E_0 + \sum_j \alpha_j \Phi_j(\sigma)
 $$
 
 where `sigma` is the ordered local occupation vector, `Phi_j` are decorated
-cluster-orbit features, and `alpha_j` are fitted coefficients.
+cluster-orbit features, and `alpha_j` are fitted coefficients (ECIs).
 
-At this point the LCE has the correct feature order, but it has no fitted
-coefficients. Continue to [Local Environments And NEB Data](local_environments_neb.md)
-and [Fit A Local Cluster Expansion](lce_fitting.md).
+### Assemble Parts Yourself
 
-## Composite LCE Models
-
-For transition-state-theory rates, kMCpy can combine a KRA model and a
-site-energy-difference model:
-
-```python
-from kmcpy.models import CompositeLCEModel
-
-model = CompositeLCEModel(
-    kra_model=kra_lce,
-    site_model=site_lce,  # optional
-)
-model.to("model.json")
-```
-
-The effective barrier is
-
-$$
-E_{\mathrm{eff}} = E_{\mathrm{KRA}} + \frac{\Delta E_{\mathrm{site}}}{2}
-$$
-
-where the site model provides the signed event energy change.
-
-The same `LocalClusterExpansion.compute(...)` method is used for any fitted
-scalar:
-
-- as `kra_model`, it returns `E_KRA`;
-- as `site_model`, it returns the fitted site-energy-difference contribution for
-  the canonical event orientation.
+`CompositeLCEModel(kra_model=..., site_model=...)` combines separately built
+models, for example a `LocalClusterExpansion` built from a
+[`LocalLatticeStructure`](../modules/local_lattice_structure.rst) with your own
+local-site order, or a non-LCE site-energy model. `site_model` may be omitted.
+As `site_model`, an LCE returns the site-energy change for the event's
+canonical orientation (from its first to its second site).
 
 ## External Site-Energy Models
 

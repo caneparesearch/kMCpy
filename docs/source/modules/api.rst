@@ -20,6 +20,7 @@ API Reference Documentation
     files.rst
     neb.rst
     data.rst
+    entry.rst
     models_base.rst
     composite_lce_model.rst
     external_site_mapping.rst
@@ -31,6 +32,7 @@ API Reference Documentation
     site_energy.rst
     fitter.rst
     models_fitting_registry.rst
+    report.rst
     config.rst
     kmc.rst
     property.rst

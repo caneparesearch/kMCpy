@@ -2,20 +2,9 @@ import numpy as np
 import pytest
 
 from kmcpy.models.base import BaseModel
-from kmcpy.models.composite_lce_model import CompositeLCEModel
 from kmcpy.models.fitting.fitter import LCEFitter
 from kmcpy.models.fitting.registry import get_fitter_for_model, register_fitter
 from kmcpy.models.local_cluster_expansion import LocalClusterExpansion
-
-
-def test_composite_lce_model_fit_is_not_a_combined_submodel_fitter():
-    with pytest.raises(NotImplementedError, match="Fit LocalClusterExpansion models separately"):
-        CompositeLCEModel().fit()
-
-
-def test_composite_lce_model_build_is_not_a_combined_submodel_builder():
-    with pytest.raises(NotImplementedError, match="Build LocalClusterExpansion models separately"):
-        CompositeLCEModel().build()
 
 
 def test_lce_fitter_default_normalization_matches_legacy_values(tmp_path):

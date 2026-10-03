@@ -224,7 +224,7 @@ class LCEFitter(BaseFitter):
         return keci, empty_cluster, y_pred
 
     @classmethod
-    def _leave_one_out_rmse(
+    def leave_one_out_rmse(
         cls,
         correlation_matrix,
         e_kra,
@@ -318,7 +318,7 @@ class LCEFitter(BaseFitter):
         )
 
         # cv = sqrt(mean(scores)) + N_nonzero_eci*penalty, penalty = 0 here
-        loocv = self._leave_one_out_rmse(
+        loocv = self.leave_one_out_rmse(
             correlation_matrix=correlation_matrix,
             e_kra=e_kra,
             alpha=alpha,

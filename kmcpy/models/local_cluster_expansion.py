@@ -23,6 +23,7 @@ from kmcpy.models.lce_kernels import (
 from kmcpy.event import Event
 from kmcpy.simulator.state import State
 from kmcpy.structure.local_lattice_structure import LocalLatticeStructure
+from kmcpy.structure.species import species_label
 from kmcpy.structure.cluster import Cluster, Orbit
 from kmcpy.structure.local_site_order import (
     LocalSiteOrder,
@@ -31,6 +32,10 @@ from kmcpy.structure.local_site_order import (
 )
 
 logger = logging.getLogger(__name__) 
+
+# Largest distance (Angstrom) between a local-environment site and the atom read
+# onto it from an NEB endpoint; relaxed endpoints move atoms by a few tenths.
+NEB_SITE_TOLERANCE = 1.0
 logging.getLogger('pymatgen').setLevel(logging.WARNING)
 logging.getLogger('numba').setLevel(logging.WARNING)
 
@@ -55,6 +60,11 @@ class LocalClusterExpansion(BaseModel):
         self.local_site_order: LocalSiteOrder = LocalSiteOrder.resolve(None)
         self.local_environment_signature: list[dict] | None = None
         self.local_environment_hash: str | None = None
+        # Allowed species labels of each local site, in local-site order.
+        self.local_allowed_species: list[list[str]] | None = None
+        # Cartesian rotations of the crystal's symmetry (identity first), used
+        # to read environments of symmetry-equivalent sites from NEB cells.
+        self.symmetry_rotations: list[list[list[float]]] | None = None
 
         # Clusters and correlation-vector terms.
         self.clusters: list[Cluster] | None = None  # build() only
@@ -161,6 +171,11 @@ class LocalClusterExpansion(BaseModel):
         self.local_lattice_structure = local_lattice_structure
         self.center_site = local_lattice_structure.center_site
         self.local_env_structure = local_lattice_structure.structure
+        self.local_allowed_species = [
+            [species_label(specie) for specie in local_lattice_structure.allowed_species[int(index)]]
+            for index in local_lattice_structure.site_indices
+        ]
+        self.symmetry_rotations = _symmetry_rotations(local_lattice_structure.template_structure)
         self.basis = local_lattice_structure.basis
         self.local_site_order = local_lattice_structure.local_site_order
         self.local_environment_signature = (
@@ -212,6 +227,8 @@ class LocalClusterExpansion(BaseModel):
         "local_site_order",
         "local_environment_signature",
         "local_environment_hash",
+        "local_allowed_species",
+        "symmetry_rotations",
     })
     # Older payload keys: renamed, or no longer used by the model.
     RENAMED_PAYLOAD_KEYS = {"MigrationUnit_structure": "migration_unit_structure"}
@@ -282,6 +299,10 @@ class LocalClusterExpansion(BaseModel):
         obj.local_environment_hash = data.get("local_environment_hash")
         if obj.local_environment_hash is None and obj.local_environment_signature is not None:
             obj.local_environment_hash = ordered_site_hash(obj.local_environment_signature)
+
+        if data.get("local_allowed_species") is not None:
+            obj.local_allowed_species = [list(allowed) for allowed in data["local_allowed_species"]]
+        obj.symmetry_rotations = data.get("symmetry_rotations")
 
         obj.correlation_fingerprints = data.get("correlation_fingerprints")
         if obj.orbits is not None:
@@ -448,6 +469,139 @@ class LocalClusterExpansion(BaseModel):
                 "LocalClusterExpansion cluster_site_indices are incompatible "
                 "with the reference LocalLatticeStructure site order."
             )
+
+    def initialize_state(
+        self,
+        *,
+        simulation_state=None,
+        event_lib=None,
+        structure=None,
+        config=None,
+        active_site_order=None,
+    ) -> None:
+        """Check that every event's local sites are this model's local sites.
+
+        The model reads an event's sites in its own local-site order, so the
+        count must match. For models built by this kMCpy version (which
+        record ``local_allowed_species``), the sites must also have the
+        model's geometry when the active-site geometry is known; older model
+        files do not store their local sites in evaluation order.
+        """
+        if event_lib is None or self.local_env_structure is None:
+            return
+        offsets = np.asarray(self.local_env_structure.cart_coords, dtype=float)
+        model_distances = _distance_matrix(offsets)
+        geometry = (
+            self.local_allowed_species is not None
+            and getattr(active_site_order, "has_geometry", False)
+        )
+        if geometry:
+            lattice = np.asarray(active_site_order.supercell_lattice, dtype=float)
+            frac = np.asarray(active_site_order.active_site_frac_coords, dtype=float)
+        for index, event in enumerate(event_lib.events):
+            sites = list(event.local_env_indices)
+            if len(sites) != len(offsets):
+                raise ValueError(
+                    f"Event {index} has {len(sites)} local sites but the model "
+                    f"'{self.name}' expects {len(offsets)}: the events and the model "
+                    "use different local environments (cutoff, center, or "
+                    "whether the center site is included)."
+                )
+            if geometry:
+                # Events of symmetry-equivalent sites see a rotated copy of the
+                # environment, so compare distances, not positions.
+                delta = frac[sites] - frac[int(event.mobile_ion_indices[0])]
+                delta -= np.round(delta)
+                mismatch = np.abs(_distance_matrix(delta @ lattice) - model_distances).max()
+                if mismatch > 0.1:
+                    raise ValueError(
+                        f"Event {index}'s local sites are not in the order of the "
+                        f"model '{self.name}' (distances off by up to {mismatch:.2f} "
+                        "Angstrom): build the model with the local-site order the "
+                        "events use."
+                    )
+
+    def local_states(self, structure: Structure, center, tol: float = NEB_SITE_TOLERANCE) -> np.ndarray:
+        """Read the occupation of every local site from a structure.
+
+        The local environment is placed at ``center`` (Cartesian, Angstrom) of
+        ``structure``, which can be any cell (e.g. a relaxed NEB supercell) in
+        the orientation of the lattice the model was built on. Each local site
+        takes the species of the atom within ``tol`` of it, or the vacancy
+        state if there is none. Environments of symmetry-equivalent sites are
+        read through the crystal's symmetry rotations (identity first). Raises
+        ``ValueError`` if the structure does not fit the environment there.
+        """
+        if self.local_allowed_species is None or self.local_env_structure is None:
+            raise ValueError(
+                "This model does not record the allowed species of its local "
+                "sites (built with an older kMCpy). Rebuild it with "
+                "CompositeLCEModel.build(...) to fit NEB entries."
+            )
+        offsets = np.asarray(self.local_env_structure.cart_coords, dtype=float)
+        rotations = self.symmetry_rotations or [np.eye(3).tolist()]
+        error = None
+        for rotation in rotations:
+            try:
+                return self._read_local_states(
+                    structure, np.asarray(center, dtype=float), offsets @ np.asarray(rotation).T, tol
+                )
+            except ValueError as problem:
+                error = error or problem
+        raise error
+
+    def _read_local_states(self, structure, center, offsets, tol) -> np.ndarray:
+        values = []
+        for index, (offset, allowed) in enumerate(zip(offsets, self.local_allowed_species)):
+            nearby = structure.get_sites_in_sphere(center + offset, tol)
+            if nearby:
+                label = species_label(min(nearby, key=lambda site: site.nn_distance).specie)
+            elif "X" in allowed:
+                label = "X"
+            else:
+                raise ValueError(
+                    f"no atom within {tol} Angstrom of local site {index} "
+                    f"({'/'.join(allowed)})"
+                )
+            if label not in allowed:
+                raise ValueError(
+                    f"{label} found on local site {index}, which allows {'/'.join(allowed)}"
+                )
+            values.append(self.basis.state_value(allowed.index(label), len(allowed)))
+        return np.array(values)
+
+    def match_neb_entry(self, entry) -> tuple[np.ndarray, int]:
+        """Return the local occupation of an NEB entry and its direction.
+
+        The environment is centered on the end of the hop that fits it (for
+        a Na1-centered model, the Na1 end), read from the endpoint in which
+        the hopping atom sits there. ``direction`` is +1 if the entry hops
+        away from that end (the model's orientation) and -1 if it hops
+        towards it.
+        """
+        moving_site = entry.moving_site
+        problems = []
+        for structure, direction in ((entry.initial, 1), (entry.final, -1)):
+            try:
+                return self.local_states(structure, structure[moving_site].coords), direction
+            except ValueError as error:
+                problems.append(str(error))
+        raise ValueError(
+            f"NEB entry {entry.name!r} does not fit the local environment at either "
+            f"end of its hop (initial end: {problems[0]}; final end: {problems[1]}). "
+            "Check that it is the same kind of hop and that its cell has the "
+            "orientation of the lattice."
+        )
+
+    def correlations(self, occupation) -> np.ndarray:
+        """Correlation vector of a local occupation (see :meth:`local_states`)."""
+        corr = np.empty(len(self.cluster_site_indices))
+        self._calculate_correlation(corr, np.asarray(occupation))
+        return corr
+
+    def features(self, entries) -> np.ndarray:
+        """Correlation matrix of NEB entries, one row per entry."""
+        return np.array([self.correlations(self.match_neb_entry(entry)[0]) for entry in entries])
 
     def get_occ_corr_from_structure(
         self,
@@ -959,7 +1113,29 @@ class LocalClusterExpansion(BaseModel):
             payload["local_environment_signature"] = self.local_environment_signature
         if self.local_environment_hash is not None:
             payload["local_environment_hash"] = self.local_environment_hash
+        if self.local_allowed_species is not None:
+            payload["local_allowed_species"] = self.local_allowed_species
+        if self.symmetry_rotations is not None:
+            payload["symmetry_rotations"] = self.symmetry_rotations
         return payload
+
+
+def _distance_matrix(points) -> np.ndarray:
+    """Pairwise distances of the center (origin) and ``points``."""
+    points = np.vstack([np.zeros(3), np.asarray(points, dtype=float)])
+    return np.linalg.norm(points[:, None, :] - points[None, :, :], axis=-1)
+
+
+def _symmetry_rotations(structure: Structure) -> list[list[list[float]]]:
+    """Distinct Cartesian rotations of ``structure``'s space group, identity first."""
+    from pymatgen.symmetry.analyzer import SpacegroupAnalyzer
+
+    rotations = [np.eye(3)]
+    for operation in SpacegroupAnalyzer(structure).get_symmetry_operations(cartesian=True):
+        rotation = np.round(operation.rotation_matrix, 8)
+        if not any(np.allclose(rotation, known, atol=1e-6) for known in rotations):
+            rotations.append(rotation)
+    return [rotation.tolist() for rotation in rotations]
 
 
 register_fitter(LocalClusterExpansion, LCEFitter)

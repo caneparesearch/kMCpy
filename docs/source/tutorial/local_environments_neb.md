@@ -4,110 +4,95 @@ This page is for the LCE branch of the workflow. If you use a
 [`LocalBarrierModel`](../modules/local_barrier_model.rst) with hand-written
 rules, you can skip this page and continue to [Prepare Input And Run kMC](run_kmc.md).
 
-For LCE fitting, every target value must be paired with the same ordered local
-occupation vector used by the [`LocalClusterExpansion`](../modules/local_cluster_expansion.rst)
-built in [Choose And Build A Model](models.md).
+You need the unfitted `model` from [Choose And Build A Model](models.md). This
+page chooses which NEB calculations to run and reads their results as
+`NEBEntry` objects.
 
-## Enumerate Local Environments
+## Choose Configurations
 
-Use [`enumerate_neb_endpoint_pairs`](../modules/local_environment_enumerator.rst)
-when you want to generate representative ordered configurations around one hop
-and turn each configuration into an initial/final NEB endpoint pair:
+[`LocalEnvironmentEnumerator`](../modules/local_environment_enumerator.rst)
+generates ordered configurations of the local environment around one hop and
+turns each into an initial/final pair of structures for an NEB calculation:
 
 ```python
 from kmcpy.structure import LocalEnvironmentEnumerator
 
-enumerator = LocalEnvironmentEnumerator(lattice)
-endpoint_pairs = enumerator.endpoint_pairs(
-    mobile_ion_indices=(0, 1),
-    center=0,
-    cutoff=4.0,
+pairs = LocalEnvironmentEnumerator(lattice).endpoint_pairs(
+    mobile_ion_indices=(0, 4),   # the hop: active-site indices of its two ends
+    center=0,                    # the model's center site
+    cutoff=4.0,                  # the model's cutoff
     variable_species=["Si", "P"],
     max_results=20,
-    local_site_order="kmcpy_default",
 )
+for index, pair in enumerate(pairs):
+    pair.initial.to(f"neb/{index:03d}/initial.vasp")
+    pair.final.to(f"neb/{index:03d}/final.vasp")
 ```
 
-`lattice` is the unit-cell [`LatticeStructure`](../modules/lattice_structure.rst)
-from [Choose And Build A Model](models.md), so the enumeration uses the same
-structure and `site_mapping` as the LCE's `LocalLatticeStructure`, and its site
-indices are active-site indices of the unit cell. After
-`lattice.make_supercell(...)` they are active-site indices of the supercell. The
-function `enumerate_neb_endpoint_pairs(lattice_structure=lattice, ...)` does
-the same.
+- `mobile_ion_indices`: active-site indices of the two hop ends; the first is
+  the center end (the `Na1` site for a `center="Na1"` model).
+- `variable_species`: species to vary on the local sites; `species_counts`
+  (e.g. `{"Si": 2, "P": 1}`) fixes the composition.
+- `max_results`: safety limit on the number of configurations.
 
-The important arguments are:
+kMCpy prepares the ordered endpoints; it does not write VASP inputs or
+interpolate images. You can also build NEB cells yourself, for example as a
+larger supercell: only the local environment around the hop is used.
 
-- `mobile_ion_indices`: compact active-site indices for the hop endpoints.
-  These should correspond to the event you plan to fit.
-- `center`: local-environment origin. If omitted, kMCpy uses the initial
-  mobile-ion site.
-- `cutoff`: local-environment radius in angstrom.
-- `variable_species`: species that may be enumerated on selected active sites.
-- `variable_site_indices`: optional compact active-site indices to vary. If
-  omitted, kMCpy varies active sites in the local environment that can host
-  `variable_species`.
-- `species_counts`: optional exact composition constraint, such as
-  `{"Si": 2, "P": 1}`.
-- `local_site_order`: must match the order used when building the LCE.
-- `max_results`: safety limit on the number of generated environments.
+For more options, see [Enumerate Local Environments](../howto/local_environment_enumeration.md).
 
-Each endpoint pair contains an initial structure, a final structure, and the
-initial/final occupation vectors. The structures can be written and used as the
-starting point for NEB calculations. kMCpy does not create VASP input files or
-interpolated images; it prepares the ordered endpoints and metadata.
+## Read NEB Results
 
-For more enumeration options, see [Enumerate Local Environments](../howto/local_environment_enumeration.md).
+An [`NEBEntry`](../modules/neb.rst) is one NEB calculation: the two endpoint
+structures and the energy of every image, in eV. It is plain data, like
+pymatgen's `PDEntry`.
 
-## Load NEB Results
-
-After NEB calculations finish, collect the endpoint-derived structures and the
-computed target values. The target can be an `E_KRA` barrier or a site-energy
-difference, depending on which LCE you are fitting. The example below uses
-`kra_lce` and `local_lattice` from [Choose And Build A Model](models.md).
+From a VASP NEB folder (`00`, `01`, ..., each with an `OUTCAR`), using
+pymatgen's `NEBAnalysis`:
 
 ```python
-from kmcpy.io.neb import NEBDataLoader
+from pathlib import Path
+from monty.serialization import dumpfn, loadfn
+from kmcpy import NEBEntry
 
-loader = NEBDataLoader(
-    model=kra_lce,
-    reference_local_lattice_structure=local_lattice,
-)
-loader.add_structures(
-    structures=["neb_000.cif", "neb_001.cif", "neb_002.cif"],
-    property_values=[310.0, 355.0, 332.0],  # meV
-)
-
-params, y_pred, y_true = loader.fit(alpha=1e-4)   # fits and sets kra_lce's ECIs
+entries = [NEBEntry.from_vasp_dir(path) for path in sorted(Path("neb").iterdir())]
+dumpfn(entries, "neb_entries.json")          # all NEB data in one file
+entries = loadfn("neb_entries.json")
 ```
 
-The important [`NEBDataLoader`](../modules/neb.rst) arguments are:
+If the endpoint `OUTCAR`s are not in the first and last image folders, pass
+`relaxation_dirs=("relax/initial", "relax/final")`.
 
-- `model`: the LCE whose correlation vector will be evaluated.
-- `reference_local_lattice_structure`: the same local lattice used to build the
-  LCE. This keeps the occupation vector order fixed.
-- `structures`: endpoint-derived structures or paths readable by pymatgen.
-- `property_values`: target values in meV, one per structure.
-`loader.fit(...)` fits in memory. To keep the fitting inputs as files instead,
-`loader.write_fitting_inputs(output_dir="fit_kra")` writes:
+From any other code, give the endpoints and the energies yourself (three values
+are enough):
 
-- `correlation_matrix.txt`,
-- `e_kra.txt` by default, or another target filename if you choose one,
-- `weight.txt`.
+```python
+entry = NEBEntry(initial, final, energies=[e_initial, e_ts, e_final], name="neb/000")
+```
 
-These are the files consumed by `LocalClusterExpansion.fit(...)`; the returned
-dictionary can be passed directly to it (see the next page).
+Each entry provides, in meV:
 
-## Keep The Reference Fixed
+- `entry.e_kra`: `E_ts - (E_initial + E_final) / 2`, fitted by the KRA part,
+- `entry.delta_e`: `E_final - E_initial`, fitted by the site part,
+- `entry.barrier`: `E_ts - E_initial`.
 
-The fitted coefficients only mean something for the local environment and local
-site order used to build the correlation matrix. Do not mix:
+The highest image is taken as the transition state.
 
-- different local cutoffs,
-- different `LocalSiteOrder` rules,
-- different active-site mappings,
-- correlation matrices from different LCE objects.
+## What The Model Reads From An Entry
 
-If you change any of these, regenerate the fitting inputs.
+When the model is fitted, it reads each entry locally:
+
+1. The hopping atom is the atom that moves most between `initial` and
+   `final`.
+2. The local environment is placed at the end of the hop that fits it (the
+   `Na1` end for a `center="Na1"` model). An NEB run in the other direction is
+   recognized; its `delta_e` is used with the opposite sign.
+3. Each local site takes the species of the atom within 1 angstrom of it, or
+   is vacant if there is none, so relaxed endpoints work.
+
+NEB cells can be any supercell with the orientation of the lattice; hops
+around symmetry-equivalent sites are read through the crystal's symmetry. An
+entry that does not fit (another kind of hop, or a rotated cell) is reported
+by name.
 
 Next: [Fit A Local Cluster Expansion](lce_fitting.md).

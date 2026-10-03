@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import os
 import json
+import warnings
 from pathlib import Path
 import numpy as np
 from typing import Any, List, Dict, Optional, Sequence, TYPE_CHECKING
@@ -52,9 +53,12 @@ def _load_structure_source(
 
 
 @dataclass
-class NEBEntry:
+class NEBDataEntry:
     """
-    Represents an entry for Nudged Elastic Band (NEB) calculations, storing structural and property data.
+    One structure and target value, as held by the deprecated :class:`NEBDataLoader`.
+
+    New code should use :class:`NEBEntry` (one NEB calculation) with
+    ``CompositeLCEModel.fit``.
     Attributes:
         structure (Structure): Structure associated with this entry.
         property_value (float): The property value (e.g., energy) associated with this entry.
@@ -75,7 +79,7 @@ class NEBEntry:
         property_value: float,
         metadata: Optional[Dict[str, Any]] = None,
         **from_file_kwargs,
-    ) -> "NEBEntry":
+    ) -> "NEBDataEntry":
         """
         Create an entry from a structure object or structure file.
 
@@ -88,7 +92,7 @@ class NEBEntry:
                 when ``structure`` is a file path.
 
         Returns:
-            NEBEntry: Entry ready to be added to a loader.
+            NEBDataEntry: Entry ready to be added to a loader.
         """
         structure_obj, entry_metadata = _load_structure_source(
             structure,
@@ -139,12 +143,15 @@ class NEBEntry:
 
 class NEBDataLoader:
     """
+    Deprecated: collect :class:`NEBEntry` objects in a list and pass them to
+    ``CompositeLCEModel.fit`` instead.
+
     A data loader class for managing and validating databases of structures from NEB (Nudged Elastic Band) calculations,
-    intended for Local Cluster Expansion model fitting. This class provides methods to add NEBEntry objects with
+    intended for Local Cluster Expansion model fitting. This class provides methods to add NEBDataEntry objects with
     consistency checks, compute occupation and correlation matrices, retrieve property values, and serialize the dataset
     to JSON format.
     Attributes:
-        neb_entries (List[NEBEntry]): List of NEBEntry objects loaded into the data loader.
+        neb_entries (List[NEBDataEntry]): List of NEBDataEntry objects loaded into the data loader.
         model_name (str): Name of the Local Cluster Expansion model associated with the data.
     """
     
@@ -154,7 +161,14 @@ class NEBDataLoader:
         reference_local_lattice_structure: Optional[LocalLatticeStructure] = None,
     ):
         """Initialize the NEBDataLoader."""
-        self.neb_entries: List[NEBEntry] = []
+        warnings.warn(
+            "NEBDataLoader is deprecated; collect NEBEntry objects "
+            "(NEBEntry.from_vasp_dir, ...) in a list and call "
+            "CompositeLCEModel.fit(entries) instead.",
+            DeprecationWarning,
+            stacklevel=2,
+        )
+        self.neb_entries: List[NEBDataEntry] = []
         self.model = model
         self.reference_local_lattice_structure = reference_local_lattice_structure
         if model is not None:
@@ -174,25 +188,25 @@ class NEBDataLoader:
 
     def add(
         self,
-        neb_entry: NEBEntry,
+        neb_entry: NEBDataEntry,
         model: Optional['LocalClusterExpansion'] = None,
         reference_local_lattice_structure: Optional[LocalLatticeStructure] = None,
         tol: float = 1e-2,
         angle_tol: float = 5,
     ) -> None:
         """
-        Add a NEBEntry to the loader with validation.
+        Add a NEBDataEntry to the loader with validation.
         
         Args:
-            neb_entry: NEBEntry object to add
+            neb_entry: NEBDataEntry object to add
             model: Local Cluster Expansion model instance
             reference_local_lattice_structure: Reference local lattice used to
                 compute occupation and correlation vectors.
             tol: Structure matching tolerance.
             angle_tol: Structure matching angle tolerance.
         """
-        if not isinstance(neb_entry, NEBEntry):
-            raise ValueError("Entry must be a NEBEntry instance")
+        if not isinstance(neb_entry, NEBDataEntry):
+            raise ValueError("Entry must be a NEBDataEntry instance")
 
         resolved_model = self._resolve_model(model)
         reference = (
@@ -230,7 +244,7 @@ class NEBDataLoader:
         tol: float = 1e-2,
         angle_tol: float = 5,
         **from_file_kwargs,
-    ) -> NEBEntry:
+    ) -> NEBDataEntry:
         """
         Add a structure object or structure file and target value directly.
 
@@ -248,9 +262,9 @@ class NEBDataLoader:
                 when ``structure`` is a file path.
 
         Returns:
-            NEBEntry: Added entry.
+            NEBDataEntry: Added entry.
         """
-        entry = NEBEntry.from_structure(
+        entry = NEBDataEntry.from_structure(
             structure=structure,
             property_value=property_value,
             metadata=metadata,

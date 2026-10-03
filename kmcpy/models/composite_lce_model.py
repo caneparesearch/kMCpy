@@ -8,7 +8,8 @@ Author: Zeyu Deng
 """
 
 import logging
-from typing import Any, Optional, TYPE_CHECKING
+from datetime import datetime
+from typing import Any, Callable, Mapping, Optional, Sequence, TYPE_CHECKING
 import numpy as np
 
 from kmcpy.callables import accepts_keyword
@@ -16,15 +17,24 @@ from kmcpy.models.base import BaseModel, MODEL_FILETYPE, require_model_type
 from kmcpy.models.registry import model_class_for_payload
 from kmcpy.models.lce_kernels import LCEKernelInputs, composite_lce_rates
 from kmcpy.models.local_cluster_expansion import LocalClusterExpansion
+from kmcpy.models.fitting.fitter import LCEFitter
+from kmcpy.models.fitting.report import FitReport, PartFit
 from kmcpy.event import Event, event_direction
 from kmcpy.event.hop import DEFAULT_HOP_STATE_CODES
 from kmcpy.simulator.state import State
 from kmcpy.units import BOLTZMANN_CONSTANT_MEV_PER_K
+from kmcpy.structure.species import species_label
 
 if TYPE_CHECKING:
     from kmcpy.simulator.config import RuntimeConfig
 
 logger = logging.getLogger(__name__)
+
+# Model parts fitted by CompositeLCEModel.fit and the NEBEntry value each is fitted to.
+PART_TARGETS = {"kra": "e_kra", "site": "delta_e"}
+DEFAULT_CLUSTER_CUTOFFS = {2: 6.0, 3: 6.0}
+# Alphas tried when fit() chooses alpha by leave-one-out cross-validation.
+ALPHA_GRID = np.logspace(-3, 2, 26)
 
 
 
@@ -108,14 +118,153 @@ class CompositeLCEModel(BaseModel):
         self.kra_model = kra_model
         self.kra_fit_metadata = kra_fit_metadata or {"time_stamp": None, "time": None}
         self.site_fit_metadata = site_fit_metadata or {"time_stamp": None, "time": None}
-        
-    def fit(self, *args, **kwargs):
-        """Composite models are assembled from separately fitted LCE models."""
-        raise NotImplementedError(
-            "Fit LocalClusterExpansion models separately, build SiteEnergyModel "
-            "objects separately when needed, then pass them to "
-            "CompositeLCEModel(site_model=..., kra_model=...)."
+        # NEB entries and report of the last fit(); saved with the model.
+        self.entries: list = []
+        self.fit_report: FitReport | None = None
+
+    def __str__(self) -> str:
+        lines = [f"CompositeLCEModel ({len(self.entries)} NEB entries)"]
+        for part, model in (("kra", self.kra_model), ("site", self.site_model)):
+            if isinstance(model, LocalClusterExpansion) and model.local_env_structure is not None:
+                state = "fitted" if model.has_parameters() else "not fitted"
+                lines.append(
+                    f"  {part}: {len(model.local_env_structure)} local sites, "
+                    f"{len(model.get_orbit_fingerprints())} cluster functions, {state}"
+                )
+            elif model is not None:
+                lines.append(f"  {part}: {type(model).__name__}")
+        if self.fit_report is not None:
+            lines.append(str(self.fit_report))
+        return "\n".join(lines)
+
+    @classmethod
+    def build(
+        cls,
+        lattice_structure,
+        center=None,
+        cutoff: float = 4.0,
+        cluster_cutoffs: Mapping | None = None,
+        site: bool = True,
+        local_site_order=None,
+    ) -> "CompositeLCEModel":
+        """Set up an unfitted model: the local environment and its clusters.
+
+        Args:
+            lattice_structure: The ``LatticeStructure`` (unit cell) of the study.
+            center: Hop end at the center of the local environment: a CIF
+                site label such as ``"Na1"``, or a template site index.
+                Default: the first site that can hold a vacancy.
+            cutoff: Radius of the local environment (Angstrom).
+            cluster_cutoffs: Largest cluster size per cluster type (Angstrom),
+                e.g. ``{2: 6.0, 3: 6.0}`` for pairs and triplets up to 6
+                Angstrom and no quadruplets (the default). Use
+                ``{"kra": {...}, "site": {...}}`` to give the two parts
+                different clusters.
+            site: Also build a site-energy part (fitted to ``delta_e``).
+            local_site_order: Ordering of the local sites. The default is
+                the order the event generator uses, so the model lines up
+                with events from ``kmcpy.HopEvents``.
+
+        Fit it with :meth:`fit`.
+        """
+        from kmcpy.structure.local_lattice_structure import LocalLatticeStructure
+        from kmcpy.structure.local_site_order import EVENT_SITE_ORDER
+
+        local = LocalLatticeStructure.from_lattice_structure(
+            lattice_structure,
+            center=_center_site_index(lattice_structure, center),
+            cutoff=cutoff,
+            local_site_order=EVENT_SITE_ORDER if local_site_order is None else local_site_order,
         )
+        parts = {}
+        for part in ("kra", "site") if site else ("kra",):
+            model = LocalClusterExpansion()
+            model.build(local, cutoff_cluster=_cluster_cutoff_list(_per_part(cluster_cutoffs, part)))
+            parts[part] = model
+        return cls(kra_model=parts["kra"], site_model=parts.get("site"))
+
+    def fit(
+        self,
+        entries: Sequence,
+        alpha: float | Mapping[str, float] | None = None,
+        weights: Mapping | Callable | None = None,
+        exclude: Sequence[str] = (),
+    ) -> FitReport:
+        """Fit the model to NEB entries and return a :class:`FitReport`.
+
+        The KRA part is fitted to ``entry.e_kra`` and the site part to
+        ``entry.delta_e`` (in the model's hop direction). Every choice is an
+        argument; call ``fit`` again with other values to refit.
+
+        Args:
+            entries: ``NEBEntry`` objects; each must be the model's kind of hop.
+            alpha: Lasso regularization. ``None`` chooses it by leave-one-out
+                cross-validation; a number is used for both parts;
+                ``{"kra": ..., "site": ...}`` sets each part.
+            weights: Per-entry weights (default 1): ``{entry name: weight}``
+                (unlisted entries keep 1), a function ``entry -> weight``, or
+                ``{"kra": ..., "site": ...}`` with one of those per part.
+            exclude: Names of entries to leave out of this fit.
+        """
+        entries = list(entries)
+        names = [entry.name or f"#{index}" for index, entry in enumerate(entries)]
+        if len(set(names)) != len(names):
+            raise ValueError("NEB entries need unique names to be fitted")
+        unknown = sorted(set(exclude) - set(names))
+        if unknown:
+            raise ValueError(f"exclude names unknown entries: {unknown}")
+        used = [(name, entry) for name, entry in zip(names, entries) if name not in set(exclude)]
+        if len(used) < 3:
+            raise ValueError(f"fit needs at least 3 NEB entries, got {len(used)}")
+
+        parts = {"kra": self.kra_model}
+        if isinstance(self.site_model, LocalClusterExpansion):
+            parts["site"] = self.site_model
+        results = {}
+        for part, model in parts.items():
+            matches = [model.match_neb_entry(entry) for _, entry in used]
+            correlation_matrix = np.array([model.correlations(states) for states, _ in matches])
+            targets = np.array([
+                getattr(entry, PART_TARGETS[part]) * (direction if part == "site" else 1)
+                for (_, entry), (_, direction) in zip(used, matches)
+            ])
+            part_weights = _entry_weights(_per_part(weights, part), used, names)
+            part_alpha = _per_part(alpha, part)
+            alpha_from_cv = part_alpha is None
+            if alpha_from_cv:
+                part_alpha = _select_alpha(correlation_matrix, targets)
+            parameters, predicted, _ = model.fit_data(
+                correlation_matrix, targets, weights=part_weights, alpha=float(part_alpha)
+            )
+            results[part] = PartFit(
+                part=part,
+                target=PART_TARGETS[part],
+                alpha=float(part_alpha),
+                alpha_from_cv=alpha_from_cv,
+                names=[name for name, _ in used],
+                targets=targets.tolist(),
+                predicted=np.asarray(predicted, dtype=float).tolist(),
+                weights=part_weights.tolist(),
+                rmse=float(parameters.rmse),
+                loocv=float(parameters.loocv),
+                n_nonzero=int(np.count_nonzero(np.abs(parameters.keci) > 1e-8)),
+                n_features=len(parameters.keci),
+            )
+
+        self.entries = entries
+        self.fit_report = FitReport(parts=results, excluded=sorted(set(exclude)))
+        now = datetime.now()
+        for part, result in results.items():
+            metadata = {
+                "time_stamp": now.timestamp(),
+                "time": now.strftime("%m/%d/%Y, %H:%M:%S"),
+                "alpha": result.alpha,
+                "rmse": result.rmse,
+                "loocv": result.loocv,
+                "n_entries": len(result.names),
+            }
+            setattr(self, f"{part}_fit_metadata", metadata)
+        return self.fit_report
 
     def _compute_site_energy_difference(
         self,
@@ -270,9 +419,6 @@ class CompositeLCEModel(BaseModel):
         
         return rate
 
-    def __str__(self):
-        return f"CompositeLCEModel(site_model={self.site_model}, kra_model={self.kra_model})"
-
     def __repr__(self):
         return f"CompositeLCEModel(site_model={self.site_model}, kra_model={self.kra_model})"
 
@@ -298,6 +444,10 @@ class CompositeLCEModel(BaseModel):
                 fit_metadata=self.site_fit_metadata,
                 label="site",
             )
+        if self.entries:
+            data["entries"] = [entry.as_dict() for entry in self.entries]
+        if self.fit_report is not None:
+            data["fit_report"] = self.fit_report.as_dict()
 
         self._validate_dict(data)
         return data
@@ -401,14 +551,6 @@ class CompositeLCEModel(BaseModel):
         if "site" in payload and payload["site"] is not None:
             cls._validate_site_model_payload(payload["site"])
 
-    def build(self, *args, **kwargs):
-        """Composite models are assembled from separately built LCE models."""
-        raise NotImplementedError(
-            "Build LocalClusterExpansion models separately, build SiteEnergyModel "
-            "objects separately when needed, then pass them to "
-            "CompositeLCEModel(site_model=..., kra_model=...)."
-        )
-
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> "CompositeLCEModel":
         """Create a CompositeLCEModel from a serialized payload."""
@@ -429,12 +571,19 @@ class CompositeLCEModel(BaseModel):
                 site_model = cls._site_model_from_dict(site_data)
             site_fit_metadata = site_data.get("fit_metadata")
 
-        return cls(
+        model = cls(
             site_model=site_model,
             kra_model=kra_model,
             kra_fit_metadata=kra_data.get("fit_metadata"),
             site_fit_metadata=site_fit_metadata,
         )
+        if data.get("entries"):
+            from kmcpy.io.neb.entry import NEBEntry
+
+            model.entries = [NEBEntry.from_dict(entry) for entry in data["entries"]]
+        if data.get("fit_report"):
+            model.fit_report = FitReport.from_dict(data["fit_report"])
+        return model
 
     @staticmethod
     def _site_model_from_dict(site_data: dict[str, Any]):
@@ -573,3 +722,58 @@ class _LCEBatchRateEvaluator:
             float(BOLTZMANN_CONSTANT_MEV_PER_K * runtime_config.temperature),
         )
         return rates
+
+
+def _center_site_index(lattice_structure, center) -> int:
+    """Template site index of ``center`` (a CIF label, an index, or None)."""
+    structure = lattice_structure.template_structure
+    if center is None:
+        for index, allowed in enumerate(lattice_structure.allowed_species):
+            if allowed and any(species_label(specie) == "X" for specie in allowed):
+                return index
+        raise ValueError("No site can hold a vacancy; pass center=...")
+    if isinstance(center, str):
+        for index, site in enumerate(structure):
+            if site.properties.get("label") == center:
+                return index
+        labels = sorted({str(site.properties.get("label")) for site in structure})
+        raise ValueError(f"No site labelled {center!r}; labels: {labels}")
+    return int(center)
+
+
+def _per_part(value, part: str):
+    """``value[part]`` if ``value`` is a ``{"kra": ..., "site": ...}`` mapping, else ``value``."""
+    if isinstance(value, Mapping) and value and set(value) <= set(PART_TARGETS):
+        return value.get(part)
+    return value
+
+
+def _cluster_cutoff_list(cluster_cutoffs) -> list[float]:
+    """``{2: pair, 3: triplet, 4: quadruplet}`` as the ``[pair, triplet, quadruplet]`` list of ``build``."""
+    cutoffs = DEFAULT_CLUSTER_CUTOFFS if cluster_cutoffs is None else cluster_cutoffs
+    unknown = set(cutoffs) - {2, 3, 4}
+    if unknown:
+        raise ValueError(f"cluster_cutoffs keys are cluster sizes 2, 3, 4; got {sorted(unknown)}")
+    return [float(cutoffs.get(size, 0.0)) for size in (2, 3, 4)]
+
+
+def _entry_weights(weights, used, names) -> np.ndarray:
+    """One weight per used ``(name, entry)`` from a mapping by name, a function, or None."""
+    if weights is None:
+        return np.ones(len(used))
+    if callable(weights):
+        return np.array([float(weights(entry)) for _, entry in used])
+    unknown = sorted(set(weights) - set(names))
+    if unknown:
+        raise ValueError(f"weights name unknown entries: {unknown}")
+    return np.array([float(weights.get(name, 1.0)) for name, _ in used])
+
+
+def _select_alpha(correlation_matrix, targets) -> float:
+    """Alpha of ``ALPHA_GRID`` with the lowest leave-one-out RMSE (the larger one on ties)."""
+    scores = [
+        LCEFitter.leave_one_out_rmse(correlation_matrix, targets, alpha, 1000000, True)
+        for alpha in ALPHA_GRID
+    ]
+    best = min(scores)
+    return float(max(alpha for alpha, score in zip(ALPHA_GRID, scores) if score <= best * (1 + 1e-6)))

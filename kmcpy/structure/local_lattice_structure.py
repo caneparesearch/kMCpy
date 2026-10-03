@@ -7,6 +7,7 @@ from kmcpy.structure.lattice_structure import LatticeStructure
 from kmcpy.structure.active_site_order import ActiveSiteOrder
 from kmcpy.structure.cluster import Cluster, ClusterMatcher
 from kmcpy.structure.local_site_order import (
+    EVENT_SITE_ORDER,
     LocalSiteOrder,
     ordered_site_hash,
     ordered_site_signature,
@@ -128,7 +129,7 @@ class LocalLatticeStructure(LatticeStructure):
         The order matches the historical event-generator behavior:
         species first, then x coordinate.
         """
-        order = LocalSiteOrder.from_name("nasicon_nat_commun_2022")
+        order = LocalSiteOrder.from_name(EVENT_SITE_ORDER)
         return sorted(neighbor_info, key=lambda x: order._sort_key(x["site"]))
 
     @classmethod
