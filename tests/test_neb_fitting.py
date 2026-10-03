@@ -52,7 +52,7 @@ def two_atom_entry(**kwargs):
     lattice = Lattice.cubic(10.0)
     initial = Structure(lattice, ["Na", "Cl"], [[0, 0, 0], [0.5, 0.5, 0.5]])
     final = Structure(lattice, ["Na", "Cl"], [[0.3, 0, 0], [0.5, 0.5, 0.5]])
-    return NEBEntry(initial, final, kwargs.pop("energies", [-10.0, -9.6, -9.9, -9.8]), **kwargs)
+    return NEBEntry(initial, final, kwargs.pop("energies", [-10.0, -9.6, -9.7, -9.8]), **kwargs)
 
 
 @pytest.mark.unit
@@ -60,6 +60,7 @@ def test_entry_values_and_round_trip():
     entry = two_atom_entry(name="a", data={"functional": "PBE"})
 
     assert entry.e_kra == pytest.approx((-9.6 - (-10.0 - 9.8) / 2) * 1000)
+    assert entry.intermediate_minima() == []
     assert entry.delta_e == pytest.approx(200.0)
     assert entry.barrier == pytest.approx(400.0)
     assert entry.moving_site == 0
@@ -76,6 +77,10 @@ def test_entry_rejects_mismatched_endpoints():
     entry = two_atom_entry()
     with pytest.raises(ValueError, match="same atoms"):
         NEBEntry(entry.initial, Structure(entry.initial.lattice, ["Na"], [[0, 0, 0]]), [0, 1])
+    stretched = Structure(Lattice.cubic(11.0), ["Na", "Cl"], entry.final.frac_coords)
+    with pytest.raises(ValueError, match="cells differ by more than 5%"):
+        NEBEntry(entry.initial, stretched, [0, 1])
+    NEBEntry(entry.initial, Structure(Lattice.cubic(10.2), ["Na", "Cl"], entry.final.frac_coords), [0, 1])
     with pytest.raises(ValueError, match="at least the two endpoints"):
         NEBEntry(entry.initial, entry.final, [0.0])
 
@@ -100,6 +105,33 @@ def test_entry_from_neb_analysis_and_vasp_dir(monkeypatch):
     from_dir = NEBEntry.from_vasp_dir("neb/007", relaxation_dirs=("i", "f"))
     assert calls == {"path": "neb/007", "relaxation_dirs": ("i", "f")}
     assert from_dir.name == "neb/007" and from_dir.data["source"] == "neb/007"
+    half = NEBEntry.from_vasp_dir("neb/007", images=(1, 2))
+    assert half.name == "neb/007[1-2]" and half.energies == [-9.7, -9.9] and half.data["images"] == [1, 2]
+
+
+@pytest.mark.unit
+def test_path_through_an_intermediate_site_is_split():
+    """Na at x = 0 -> 0.25 (intermediate site) -> 0.5, five images."""
+    from pymatgen.analysis.transition_state import NEBAnalysis
+
+    lattice = Lattice.cubic(10.0)
+    images = [Structure(lattice, ["Na", "Cl"], [[x, 0, 0], [0.5, 0.5, 0.5]]) for x in (0, 0.125, 0.25, 0.375, 0.5)]
+    energies = [0.0, 0.30, 0.05, 0.35, -0.02]  # eV: two barriers with a minimum at image 2
+    neb = NEBAnalysis(r=range(5), energies=energies, forces=[0] * 5, structures=images)
+
+    with pytest.warns(UserWarning, match=r"minimum part-way along the path \(image 2\)"):
+        whole = NEBEntry.from_neb_analysis(neb, name="whole")
+    assert whole.intermediate_minima() == [2]
+
+    first = NEBEntry.from_neb_analysis(neb, name="first", images=(0, 2))
+    second = NEBEntry.from_neb_analysis(neb, name="second", images=(2, 4))
+    assert first.final == images[2] and second.initial == images[2] and second.final == images[4]
+    assert first.e_kra == pytest.approx((0.30 - 0.025) * 1000)
+    assert second.e_kra == pytest.approx((0.35 - 0.015) * 1000)
+    assert second.delta_e == pytest.approx(-70.0)
+    assert first.intermediate_minima() == [] and second.intermediate_minima() == []
+    with pytest.raises(ValueError, match="images must be"):
+        NEBEntry.from_neb_analysis(neb, images=(3, 2))
 
 
 @pytest.mark.unit

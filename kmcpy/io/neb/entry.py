@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import warnings
 from dataclasses import dataclass, field
 from typing import Any, Mapping, Sequence
 
@@ -11,6 +12,11 @@ from monty.json import MSONable
 from pymatgen.core import Structure
 
 EV_TO_MEV = 1000.0
+# Largest relative difference between the endpoint cells: endpoints relaxed
+# separately with a free cell differ by a few percent.
+ENDPOINT_CELL_TOLERANCE = 0.05
+# A dip along the path deeper than this (meV) on both sides is an intermediate minimum.
+INTERMEDIATE_MINIMUM_DEPTH = 25.0
 
 
 @dataclass(eq=False)
@@ -23,11 +29,17 @@ class NEBEntry(MSONable):
     (``CompositeLCEModel.fit``). One list of entries can therefore be reused
     with different models.
 
+    An entry is one hop between neighboring sites. An NEB through an
+    intermediate site (e.g. Na2 -> Na1 -> Na2') holds two hops: read each
+    half with ``images=(start, end)`` (see :meth:`from_vasp_dir`). An entry
+    whose energies have a minimum part-way along warns.
+
     Args:
         initial: Endpoint structure before the hop (image ``00``). Relaxed
             structures and any supercell are fine.
         final: Endpoint structure after the hop (last image), with the same
-            cell and atom order as ``initial``.
+            atom order as ``initial``. Its cell may differ by a few percent
+            (endpoints relaxed with a free cell).
         energies: Total energy of every image in eV, from ``initial`` to
             ``final``. Three values (initial, transition state, final) are
             enough.
@@ -52,9 +64,36 @@ class NEBEntry(MSONable):
                 f"NEB entry {self.name!r}: initial and final structures must have "
                 "the same atoms in the same order"
             )
-        if not np.allclose(self.initial.lattice.matrix, self.final.lattice.matrix, atol=1e-3):
-            raise ValueError(f"NEB entry {self.name!r}: initial and final cells differ")
+        cells = self.initial.lattice.matrix, self.final.lattice.matrix
+        if np.linalg.norm(cells[1] - cells[0]) > ENDPOINT_CELL_TOLERANCE * np.linalg.norm(cells[0]):
+            raise ValueError(
+                f"NEB entry {self.name!r}: the initial and final cells differ by more than "
+                f"{ENDPOINT_CELL_TOLERANCE:.0%}"
+            )
         self.data = dict(self.data)
+        minima = self.intermediate_minima()
+        if minima:
+            warnings.warn(
+                f"NEB entry {self.name!r} has an energy minimum part-way along the path "
+                f"(image {', '.join(map(str, minima))}): it may pass through an "
+                "intermediate site, so read each hop separately with images=(start, "
+                "end), e.g. images=(0, k) and (k, last).",
+                UserWarning,
+                stacklevel=3,
+            )
+
+    def intermediate_minima(self) -> list[int]:
+        """Images (not the endpoints) where the energy dips by more than
+        ``INTERMEDIATE_MINIMUM_DEPTH`` meV below a higher image on each side."""
+        energies = np.asarray(self.energies) * EV_TO_MEV
+        return [
+            index
+            for index in range(1, len(energies) - 1)
+            if energies[index] <= energies[index - 1]
+            and energies[index] <= energies[index + 1]
+            and energies[:index].max() - energies[index] > INTERMEDIATE_MINIMUM_DEPTH
+            and energies[index + 1:].max() - energies[index] > INTERMEDIATE_MINIMUM_DEPTH
+        ]
 
     @property
     def e_kra(self) -> float:
@@ -90,14 +129,32 @@ class NEBEntry(MSONable):
         )
 
     @classmethod
-    def from_neb_analysis(cls, neb, name: str = "", data: Mapping[str, Any] | None = None) -> "NEBEntry":
-        """Create an entry from a pymatgen ``NEBAnalysis``."""
+    def from_neb_analysis(
+        cls,
+        neb,
+        name: str = "",
+        data: Mapping[str, Any] | None = None,
+        images: tuple[int, int] | None = None,
+    ) -> "NEBEntry":
+        """Create an entry from a pymatgen ``NEBAnalysis``.
+
+        ``images=(start, end)`` takes only that part of the path: image
+        ``start`` is the initial and image ``end`` the final structure, e.g.
+        one hop of a path through an intermediate site.
+        """
+        last = len(neb.structures) - 1
+        start, end = (0, last) if images is None else (int(images[0]), int(images[1]))
+        if not 0 <= start < end <= last:
+            raise ValueError(f"images must be (start, end) with 0 <= start < end <= {last}; got {images}")
+        metadata = dict(data or {})
+        if images is not None:
+            metadata["images"] = [start, end]
         return cls(
-            neb.structures[0],
-            neb.structures[-1],
-            list(neb.energies),
+            neb.structures[start],
+            neb.structures[end],
+            list(neb.energies[start:end + 1]),
             name=name,
-            data=dict(data or {}),
+            data=metadata,
         )
 
     @classmethod
@@ -107,19 +164,24 @@ class NEBEntry(MSONable):
         relaxation_dirs: tuple[str, str] | None = None,
         name: str | None = None,
         data: Mapping[str, Any] | None = None,
+        images: tuple[int, int] | None = None,
     ) -> "NEBEntry":
         """Read a VASP NEB folder (``00``, ``01``, ..., each with an OUTCAR).
 
         Uses pymatgen's ``NEBAnalysis.from_dir``: endpoint energies are read
         from the OUTCARs in the first and last image folders, or from
         ``relaxation_dirs`` (``(initial_dir, final_dir)``) when the endpoint
-        relaxations live elsewhere.
+        relaxations live elsewhere. ``images=(start, end)`` reads one hop of
+        a path through an intermediate site; the default name then ends in
+        ``[start-end]``.
         """
         from pymatgen.analysis.transition_state import NEBAnalysis
 
         neb = NEBAnalysis.from_dir(str(path), relaxation_dirs=relaxation_dirs)
         metadata = {"source": str(path), **dict(data or {})}
-        return cls.from_neb_analysis(neb, name=str(path) if name is None else name, data=metadata)
+        if name is None:
+            name = str(path) if images is None else f"{path}[{images[0]}-{images[1]}]"
+        return cls.from_neb_analysis(neb, name=name, data=metadata, images=images)
 
     def as_dict(self) -> dict[str, Any]:
         return {

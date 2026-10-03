@@ -11,7 +11,9 @@ workflow. This page collects details and the migration from the older
 lattice; only the local environment around the hop matters.
 
 - **Hop**: the atom that moves most between `initial` and `final`. Both
-  endpoints must have the same cell and atom order, as NEB images do.
+  endpoints must have the same atom order; their cells may differ by up to
+  5% (endpoints relaxed with a free cell). Paths through an intermediate
+  site are read one hop at a time with `images=(start, end)`.
 - **Center end**: the local environment is tried at the initial position of
   the hopping atom, then at its final position; the first that fits is used.
   If it is the final position, the entry is read as the reverse hop: `e_kra`

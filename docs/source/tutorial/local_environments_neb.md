@@ -58,6 +58,21 @@ entries = loadfn("neb_entries.json")
 If the endpoint `OUTCAR`s are not in the first and last image folders, pass
 `relaxation_dirs=("relax/initial", "relax/final")`.
 
+An entry is one hop between neighboring sites. For an NEB through an
+intermediate site (e.g. Na2 -> Na1 -> Na2'), read each hop separately:
+
+```python
+entries += [
+    NEBEntry.from_vasp_dir(path, images=(0, 5)),    # Na2 -> Na1
+    NEBEntry.from_vasp_dir(path, images=(5, 10)),   # Na1 -> Na2'
+]
+```
+
+Image 5 (the intermediate site) is then the final structure of the first hop
+and the initial structure of the second. An entry whose energies have a
+minimum part-way along warns and names the image, so a whole path is not
+fitted as one hop by mistake (`entry.intermediate_minima()` lists them).
+
 From any other code, give the endpoints and the energies yourself (three values
 are enough):
 

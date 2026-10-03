@@ -79,7 +79,9 @@
     and image energies in eV), like pymatgen's `PDEntry`, with `e_kra`,
     `delta_e`, and `barrier` in meV. `NEBEntry.from_vasp_dir` reads a VASP NEB
     folder through pymatgen's `NEBAnalysis`; lists of entries save to one JSON
-    file with `dumpfn`.
+    file with `dumpfn`. `images=(start, end)` reads one hop of a path through
+    an intermediate site, and an entry whose energies have a minimum
+    part-way along warns, so a whole path is not fitted as one hop.
   - `CompositeLCEModel.build(lattice, center="Na1", cutoff=4.0,
     cluster_cutoffs={2: 6.0, 3: 6.0})` sets up the unfitted KRA and site LCEs
     on one local environment, in the local-site order of the event generator.
