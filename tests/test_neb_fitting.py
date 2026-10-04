@@ -273,7 +273,7 @@ def test_fitted_model_matches_kmc_evaluation(lattice, model, entries):
         start, end = event.mobile_ion_indices
         occupations = [int(rng.integers(len(states))) for states in allowed]
         occupations[start], occupations[end] = allowed[start].index("Na"), allowed[end].index("X")
-        initial = supercell.from_occupations(occupations)
+        initial = kmcpy.Occupation(supercell, occupations).as_structure()
         moving = next(i for i, site in enumerate(initial) if site.distance(positions[start]) < 1e-6)
         final = initial.copy()
         final.replace(moving, initial[moving].species, coords=positions[end].frac_coords)
@@ -292,7 +292,7 @@ def test_built_model_runs_kmc_and_rejects_other_environments(lattice, model, ent
     model.fit(entries, alpha=0.01)
     supercell = lattice.make_supercell((2, 1, 1), in_place=False)
     run = dict(
-        state=supercell.random_occupations({"Na": 0.75, "P": 0.5}, seed=1),
+        state=kmcpy.Occupation.random(supercell, {"Na": 0.75, "P": 0.5}, seed=1),
         temperature=600.0, kmc_passes=2, equilibration_passes=0, random_seed=1, output_dir=tmp_path,
     )
     tracker = kmcpy.Simulation(supercell, events=kmcpy.HopEvents(**NASICON_EVENTS), model=model, **run).run()
@@ -323,7 +323,7 @@ def test_model_records_its_hop_and_generates_matching_events(lattice, model, ent
     model.fit(entries, alpha=0.01)
     model.to(tmp_path / "model.json")
     assert kmcpy.BaseModel.load(tmp_path / "model.json").environment == model.environment
-    run = dict(state=supercell.random_occupations({"Na": 0.75, "P": 0.5}, seed=1),
+    run = dict(state=kmcpy.Occupation.random(supercell, {"Na": 0.75, "P": 0.5}, seed=1),
                temperature=600.0, kmc_passes=1, equilibration_passes=0, random_seed=1)
     simulation = kmcpy.Simulation(supercell, model=tmp_path / "model.json", **run)
     assert len(simulation.build().event_lib) == len(by_hand)

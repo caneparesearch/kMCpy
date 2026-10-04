@@ -46,15 +46,20 @@ it into the simulated supercell, and from it comes the order of the active sites
 files, models, and states are checked against it, so they cannot silently refer
 to a different cell.
 
-Conversions to pymatgen structures:
+A configuration is a [`kmcpy.Occupation`](../modules/occupation.rst): the
+species on every active site of the simulated cell.
 
-- `lattice.as_structure()`: the simulated cell with every site and what it
-  may hold (disordered sites with equal occupancies, fixed sites ordered), for
-  example to check the setup or write it as a CIF;
-- `lattice.from_occupations(tracker.state.occupations)`: that configuration,
-  ordered;
-- `state=` accepts an ordered pymatgen `Structure` (each active site matched by
-  position, empty sites read as vacancies).
+```python
+occupation = kmcpy.Occupation.random(lattice, {"Na": 0.75}, seed=1)   # random start, exact fractions
+occupation = kmcpy.Occupation.from_structure(lattice, structure)      # from an ordered Structure
+final = kmcpy.Occupation(lattice, tracker.state.occupations)          # after a run
+final.counts()            # {"Na": 21, "X": 7, ...}
+final.as_structure()      # ordered pymatgen Structure (vacancies left out)
+```
+
+`lattice.as_structure()` is the other view: the cell with what each site may
+hold (disordered sites with equal occupancies), for example to check the setup
+or write it as a CIF.
 
 Each slot accepts files or objects:
 
@@ -62,7 +67,7 @@ Each slot accepts files or objects:
 |---|---|
 | `events` | an event-file path, an `EventLib`, or a generator such as `kmcpy.HopEvents(cutoff=4.0)`; leave it out for a model from `CompositeLCEModel.build`, which brings its own hop |
 | `model` | a model-file path of any registered type, or a model object such as `LocalBarrierModel` or `CompositeLCEModel` |
-| `state` | an initial-state file path, a `State`, a pymatgen `Structure` of one configuration, or a list of active-site occupations, e.g. a random start from `lattice.random_occupations({"Na": 0.75}, seed=1)` |
+| `state` | an `Occupation` (e.g. `kmcpy.Occupation.random(lattice, {"Na": 0.75}, seed=1)`), an ordered pymatgen `Structure`, a list of active-site occupations, an initial-state file path, or a `State` |
 
 Other keyword arguments are run settings with the same names as the
 `Configuration` fields below. `simulation.attach(func, interval=...)` records a

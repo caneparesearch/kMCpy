@@ -13,9 +13,9 @@ events    ``EventLib``, an event-file path, or an object with        :class:`Hop
           (``CompositeLCEModel.build``)
 model     a rate model object (``compute_probability``) or a         ``LocalBarrierModel``,
           model-file path (any registered model type)                ``CompositeLCEModel``, ...
-state     an ordered pymatgen ``Structure`` (one configuration),     ``lattice.random_occupations``
-          ``State``, an initial-state file path, a list of active-
-          site occupations, or an object with
+state     an ``Occupation``, an ordered pymatgen ``Structure``,      ``Occupation.random``
+          a ``State``, an initial-state file path, a list of
+          active-site occupations, or an object with
           ``build(lattice_structure) -> State``
 ========  =========================================================  ==========================
 
@@ -29,7 +29,7 @@ Example::
         lattice,
         events=kmcpy.HopEvents(cutoff=4.0),
         model=kmcpy.LocalBarrierModel.constant_barrier(300.0),
-        state=lattice.random_occupations({"Na": 0.75}, seed=1),
+        state=kmcpy.Occupation.random(lattice, {"Na": 0.75}, seed=1),
         temperature=298.0,
         kmc_passes=1000,
         random_seed=1,
@@ -71,6 +71,7 @@ from kmcpy.simulator.kmc import KMC
 from kmcpy.simulator.state import State
 from kmcpy.simulator.tracker import Tracker
 from kmcpy.structure.lattice_structure import LatticeStructure
+from kmcpy.structure.occupation import Occupation
 
 # Configuration fields that Simulation takes from the lattice structure or the slots.
 _FIELDS_FROM_PARTS = {
@@ -192,8 +193,8 @@ class HopEvents:
 class RandomOccupation:
     """Input-file state ``{type: random, fractions: {...}, seed: ...}``.
 
-    In Python, pass ``lattice.random_occupations(fractions, seed=...)`` as the
-    state instead; see :meth:`LatticeStructure.random_occupations`.
+    In Python, pass ``kmcpy.Occupation.random(lattice, fractions, seed=...)``
+    as the state instead.
     """
 
     def __init__(self, fractions: Mapping[str, float], seed: int | None = None) -> None:
@@ -205,7 +206,7 @@ class RandomOccupation:
         return cls(**data)
 
     def build(self, lattice_structure: LatticeStructure) -> State:
-        return State(occupations=lattice_structure.random_occupations(self.fractions, self.seed))
+        return State(occupations=Occupation.random(lattice_structure, self.fractions, self.seed).values)
 
 
 class Simulation:
@@ -515,8 +516,15 @@ def _resolve_model(model: Any):
 
 def _resolve_state(state: Any, lattice_structure: LatticeStructure) -> State:
     order = lattice_structure.active_site_order
+    if isinstance(state, Occupation):
+        if state.lattice_structure.active_site_order.fingerprint != order.fingerprint:
+            raise ValueError(
+                "The occupation belongs to a different cell than the simulation; "
+                "create it on the simulated lattice (after make_supercell)."
+            )
+        return State(occupations=list(state.values))
     if isinstance(state, Structure):
-        return State(occupations=lattice_structure.occupations_from_structure(state))
+        return State(occupations=Occupation.from_structure(lattice_structure, state).values)
     if isinstance(state, State):
         return state.copy()
     if isinstance(state, (str, Path)):
@@ -526,6 +534,6 @@ def _resolve_state(state: Any, lattice_structure: LatticeStructure) -> State:
     if isinstance(state, Sequence):
         return State.from_occupations(list(state), active_site_order=order)
     raise TypeError(
-        "state must be an ordered Structure, a State, an initial-state file path, "
-        "a list of occupations, or an object with build(lattice_structure)"
+        "state must be an Occupation, an ordered Structure, a State, an initial-state "
+        "file path, a list of occupations, or an object with build(lattice_structure)"
     )

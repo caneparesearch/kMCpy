@@ -22,6 +22,7 @@ from .simulator.tracker import Tracker
 from .units import UNIT_CONVENTIONS, TRANSPORT_PROPERTY_UNITS, unit_for
 from .models.registry import register_model
 from .structure.lattice_structure import LatticeStructure
+from .structure.occupation import Occupation
 from .io.neb.entry import NEBEntry
 from .simulation import (
     HopEvents,
@@ -38,6 +39,7 @@ __all__ = [
     "__version__", 
     "run",
     "LatticeStructure",
+    "Occupation",
     "NEBEntry",
     "Simulation",
     "HopEvents",

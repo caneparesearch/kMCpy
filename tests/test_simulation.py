@@ -84,7 +84,7 @@ def test_models_and_states_are_interchangeable(supercell, tmp_path):
         supercell,
         events=kmcpy.HopEvents(**NASICON_EVENTS),
         model=kmcpy.LocalBarrierModel.constant_barrier(300.0),
-        state=supercell.random_occupations({"Na": 0.5}, seed=3),
+        state=kmcpy.Occupation.random(supercell, {"Na": 0.5}, seed=3),
         temperature=600,
         kmc_passes=5,
         equilibration_passes=0,
@@ -98,18 +98,14 @@ def test_models_and_states_are_interchangeable(supercell, tmp_path):
 
 
 @pytest.mark.unit
-def test_random_occupations_place_exact_fractions(supercell):
-    occupations = supercell.random_occupations({"Na": 0.75, "P": 0.5}, seed=7)
-    allowed = supercell.active_site_order.allowed_species_by_active_site
-    labels = [states[occupation] for states, occupation in zip(allowed, occupations)]
+def test_random_occupation_places_exact_fractions(supercell):
+    occupation = kmcpy.Occupation.random(supercell, {"Na": 0.75, "P": 0.5}, seed=7)
 
-    assert labels.count("Na") == 12 and labels.count("X") == 4
-    assert labels.count("P") == 6 and labels.count("Si") == 6
-    assert supercell.random_occupations({"Na": 0.75, "P": 0.5}, seed=7) == occupations
-    vacancies = supercell.random_occupations({"Va": 0.25}, seed=7)
-    assert sum(states[o] == "X" for states, o in zip(allowed, vacancies)) == 4
+    assert occupation.counts() == {"Na": 12, "X": 4, "P": 6, "Si": 6}
+    assert kmcpy.Occupation.random(supercell, {"Na": 0.75, "P": 0.5}, seed=7) == occupation
+    assert kmcpy.Occupation.random(supercell, {"Va": 0.25}, seed=7).counts()["X"] == 4
     with pytest.raises(ValueError, match="between 0 and 1"):
-        supercell.random_occupations({"Na": 1.5})
+        kmcpy.Occupation.random(supercell, {"Na": 1.5})
 
 
 @pytest.mark.unit

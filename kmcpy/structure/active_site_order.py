@@ -331,6 +331,13 @@ class ActiveSiteOrder(MSONable):
             supercell_shape=self.supercell_shape,
         )
 
+    def full_structure(self) -> Structure:
+        """The full simulated cell (all sites), without kMCpy's index site properties."""
+        structure = self.full_structure_with_properties()
+        for name in [key for key in structure.site_properties if key.startswith("_kmcpy_")]:
+            structure.remove_site_property(name)
+        return structure
+
     def active_structure(self) -> Structure:
         """Return active sites only, ordered by compact active index."""
         full_structure = self.full_structure_with_properties()

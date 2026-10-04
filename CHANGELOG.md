@@ -29,8 +29,8 @@
     `kmcpy.HopEvents(cutoff=...)`;
   - model: a model file of any registered type or a model object;
   - state: an initial-state file, a `State`, occupations, or a builder such as
-    random occupations from `lattice.random_occupations({"Na": 0.75}, seed=...)`
-    (`state: {type: random, ...}` in input files).
+    an `Occupation` such as `kmcpy.Occupation.random(lattice, {"Na": 0.75},
+    seed=...)` (`state: {type: random, ...}` in input files).
   `Configuration`/`KMC.from_config` and input files keep working; both paths
   build the simulation through the new `KMC.from_parts`.
 - `Simulation` derives settings that previously had to be entered by hand,
@@ -52,21 +52,23 @@
     stored and serialized. It replaces the old `make_supercell(sc_matrix)`,
     which expanded the template in place without updating the active-site
     order; `get_structure_from_occ` is replaced by
-    `from_occupations(occupations)`. The CIF path and `primitive` flag are loading options and
-    are not stored.
-  - `random_occupations(fractions, seed=...)` places species on exact
-    fractions of their sites, as a random initial state.
+    `Occupation(lattice, values).as_structure()`. The CIF path and
+    `primitive` flag are loading options and are not stored.
   - `as_structure()` returns the simulated cell as a pymatgen
     `Structure`: sites that can hold several species are disordered with
-    equal occupancies, fixed sites ordered. `from_occupations(occupations)`
-    returns one configuration, ordered; `occupations_from_structure(structure)`
-    is the reverse, so `Simulation(state=...)` also accepts an ordered
-    `Structure`.
+    equal occupancies, fixed sites ordered.
   - Plain pymatgen structures get default `label`/`local_index`/
     `wyckoff_sequence` site properties, so they can generate events like
     CIF-loaded structures.
   - `as_dict`/`from_dict` round-trip it, and `to`/`from_file` write and read
     it.
+- `kmcpy.Occupation`: one configuration of a lattice, the species on every
+  active site (one state index each). `Occupation.random(lattice, fractions,
+  seed=...)` places species on exact fractions of their sites,
+  `Occupation.from_structure(lattice, structure)` reads an ordered structure,
+  and `occupation.as_structure()`, `.species`, and `.counts()` show it.
+  `Simulation(state=...)` accepts it (or an ordered `Structure`) and checks
+  that it belongs to the simulated cell.
 - Sectioned input files (`lattice_structure`, `events`, `model`, `state`, `run`) for
   `Simulation.from_file` and `kmcpy run --input`. Components are file paths
   or `{type: ..., ...}` plugin specs (`hop` events, `random` state, any

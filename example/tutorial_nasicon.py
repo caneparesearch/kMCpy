@@ -34,7 +34,7 @@ def build_state(lattice, na_fraction: float | None, seed: int):
     """The state slot: a stored initial state or a random occupation."""
     if na_fraction is None:
         return DATA / "input" / "initial_state.json"
-    return lattice.random_occupations({"Na": na_fraction}, seed=seed)
+    return kmcpy.Occupation.random(lattice, {"Na": na_fraction}, seed=seed)
 
 
 def main(argv=None):

@@ -48,5 +48,6 @@ API Reference Documentation
     local_lattice_structure.rst
     local_site_order.rst
     neighbors.rst
+    occupation.rst
     sites.rst
     species.rst

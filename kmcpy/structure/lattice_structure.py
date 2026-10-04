@@ -169,40 +169,6 @@ class LatticeStructure(ABC):
         """Supercell structure with only the active sites, in active-site order."""
         return self.active_site_order.active_structure()
 
-    def occupations_from_structure(self, structure: Structure, tol: float = 0.1) -> list[int]:
-        """Return active-site occupations (state indices) of an ordered structure.
-
-        ``structure`` is one configuration of this supercell: the same
-        lattice, with every atom on a lattice site (within ``tol`` Angstrom)
-        and vacancies left out. Fixed sites are ignored.
-        """
-        order = self.active_site_order
-        active = order.active_structure()
-        if not np.allclose(structure.lattice.matrix, active.lattice.matrix, atol=tol):
-            raise ValueError(
-                "The structure's lattice does not match this supercell "
-                f"(supercell_shape {self.supercell_shape})."
-            )
-        states = order.allowed_species_by_active_site
-        occupations: list[int | None] = [None] * len(states)
-        distances = active.lattice.get_all_distances(structure.frac_coords, active.frac_coords)
-        for atom, site_distances in zip(structure, distances):
-            site = int(np.argmin(site_distances))
-            if site_distances[site] > tol:
-                continue
-            label = species_label(atom.specie)
-            if label not in states[site]:
-                raise ValueError(
-                    f"{label} is not allowed on active site {site} (allowed: {list(states[site])})"
-                )
-            occupations[site] = states[site].index(label)
-        for site, occupation in enumerate(occupations):
-            if occupation is None:
-                if "X" not in states[site]:
-                    raise ValueError(f"Active site {site} has no atom and no vacancy state")
-                occupations[site] = states[site].index("X")
-        return occupations
-
     def as_structure(self) -> Structure:
         """The simulated cell as a pymatgen ``Structure``, with what each site may hold.
 
@@ -214,87 +180,27 @@ class LatticeStructure(ABC):
 
         ``LatticeStructure(lattice.as_structure())`` describes the same
         sites again (when the vacancy is listed last in ``site_mapping``).
+        One configuration is a ``kmcpy.Occupation``.
         """
-        return self._as_structure(None)
-
-    def random_occupations(self, fractions: Mapping[str, float], seed: int | None = None) -> list[int]:
-        """Random occupations (one state index per active site) with given fractions.
-
-        Each ``species: fraction`` puts ``species`` on that fraction (rounded)
-        of the active sites that allow it, chosen at random; the other sites
-        of that kind get their first allowed species other than ``species``.
-        Sites not covered by any entry keep their first allowed species. Use
-        ``"X"`` (or ``"Va"``) for vacancies.
-
-        Example: ``supercell.random_occupations({"Na": 0.75, "P": 0.5}, seed=1)``
-        fills 75% of the Na/vacancy sites with Na and half of the Si/P sites
-        with P. Pass the result as a simulation's ``state``.
-        """
-        allowed = self.active_site_order.allowed_species_by_active_site
-        occupations = [0] * len(allowed)
-        rng = np.random.default_rng(seed)
-        for species, fraction in fractions.items():
-            if not 0.0 <= float(fraction) <= 1.0:
-                raise ValueError(f"Fraction for {species!r} must be between 0 and 1")
-            token = species_label(normalize_species(species))
-            sites = [index for index, states in enumerate(allowed) if token in states]
-            if not sites:
-                raise ValueError(f"No active site allows species {species!r}")
-            chosen = set(rng.choice(sites, size=round(float(fraction) * len(sites)), replace=False).tolist())
-            for index in sites:
-                states = allowed[index]
-                occupations[index] = (
-                    states.index(token)
-                    if index in chosen
-                    else next(state for state, label in enumerate(states) if label != token)
-                )
-        return occupations
-
-    def from_occupations(self, occupations: Sequence[int]) -> Structure:
-        """One configuration as an ordered pymatgen ``Structure``.
-
-        ``occupations`` has one state index per active site (e.g.
-        ``tracker.state.occupations``). Vacancies are left out; the other
-        sites are in the order of :meth:`as_structure`. The reverse is
-        :meth:`occupations_from_structure`.
-        """
-        return self._as_structure(occupations)
-
-    def _as_structure(self, occupations: Sequence[int] | None) -> Structure:
         order = self.active_site_order
         if order is None:  # no variable sites
-            if occupations:
-                raise ValueError("This lattice has no active sites to occupy")
             structure = self.template_structure.copy()
             structure.make_supercell(self.supercell_shape)
-            return _without_internal_properties(structure)
-
-        states = order.allowed_species_by_active_site
-        if occupations is not None and len(occupations) != len(states):
-            raise ValueError(
-                f"Expected {len(states)} occupations for this supercell, got {len(occupations)}"
-            )
-        structure = order.full_structure_with_properties()
-        vacancies = []
-        for site, original in enumerate(order.active_to_original):
+            for name in [key for key in structure.site_properties if key.startswith("_kmcpy_")]:
+                structure.remove_site_property(name)
+            return structure
+        structure = order.full_structure()
+        for original, states in zip(order.active_to_original, order.allowed_species_by_active_site):
             template_specie = structure[original].specie
-            if occupations is None:
-                # Keep the template species (with its oxidation state) for its own label.
-                share = 1.0 / len(states[site])
-                species = {
-                    template_specie if label == species_label(template_specie) else normalize_species(label): share
-                    for label in states[site]
-                    if label != "X"
-                }
-            else:
-                label = states[site][int(occupations[site])]
-                if is_vacancy_species(label):
-                    vacancies.append(original)
-                    continue
-                species = template_specie if label == species_label(template_specie) else normalize_species(label)
+            share = 1.0 / len(states)
+            # Keep the template species (with its oxidation state) for its own label.
+            species = {
+                template_specie if label == species_label(template_specie) else normalize_species(label): share
+                for label in states
+                if label != "X"
+            }
             structure.replace(original, species, properties=structure[original].properties)
-        structure.remove_sites(vacancies)
-        return _without_internal_properties(structure)
+        return structure
 
     def get_active_site_order(self, supercell_shape=None):
         """Return the compact active-site order (of ``supercell_shape``, default this supercell)."""
@@ -658,10 +564,4 @@ def _with_site_labels(structure: Structure) -> Structure:
     structure.add_site_property("label", labels)
     structure.add_site_property("local_index", list(range(len(structure))))
     structure.add_site_property("wyckoff_sequence", sequence)
-    return structure
-
-
-def _without_internal_properties(structure: Structure) -> Structure:
-    for name in [key for key in structure.site_properties if key.startswith("_kmcpy_")]:
-        structure.remove_site_property(name)
     return structure

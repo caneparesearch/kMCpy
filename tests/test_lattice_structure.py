@@ -4,7 +4,7 @@ import pytest
 from pymatgen.core import Lattice, Structure
 
 import kmcpy
-from kmcpy.structure.lattice_structure import LatticeStructure
+from kmcpy.structure import LatticeStructure, Occupation
 
 
 @pytest.fixture
@@ -68,15 +68,24 @@ def test_hop_cutoff_longer_than_supercell_is_rejected(disordered):
 
 
 @pytest.mark.unit
-def test_occupations_and_ordered_structures_round_trip(disordered):
+def test_occupation_and_ordered_structure_round_trip(disordered):
     supercell = LatticeStructure(disordered).make_supercell((2, 1, 1))
-    occupations = [0, 1, 1, 0]  # Li, vacancy, P, Si
+    occupation = Occupation(supercell, [0, 1, 1, 0])  # Li, vacancy, P, Si
 
-    structure = supercell.from_occupations(occupations)
-
+    assert occupation.species == ["Li", "X", "P", "Si"]
+    assert occupation.counts() == {"Li": 1, "X": 1, "P": 1, "Si": 1}
+    structure = occupation.as_structure()
     assert structure.is_ordered
     assert structure.composition.as_dict() == {"Li": 1, "P": 1, "Si": 1, "O": 2}
-    assert supercell.occupations_from_structure(structure) == occupations
+    assert Occupation.from_structure(supercell, structure) == occupation
+    assert Occupation.from_dict(occupation.as_dict(), supercell) == occupation
+
+    with pytest.raises(ValueError, match="Expected 4 occupation values"):
+        Occupation(supercell, [0, 1])
+    with pytest.raises(ValueError, match="allows states 0..1, got 2"):
+        Occupation(supercell, [2, 0, 0, 0])
+    with pytest.raises(ValueError, match="different active sites"):
+        Occupation.from_dict(occupation.as_dict(), LatticeStructure(disordered))
 
 
 @pytest.mark.unit
@@ -129,9 +138,16 @@ def test_ordered_structure_is_an_initial_state(disordered, tmp_path):
     )
 
     from_structure = kmcpy.Simulation(
-        supercell, state=supercell.from_occupations(occupations), **settings
+        supercell, state=Occupation(supercell, occupations).as_structure(), **settings
     ).build()
     from_list = kmcpy.Simulation(supercell, state=occupations, **settings).build()
+    from_occupation = kmcpy.Simulation(supercell, state=Occupation(supercell, occupations), **settings).build()
 
     assert list(from_structure.simulation_state.occupations) == occupations
     assert list(from_list.simulation_state.occupations) == occupations
+    assert list(from_occupation.simulation_state.occupations) == occupations
+
+    unit_cell = LatticeStructure(disordered)
+    wrong_cell = Occupation.random(unit_cell, {"Li": 0.5}, seed=1)
+    with pytest.raises(ValueError, match="different cell than the simulation"):
+        kmcpy.Simulation(supercell, state=wrong_cell, **settings).build()

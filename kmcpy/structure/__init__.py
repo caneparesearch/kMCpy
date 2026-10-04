@@ -6,6 +6,7 @@ occupation management, basis functions, and local environment comparison.
 """
 
 from .lattice_structure import LatticeStructure
+from .occupation import Occupation
 from .active_site_order import ActiveSiteOrder
 from .species import SiteMapping
 from .local_lattice_structure import LocalLatticeStructure
@@ -57,6 +58,7 @@ from .basis import (
 
 __all__ = [
     "LatticeStructure",
+    "Occupation",
     "ActiveSiteOrder",
     "LocalLatticeStructure",
     "SiteMapping",

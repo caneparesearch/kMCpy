@@ -64,7 +64,7 @@ supercell = lattice.make_supercell((2, 1, 1), in_place=False)
 simulation = kmcpy.Simulation(
     supercell,
     model="model.json",
-    state=supercell.random_occupations({"Na": 0.75, "P": 0.5}, seed=1),
+    state=kmcpy.Occupation.random(supercell, {"Na": 0.75, "P": 0.5}, seed=1),
     temperature=600.0,
     kmc_passes=1000,
 )
