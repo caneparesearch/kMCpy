@@ -101,7 +101,7 @@ def test_local_environments_build_from_the_lattice(lattice):
     # An event of the supercell can be the center (its first mobile-ion site).
     supercell = lattice.make_supercell((2, 1, 1), in_place=False)
     events = kmcpy.HopEvents(
-        cutoffs={("Na+", "Na+"): 4.0, ("Na+", "Si4+"): 4.0}, labels=("Na1", "Na2")
+        cutoffs={("Na+", "Na+"): 4.0, ("Na+", "Si4+"): 4.0}, site="Na1"
     ).generate(supercell)
     event = events.events[5]
     center = supercell.active_site_order.active_to_primitive[event.mobile_ion_indices[0]]

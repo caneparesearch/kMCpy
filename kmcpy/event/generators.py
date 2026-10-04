@@ -16,7 +16,7 @@ from pymatgen.core import Structure
 from kmcpy.event.base import Event, EventLib
 from kmcpy.io.cif import load_labeled_structure_from_cif
 from kmcpy.structure.active_site_order import ActiveSiteOrder
-from kmcpy.structure.species import SiteMapping
+from kmcpy.structure.species import SiteMapping, species_label
 from kmcpy.structure.local_lattice_structure import LocalLatticeStructure
 from kmcpy.structure.cluster import Cluster, ClusterMatcher
 
@@ -661,9 +661,14 @@ class HopEvents:
         cutoffs: Per-species-pair radii instead of ``cutoff``, e.g.
             ``{("Na+", "Na+"): 4.0, ("Na+", "Si4+"): 4.0}`` (oxidation states
             are guessed from the structure).
-        labels: ``(initial, target)`` CIF labels to restrict the hop
-            endpoints, e.g. ``("Na1", "Na2")``. By default every site of the
-            mobile species can hop.
+        site: CIF label of the site the hops start from, e.g. ``"Na1"``: hops
+            to every neighboring site (within ``cutoff``) that can hold the
+            mobile ion, with the local environment centered on the start site.
+        hop: ``(start, end)`` CIF labels, e.g. ``("Na1", "Na2")``, for local
+            environments centered on each hop (not available yet).
+        labels: Deprecated: ``labels=(start, target)`` is ``site=start``
+            restricted to ``target`` sites.
+        By default every site of the mobile species can hop.
         mobile_species: Mobile species; inferred from the site mapping by default.
         rtol, atol: Tolerances for matching local environments.
     """
@@ -673,13 +678,30 @@ class HopEvents:
         cutoff: float = 4.0,
         *,
         cutoffs: Mapping[tuple[str, str], float] | None = None,
-        labels: tuple[str, str] | None = None,
+        site: str | None = None,
+        hop: Sequence[str] | None = None,
+        labels: Sequence[str] | None = None,
         mobile_species: Sequence[str] | None = None,
         rtol: float = 0.01,
         atol: float = 0.01,
     ) -> None:
+        if labels is not None:
+            import warnings
+
+            warnings.warn(
+                "HopEvents(labels=(start, target)) is deprecated; use site=start "
+                "(the targets are found from the lattice).",
+                DeprecationWarning,
+                stacklevel=2,
+            )
+        if sum(value is not None for value in (site, hop, labels)) > 1:
+            raise ValueError("Give one of site= or hop=")
+        if hop is not None and len(hop) != 2:
+            raise ValueError(f"hop must be two site labels (start, end); got {hop!r}")
         self.cutoff = cutoff
         self.cutoffs = dict(cutoffs) if cutoffs is not None else None
+        self.site = site
+        self.hop = tuple(hop) if hop is not None else None
         self.labels = tuple(labels) if labels is not None else None
         self.mobile_species = list(mobile_species) if mobile_species is not None else None
         self.rtol = rtol
@@ -695,6 +717,15 @@ class HopEvents:
         return cls(cutoffs=cutoffs, **data)
 
     def generate(self, lattice_structure: LatticeStructure) -> EventLib:
+        if self.hop is not None:
+            raise NotImplementedError(
+                "Hop-centered events (hop=...) are not available yet; use site=..."
+            )
+        identifiers = self.labels
+        if self.site is not None:
+            radius = max(self.cutoffs.values()) if self.cutoffs else self.cutoff
+            targets = hop_target_labels(lattice_structure, self.site, radius)
+            identifiers = (self.site, targets[0] if len(targets) == 1 else targets)
         generator = EventGenerator()
         generator.generate_events(
             structure=lattice_structure.template_structure,
@@ -702,7 +733,7 @@ class HopEvents:
             supercell_shape=list(lattice_structure.supercell_shape),
             local_env_cutoff=None if self.cutoffs else self.cutoff,
             local_env_cutoff_dict=self.cutoffs,
-            mobile_ion_identifiers=self.labels,
+            mobile_ion_identifiers=identifiers,
             mobile_species=self.mobile_species,
             distance_matrix_rtol=self.rtol,
             distance_matrix_atol=self.atol,
@@ -711,3 +742,27 @@ class HopEvents:
             event_file=None,
         )
         return generator.event_lib
+
+
+def hop_target_labels(lattice_structure: LatticeStructure, site: str, cutoff: float) -> list[str]:
+    """CIF labels of the sites a ``site``-labelled site can hop to.
+
+    These are the sites within ``cutoff`` of the first ``site`` site that can
+    hold a vacancy (so a mobile ion can move there).
+    """
+    structure = lattice_structure.template_structure
+    starts = [index for index, other in enumerate(structure) if other.properties.get("label") == site]
+    if not starts:
+        labels = sorted({str(other.properties.get("label")) for other in structure})
+        raise ValueError(f"No site labelled {site!r}; labels: {labels}")
+    targets = {
+        structure[neighbor.index].properties.get("label")
+        for neighbor in structure.get_neighbors(structure[starts[0]], cutoff)
+        if any(
+            species_label(specie) == "X"
+            for specie in lattice_structure.allowed_species[neighbor.index] or []
+        )
+    }
+    if not targets:
+        raise ValueError(f"No site within {cutoff} Angstrom of {site!r} can hold a vacancy")
+    return sorted(targets)

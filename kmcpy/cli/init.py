@@ -58,7 +58,7 @@ def build_simulation_template() -> str:
 
         # Events: an event file, or a generator, for example
         #   events: {type: hop, cutoff: 4.0}                       # Angstrom
-        #   events: {type: hop, cutoffs: [[Li+, Li+, 4.0]], labels: [Li1, Li2]}
+        #   events: {type: hop, cutoffs: [[Li+, Li+, 4.0]], site: Li1}   # hops from Li1 sites
         # Leave it out for a model from CompositeLCEModel.build (it brings its hop).
         events: path/to/events.json
 

@@ -21,10 +21,10 @@ from kmcpy.models.local_cluster_space import LocalClusterSpace, center_site_inde
 from kmcpy.models.fitting.fitter import LCEFitter
 from kmcpy.models.fitting.report import FitReport, PartFit
 from kmcpy.event import Event, event_direction
+from kmcpy.event.generators import hop_target_labels
 from kmcpy.event.hop import DEFAULT_HOP_STATE_CODES
 from kmcpy.simulator.state import State
 from kmcpy.units import BOLTZMANN_CONSTANT_MEV_PER_K
-from kmcpy.structure.species import species_label
 
 if TYPE_CHECKING:
     from kmcpy.simulator.config import RuntimeConfig
@@ -121,14 +121,14 @@ class CompositeLCEModel(BaseModel):
         # NEB entries and report of the last fit(); saved with the model.
         self.entries: list = []
         self.fit_report: FitReport | None = None
-        # Hop and local environment set by build(): {"center", "hop_to", "cutoff"}.
+        # Hops and local environment set by build(): {"site": label, "cutoff": Angstrom}.
         self.environment: dict[str, Any] | None = None
 
     def __str__(self) -> str:
         lines = [f"CompositeLCEModel ({len(self.entries)} NEB entries)"]
         if self.environment is not None:
             env = self.environment
-            lines.append(f"  hop {env['center']} -> {env['hop_to']}, local environment {env['cutoff']} Angstrom")
+            lines.append(f"  hops from {env['site']}, local environment {env['cutoff']} Angstrom around it")
         for part, model in (("kra", self.kra_model), ("site", self.site_model)):
             if isinstance(model, LocalClusterExpansion) and model.cluster_space is not None:
                 state = "fitted" if model.has_parameters() else "not fitted"
@@ -144,59 +144,58 @@ class CompositeLCEModel(BaseModel):
     def build(
         cls,
         lattice_structure,
-        center=None,
+        site=None,
+        hop=None,
         cutoff: float = 4.0,
         cluster_cutoffs: Mapping | None = None,
-        site: bool = True,
-        hop_to: str | None = None,
+        site_energy: bool = True,
         local_site_order=None,
     ) -> "CompositeLCEModel":
-        """Set up an unfitted model: the local environment and its clusters.
+        """Set up an unfitted model: the hops, their local environment, and its clusters.
 
         Args:
             lattice_structure: The ``LatticeStructure`` (unit cell) of the study.
-            center: Hop end at the center of the local environment: a CIF
-                site label such as ``"Na1"``, or a template site index.
-                Default: the first site that can hold a vacancy.
+            site: Hops start from this site, e.g. ``"Na1"`` (a CIF label), and
+                the local environment is centered on it. Default: the first
+                site that can hold a vacancy.
+            hop: ``(start, end)`` labels, e.g. ``("Na1", "Na2")``, to center
+                the environment on each hop instead (not available yet).
             cutoff: Radius of the local environment (Angstrom).
             cluster_cutoffs: Largest cluster size per cluster type (Angstrom),
                 e.g. ``{2: 6.0, 3: 6.0}`` for pairs and triplets up to 6
                 Angstrom and no quadruplets (the default). Use
                 ``{"kra": {...}, "site": {...}}`` to give the two parts
                 different clusters.
-            site: Also build a site-energy part (fitted to ``delta_e``).
-            hop_to: CIF label of the hop's other end, e.g. ``"Na2"``. Default:
-                the label of the sites within ``cutoff`` of the center that
-                can hold a vacancy, if there is only one.
+            site_energy: Also build a site-energy part (fitted to ``delta_e``).
             local_site_order: Ordering of the local sites. The default is
                 the order the event generator uses, so the model lines up
                 with events from ``kmcpy.HopEvents``.
 
-        Fit it with :meth:`fit`. The model records its hop and local
+        Fit it with :meth:`fit`. The model records its hops and local
         environment, so a simulation can generate matching events from it
         (:meth:`hop_events`).
         """
-        center_index = center_site_index(lattice_structure, center)
+        if hop is not None:
+            raise NotImplementedError("Hop-centered models (hop=...) are not available yet; use site=...")
+        center_index = center_site_index(lattice_structure, site)
         # One cluster space per distinct set of cluster sizes; parts with the
         # same sizes share it.
         spaces = {}
         parts = {}
-        for part in ("kra", "site") if site else ("kra",):
+        for part in ("kra", "site") if site_energy else ("kra",):
             sizes = tuple(cluster_cutoff_list(_per_part(cluster_cutoffs, part)))
             if sizes not in spaces:
                 spaces[sizes] = LocalClusterSpace.from_lattice_structure(
                     lattice_structure,
-                    center=center_index,
+                    site=center_index,
                     cutoff=cutoff,
                     cluster_cutoffs=dict(zip((2, 3, 4), sizes)),
                     local_site_order=local_site_order,
                 )
             parts[part] = LocalClusterExpansion(spaces[sizes])
         composite = cls(kra_model=parts["kra"], site_model=parts.get("site"))
-        center_label = lattice_structure.template_structure[center_index].properties.get("label")
         composite.environment = {
-            "center": center_label,
-            "hop_to": hop_to or _hop_target_label(lattice_structure, center_index, cutoff),
+            "site": lattice_structure.template_structure[center_index].properties.get("label"),
             "cutoff": float(cutoff),
         }
         return composite
@@ -213,14 +212,14 @@ class CompositeLCEModel(BaseModel):
         from kmcpy.event import HopEvents
 
         env = self.environment
-        return HopEvents(cutoff=env["cutoff"], labels=(env["center"], env["hop_to"]))
+        return HopEvents(cutoff=env["cutoff"], site=env["site"])
 
     def endpoint_pairs(self, lattice_structure, **enumerate_options):
         """NEB endpoint pairs for this model's hop, in ``lattice_structure``.
 
         ``lattice_structure`` is the lattice of the model or a supercell of it
         (``make_supercell``). The hop runs from the first site labelled like
-        the center to the nearest site labelled ``hop_to``.
+        the model's site to its nearest neighbor it can hop to.
         ``enumerate_options`` go to ``LocalEnvironmentEnumerator.enumerate``,
         e.g. ``variable_species=["Si", "P"]``, ``species_counts=...``,
         ``max_results=20``.
@@ -230,7 +229,8 @@ class CompositeLCEModel(BaseModel):
         if self.environment is None:
             raise ValueError("This model does not record its hop; build it with CompositeLCEModel.build(...)")
         env = self.environment
-        hop = _hop_active_sites(lattice_structure, env["center"], env["hop_to"])
+        targets = hop_target_labels(lattice_structure, env["site"], env["cutoff"])
+        hop = _hop_active_sites(lattice_structure, env["site"], targets)
         return LocalEnvironmentEnumerator(lattice_structure).endpoint_pairs(
             hop, cutoff=env["cutoff"], **enumerate_options
         )
@@ -632,7 +632,10 @@ class CompositeLCEModel(BaseModel):
             site_fit_metadata=site_fit_metadata,
         )
         if data.get("environment"):
-            model.environment = dict(data["environment"])
+            env = dict(data["environment"])
+            if "center" in env:  # written before the site= keyword
+                env = {"site": env["center"], "cutoff": env["cutoff"]}
+            model.environment = env
         if data.get("entries"):
             from kmcpy.io.neb.entry import NEBEntry
 
@@ -781,32 +784,16 @@ class _LCEBatchRateEvaluator:
         return rates
 
 
-def _hop_target_label(lattice_structure, center_index: int, cutoff: float) -> str:
-    """Label of the vacancy-capable sites within ``cutoff`` of the center, if there is one."""
-    structure = lattice_structure.template_structure
-    labels = {
-        structure[neighbor.index].properties.get("label")
-        for neighbor in structure.get_neighbors(structure[center_index], cutoff)
-        if any(species_label(specie) == "X" for specie in lattice_structure.allowed_species[neighbor.index] or [])
-    }
-    if len(labels) != 1:
-        raise ValueError(
-            f"Cannot infer the hop target from the sites around the center "
-            f"(found labels {sorted(map(str, labels))}); pass hop_to=..."
-        )
-    return labels.pop()
-
-
-def _hop_active_sites(lattice_structure, center_label: str, target_label: str) -> tuple[int, int]:
-    """Active indices of the first ``center_label`` site and its nearest ``target_label`` site."""
+def _hop_active_sites(lattice_structure, center_label: str, target_labels) -> tuple[int, int]:
+    """Active indices of the first ``center_label`` site and its nearest site with a ``target_labels`` label."""
     active = lattice_structure.active_site_order.active_structure()
     labels = [site.properties.get("label") for site in active]
     if center_label not in labels:
         raise ValueError(f"No active site labelled {center_label!r} in this lattice")
     start = labels.index(center_label)
-    targets = [index for index, label in enumerate(labels) if label == target_label and index != start]
+    targets = [index for index, label in enumerate(labels) if label in target_labels and index != start]
     if not targets:
-        raise ValueError(f"No active site labelled {target_label!r} in this lattice")
+        raise ValueError(f"No active site labelled {list(target_labels)} in this lattice")
     return start, min(targets, key=lambda index: active.get_distance(start, index))
 
 

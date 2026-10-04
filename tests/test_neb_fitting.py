@@ -13,7 +13,7 @@ from kmcpy.simulator.state import State
 from kmcpy.structure import LocalEnvironmentEnumerator, LocalLatticeStructure, Occupation
 
 CIF = Path(__file__).parent / "files" / "EntryWithCollCode15546_Na4Zr2Si3O12_573K.cif"
-NASICON_EVENTS = dict(cutoffs={("Na+", "Na+"): 4.0, ("Na+", "Si4+"): 4.0}, labels=("Na1", "Na2"))
+NASICON_EVENTS = dict(cutoffs={("Na+", "Na+"): 4.0, ("Na+", "Si4+"): 4.0}, site="Na1")
 
 
 @pytest.fixture(scope="module")
@@ -45,7 +45,7 @@ def entries(pairs):
 
 @pytest.fixture(scope="module")
 def model(lattice):
-    return CompositeLCEModel.build(lattice, center="Na1", cutoff=4.0)
+    return CompositeLCEModel.build(lattice, site="Na1", cutoff=4.0)
 
 
 def two_atom_entry(**kwargs):
@@ -299,7 +299,7 @@ def test_built_model_runs_kmc_and_rejects_other_environments(lattice, model, ent
     assert tracker.return_current_info()[3] > 0
 
     # The center site counted in the environment: 13 local sites vs 12 per event.
-    with_center = CompositeLCEModel.build(lattice, center="Na1", cutoff=4.0, site=False,
+    with_center = CompositeLCEModel.build(lattice, site="Na1", cutoff=4.0, site_energy=False,
                                           local_site_order="kmcpy_default")
     with_center.fit(entries, alpha=0.01)
     with pytest.raises(ValueError, match="has 12 local sites but the model"):
@@ -308,10 +308,10 @@ def test_built_model_runs_kmc_and_rejects_other_environments(lattice, model, ent
 
 @pytest.mark.integration
 def test_model_records_its_hop_and_generates_matching_events(lattice, model, entries, tmp_path):
-    assert model.environment == {"center": "Na1", "hop_to": "Na2", "cutoff": 4.0}
+    assert model.environment == {"site": "Na1", "cutoff": 4.0}
     supercell = lattice.make_supercell((2, 1, 1), in_place=False)
     from_model = model.hop_events().generate(supercell)
-    by_hand = kmcpy.HopEvents(cutoff=4.0, labels=("Na1", "Na2")).generate(supercell)
+    by_hand = kmcpy.HopEvents(cutoff=4.0, site="Na1").generate(supercell)
     assert [e.mobile_ion_indices for e in from_model.events] == [e.mobile_ion_indices for e in by_hand.events]
 
     # NEB endpoints for the model's hop, in the unit cell and in a supercell.
@@ -358,13 +358,34 @@ def test_cluster_space_is_shared_and_separate_from_coefficients(lattice, model):
     assert str(space) == "LocalClusterSpace: 12 local sites, 19 cluster functions, centered on Na1"
 
     # A space on its own; a model is a space plus coefficients.
-    standalone = LocalClusterSpace.from_lattice_structure(lattice, center="Na1", cutoff=4.0)
+    standalone = LocalClusterSpace.from_lattice_structure(lattice, site="Na1", cutoff=4.0)
     assert standalone.get_orbit_fingerprints() == space.get_orbit_fingerprints()
     lce = LocalClusterExpansion(standalone)
     assert lce.orbits is standalone.orbits and not lce.has_parameters()
     assert LocalClusterSpace.from_dict(standalone.as_dict()).get_orbit_fingerprints() == space.get_orbit_fingerprints()
 
     # Different cluster sizes per part give two spaces.
-    split = CompositeLCEModel.build(lattice, center="Na1", cluster_cutoffs={"kra": {2: 6.0, 3: 6.0}, "site": {2: 6.0}})
+    split = CompositeLCEModel.build(lattice, site="Na1", cluster_cutoffs={"kra": {2: 6.0, 3: 6.0}, "site": {2: 6.0}})
     assert split.kra_model.cluster_space is not split.site_model.cluster_space
     assert split.site_model.cluster_space.n_functions < split.kra_model.cluster_space.n_functions
+
+
+@pytest.mark.unit
+def test_hop_events_take_a_site(lattice):
+    from kmcpy.event.generators import hop_target_labels
+
+    supercell = lattice.make_supercell((2, 1, 1), in_place=False)
+    assert hop_target_labels(lattice, "Na1", 4.0) == ["Na2"]
+    from_site = kmcpy.HopEvents(cutoff=4.0, site="Na1").generate(supercell)
+    with pytest.warns(DeprecationWarning, match="use site=start"):
+        old = kmcpy.HopEvents(cutoff=4.0, labels=("Na1", "Na2"))
+    from_labels = old.generate(supercell)
+    assert [(e.mobile_ion_indices, e.local_env_indices) for e in from_site.events] == [
+        (e.mobile_ion_indices, e.local_env_indices) for e in from_labels.events
+    ]
+    with pytest.raises(ValueError, match="one of site= or hop="):
+        kmcpy.HopEvents(site="Na1", hop=("Na1", "Na2"))
+    with pytest.raises(NotImplementedError, match="not available yet"):
+        kmcpy.HopEvents(hop=("Na1", "Na2")).generate(supercell)
+    with pytest.raises(ValueError, match="No site labelled 'Na9'"):
+        kmcpy.HopEvents(site="Na9").generate(supercell)

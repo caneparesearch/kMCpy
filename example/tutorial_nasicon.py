@@ -60,7 +60,7 @@ def main(argv=None):
         lattice,
         events=kmcpy.HopEvents(
             cutoffs={("Na+", "Na+"): 4.0, ("Na+", "Si4+"): 4.0},
-            labels=("Na1", "Na2"),
+            site="Na1",
         ),
         model=build_model(args.model),
         state=build_state(lattice, args.na_fraction, args.random_seed),

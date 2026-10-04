@@ -99,18 +99,21 @@ class LocalClusterSpace:
     def from_lattice_structure(
         cls,
         lattice_structure,
-        center=None,
+        site=None,
+        hop=None,
         cutoff: float = 4.0,
         cluster_cutoffs: Mapping[int, float] | None = None,
         local_site_order=None,
     ) -> "LocalClusterSpace":
-        """Cluster space around ``center`` of a lattice.
+        """Cluster space of a lattice's hops.
 
         Args:
             lattice_structure: The ``LatticeStructure`` (unit cell).
-            center: Hop end at the center: a CIF site label such as ``"Na1"``
-                or a template site index. Default: the first site that can
-                hold a vacancy.
+            site: Center the local environment on the hops' start site: a CIF
+                site label such as ``"Na1"`` (or a template site index).
+                Default: the first site that can hold a vacancy.
+            hop: ``(start, end)`` CIF labels to center the environment on each
+                hop instead (not available yet).
             cutoff: Radius of the local environment (Angstrom).
             cluster_cutoffs: Largest cluster size per cluster type
                 (Angstrom), e.g. ``{2: 6.0, 3: 6.0}`` (the default): pairs and
@@ -119,9 +122,11 @@ class LocalClusterSpace:
                 order of the event generator, so the space lines up with
                 events from ``kmcpy.HopEvents``.
         """
+        if hop is not None:
+            raise NotImplementedError("Hop-centered cluster spaces (hop=...) are not available yet; use site=...")
         local = LocalLatticeStructure.from_lattice_structure(
             lattice_structure,
-            center=center_site_index(lattice_structure, center),
+            center=center_site_index(lattice_structure, site),
             cutoff=cutoff,
             local_site_order=EVENT_SITE_ORDER if local_site_order is None else local_site_order,
         )

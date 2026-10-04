@@ -21,7 +21,7 @@ from kmcpy.simulator.kmc import KMC
 FILES = Path(__file__).parent / "files"
 CIF = FILES / "EntryWithCollCode15546_Na4Zr2Si3O12_573K.cif"
 SITE_MAPPING = {"Na": ["Na", "X"], "Zr": "Zr", "Si": ["Si", "P"], "O": "O"}
-NASICON_EVENTS = dict(cutoffs={("Na+", "Na+"): 4.0, ("Na+", "Si4+"): 4.0}, labels=("Na1", "Na2"))
+NASICON_EVENTS = dict(cutoffs={("Na+", "Na+"): 4.0, ("Na+", "Si4+"): 4.0}, site="Na1")
 RUN_SETTINGS = dict(
     temperature=298,
     attempt_frequency=5e12,
@@ -171,7 +171,7 @@ lattice_structure:
   site_mapping: {Na: [Na, X], Si: [Si, P]}
   supercell_shape: [2, 1, 1]
   primitive: true
-events: {type: hop, cutoffs: [[Na+, Na+, 4.0], [Na+, Si4+, 4.0]], labels: [Na1, Na2]}
+events: {type: hop, cutoffs: [[Na+, Na+, 4.0], [Na+, Si4+, 4.0]], site: Na1}
 model: model.json
 state: initial_state.json
 run:

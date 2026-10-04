@@ -6,7 +6,7 @@ The top level holds what a typical script starts from::
     from kmcpy.structure import Occupation
 
     lattice = kmcpy.LatticeStructure.from_cif("nasicon.cif", site_mapping={...})
-    model = kmcpy.CompositeLCEModel.build(lattice, center="Na1")   # or kmcpy.LocalBarrierModel
+    model = kmcpy.CompositeLCEModel.build(lattice, site="Na1")   # or kmcpy.LocalBarrierModel
     model.fit([kmcpy.NEBEntry.from_vasp_dir(path) for path in ...])
     kmcpy.Simulation(lattice, model=model, state=Occupation.random(lattice, {"Na": 0.75}), ...).run()
 

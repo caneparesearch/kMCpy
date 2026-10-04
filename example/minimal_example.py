@@ -31,7 +31,7 @@ def main(output_dir: str | Path = "example/output/minimal", kmc_passes: int = 10
         # 4 Angstrom) must match the one the LCE model was fitted on.
         events=kmcpy.HopEvents(
             cutoffs={("Na+", "Na+"): 4.0, ("Na+", "Si4+"): 4.0},
-            labels=("Na1", "Na2"),
+            site="Na1",
         ),
         model=DATA / "input" / "model.json",
         state=DATA / "input" / "initial_state.json",

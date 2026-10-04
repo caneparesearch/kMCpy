@@ -101,7 +101,7 @@ lattice = kmcpy.LatticeStructure.from_cif(
 
 model = kmcpy.CompositeLCEModel.build(
     lattice,
-    center="Na1",                       # hop end at the center (CIF label or site index)
+    site="Na1",                         # hops start from Na1; environment centered on it
     cutoff=4.0,                         # local-environment radius, Angstrom
     cluster_cutoffs={2: 6.0, 3: 6.0},   # pairs and triplets up to 6 Angstrom
 )
@@ -117,17 +117,18 @@ triplets with `{2: 6.0}`) if there are too many.
 
 The arguments:
 
-- `center`: the end of the hop at the center of the local environment. The
-  default is the first site that can hold a vacancy.
+- `site`: the site the hops start from (a CIF label, e.g. `"Na1"`); the
+  local environment is centered on it, and the hops go to its neighboring
+  sites that can hold the mobile ion. The default is the first site that can
+  hold a vacancy. (`hop=("Na1", "Na2")`, an environment centered on each hop,
+  is planned.)
 - `cutoff`: radius of the local environment in angstrom. Use the cutoff of
   your events (`kmcpy.HopEvents(cutoff=...)`).
 - `cluster_cutoffs`: largest pair (`2`), triplet (`3`), and quadruplet (`4`)
   size in angstrom; sizes not listed are not used. Point clusters are always
   included. `{"kra": {...}, "site": {...}}` gives the two parts different
   clusters.
-- `hop_to`: label of the hop's other end (`"Na2"`). By default it is the
-  label of the sites around the center that can be vacant, if there is one.
-- `site=False`: build only the KRA part (no site-energy term).
+- `site_energy=False`: build only the KRA part (no site-energy term).
 
 The model records its hop and local environment. It lists NEB configurations
 for that hop (`model.endpoint_pairs(...)`) and generates matching events, so
@@ -155,7 +156,7 @@ model. `site_model` may be omitted.
 from kmcpy.models import LocalClusterExpansion, LocalClusterSpace
 
 space = LocalClusterSpace.from_lattice_structure(
-    lattice, center="Na1", cutoff=4.0, cluster_cutoffs={2: 6.0, 3: 6.0}
+    lattice, site="Na1", cutoff=4.0, cluster_cutoffs={2: 6.0, 3: 6.0}
 )
 print(space)    # LocalClusterSpace: 12 local sites, 19 cluster functions, centered on Na1
 kra = LocalClusterExpansion(space)

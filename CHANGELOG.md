@@ -77,6 +77,9 @@
   `kmcpy init` and `kmcpy sample` write this format by default
   (`--format configuration` for the flat `Configuration` format, which
   `kmcpy run` still accepts). `kmcpy run --output_dir` sets the result folder.
+- `HopEvents(site="Na1")` generates the hops from a site to its neighboring
+  sites that can hold the mobile ion, with the targets found from the
+  lattice; `labels=(start, target)` is deprecated.
 - `register_event_source` / `register_state_builder` make custom event sources
   and initial-state builders available by `type` name in input files.
 - Fitting from NEB results in three steps, without intermediate files:
@@ -87,9 +90,11 @@
     file with `dumpfn`. `images=(start, end)` reads one hop of a path through
     an intermediate site, and an entry whose energies have a minimum
     part-way along warns, so a whole path is not fitted as one hop.
-  - `CompositeLCEModel.build(lattice, center="Na1", cutoff=4.0,
+  - `CompositeLCEModel.build(lattice, site="Na1", cutoff=4.0,
     cluster_cutoffs={2: 6.0, 3: 6.0})` sets up the unfitted KRA and site LCEs
-    on one local environment, in the local-site order of the event generator.
+    on one local environment around the hops' start site, in the local-site
+    order of the event generator (`site_energy=False` builds only the KRA
+    part).
   - `CompositeLCEModel.fit(entries, alpha=, weights=, exclude=)` fits both
     parts in one call (KRA to `e_kra`, site to `delta_e`) and returns a
     `FitReport` (RMSE, LOOCV, per-entry `table()`, parity `plot()`). Without
@@ -104,8 +109,8 @@
     matching event.
   - `model.json` stores the entries and the report of the last fit, so a
     loaded model can be refitted with more entries.
-  - The built model records its hop (`Na1 -> Na2`, `hop_to` inferred or
-    given) and local environment: `model.endpoint_pairs(cell, ...)` lists NEB
+  - The built model records its hops (from `site`, to the neighboring sites
+    that can hold the mobile ion) and local environment: `model.endpoint_pairs(cell, ...)` lists NEB
     endpoints for that hop in the unit cell or a supercell, and
     `Simulation(...)` / input files need no `events` for it
     (`model.hop_events()` generates matching events).

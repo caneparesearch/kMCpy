@@ -95,7 +95,7 @@ When the model is fitted, it reads each entry locally:
 1. The hopping atom is the atom that moves most between `initial` and
    `final`.
 2. The local environment is placed at the end of the hop that fits it (the
-   `Na1` end for a `center="Na1"` model). An NEB run in the other direction is
+   `Na1` end for a `site="Na1"` model). An NEB run in the other direction is
    recognized; its `delta_e` is used with the opposite sign.
 3. Each local site takes the species of the atom within 1 angstrom of it, or
    is vacant if there is none, so relaxed endpoints work.
