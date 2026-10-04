@@ -136,7 +136,7 @@ You can run kMC through API. See the `example` directory for scripts and noteboo
 For a one-call simulation:
 
 ```python
-from kmcpy import Configuration, run
+from kmcpy.simulator import Configuration, run
 
 config = Configuration.from_file("input.yaml")
 tracker = run(config)

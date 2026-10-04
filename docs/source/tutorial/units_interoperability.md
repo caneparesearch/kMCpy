@@ -23,7 +23,7 @@ building models or connecting external codes.
 In code:
 
 ```python
-from kmcpy import Configuration
+from kmcpy.simulator import Configuration
 
 print(Configuration.field_units())
 print(tracker.result_units)

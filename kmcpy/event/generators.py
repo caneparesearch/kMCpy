@@ -349,7 +349,7 @@ class EventGenerator:
         ``event_file=None`` nothing is written. The generated library is
         available as ``self.event_lib`` afterwards.
         """
-        import kmcpy
+        from kmcpy.logo import get_logo
 
         (
             site_selection_kind,
@@ -378,7 +378,7 @@ class EventGenerator:
                 "mobile_ion_identifiers must contain two identifiers: (initial, target)."
             )
 
-        logger.info(kmcpy.get_logo())
+        logger.info(get_logo())
         if structure is not None:
             full_primitive_cell = structure.copy()
         else:

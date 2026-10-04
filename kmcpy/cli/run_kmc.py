@@ -6,7 +6,7 @@ from kmcpy.io.files import load_raw_data
 from kmcpy.simulation import Simulation, is_simulation_input
 from kmcpy.simulator.config import Configuration
 from kmcpy.simulator.kmc import KMC
-import kmcpy
+from kmcpy.logo import get_logo
 import argparse
 import ast
 
@@ -206,7 +206,7 @@ def build_parser(prog: str = "run_kmc") -> argparse.ArgumentParser:
     """Build the parser shared by ``run_kmc`` and ``kmcpy run``."""
     parser = argparse.ArgumentParser(
         prog=prog,
-        description=kmcpy.get_logo(),
+        description=get_logo(),
         epilog=RUN_HELP_EPILOG,
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )

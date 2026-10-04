@@ -89,7 +89,7 @@ class MyModel(kmcpy.BaseModel):
 ## Create A Configuration (Input Files)
 
 ```python
-from kmcpy import Configuration, run
+from kmcpy.simulator import Configuration, run
 
 config = Configuration(
     structure_file="nasicon.cif",

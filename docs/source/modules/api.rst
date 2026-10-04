@@ -7,6 +7,7 @@ API Reference Documentation
 
     high_level_api.rst
     callables.rst
+    logo.rst
     simulation.rst
     units.rst
     init.rst

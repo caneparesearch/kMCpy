@@ -15,7 +15,7 @@ from kmcpy.simulator.property import PropertyPlan
 from kmcpy.callables import accepts_keyword, resolve_callable_reference
 from kmcpy.event import Event, EventLib, HopStateLookup, INVALID_STATE
 import logging
-import kmcpy
+from kmcpy.logo import get_logo
 from typing import TYPE_CHECKING, Any, Callable, Optional
 
 if TYPE_CHECKING:
@@ -59,7 +59,7 @@ class KMC:
             State is the preferred way to manage mutable simulation state.
             The config object contains all immutable configuration parameters.
         """
-        logger.info(kmcpy.get_logo())
+        logger.info(get_logo())
         logger.info("Initializing kMC calculations ...")
 
         self._ensure_property_state()
@@ -522,7 +522,7 @@ class KMC:
                 (created if needed). Defaults to the working directory.
 
         Returns:
-            kmcpy.tracker.Tracker: Tracker object containing simulation results.
+            kmcpy.simulator.Tracker: Tracker object containing simulation results.
             
         Example::
         

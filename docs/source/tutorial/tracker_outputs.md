@@ -36,7 +36,7 @@ print(tracker.return_current_info())
 Use custom properties when you need to sample a quantity during the simulation:
 
 ```python
-from kmcpy import KMC
+from kmcpy.simulator import KMC
 
 
 def vacancy_count(state, step, sim_time):

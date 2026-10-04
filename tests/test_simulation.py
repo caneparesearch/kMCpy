@@ -9,6 +9,7 @@ import pytest
 from monty.serialization import dumpfn
 
 import kmcpy
+from kmcpy.event import Event, EventLib
 from kmcpy.structure import Occupation
 from kmcpy.cli.main import main as kmcpy_main
 from kmcpy.models.base import MODEL_FILETYPE, BaseModel
@@ -68,7 +69,7 @@ def test_simulation_matches_configuration_workflow(supercell, tmp_path):
     # Derived from the events; 3.47782 is the same length rounded.
     assert simulation.config.elementary_hop_distance == pytest.approx(3.47782, abs=1e-5)
 
-    fixture_events = kmcpy.EventLib.from_file(str(FILES / "input" / "events.json")).events
+    fixture_events = EventLib.from_file(str(FILES / "input" / "events.json")).events
     assert [(e.mobile_ion_indices, e.local_env_indices) for e in simulation.event_lib().events] == [
         (e.mobile_ion_indices, e.local_env_indices) for e in fixture_events
     ]
@@ -309,9 +310,9 @@ def test_charge_and_hop_length_are_derived():
     # Hops of two different lengths: warn and use their root mean square.
     cell = Structure(Lattice.orthorhombic(3.0, 4.0, 10.0), ["Na"] * 3, [[0, 0, 0], [0.5, 0, 0], [0, 0.5, 0]])
     na_lattice = kmcpy.LatticeStructure(cell, {"Na": ["Na", "X"]})
-    events = kmcpy.EventLib()
-    events.add_event(kmcpy.Event(mobile_ion_indices=(0, 1), local_env_indices=()))
-    events.add_event(kmcpy.Event(mobile_ion_indices=(0, 2), local_env_indices=()))
+    events = EventLib()
+    events.add_event(Event(mobile_ion_indices=(0, 1), local_env_indices=()))
+    events.add_event(Event(mobile_ion_indices=(0, 2), local_env_indices=()))
     events.set_index_metadata(na_lattice.active_site_order)
     events.generate_event_dependencies()
     mixed = kmcpy.Simulation(

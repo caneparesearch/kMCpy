@@ -133,6 +133,14 @@
 
 ### Changed
 
+- The top-level `kmcpy` namespace holds only what a typical script starts
+  from: `LatticeStructure`, `Simulation`, `HopEvents`, `LocalBarrierModel`,
+  `CompositeLCEModel`, `NEBEntry`, `BaseModel`, and `register_model`. Other
+  names live in their subpackage (`kmcpy.simulator.KMC`/`Configuration`/
+  `State`/`Tracker`/`run`, `kmcpy.event.Event`/`EventLib`/`EventGenerator`,
+  `kmcpy.models.LocalClusterExpansion`/`SiteEnergyModel`, `kmcpy.units`, ...);
+  the old `kmcpy.<name>` still works with a deprecation warning.
+
 - The basis-level occupation array `kmcpy.structure.basis.Occupation` is now
   `BasisOccupation` (used inside cluster expansions and the enumerator); the
   old name still works with a deprecation warning. Its `random()`, which was

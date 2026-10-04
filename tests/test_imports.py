@@ -28,15 +28,30 @@ def test_module_imports(module_path):
     except ImportError as e:
         pytest.fail(f"Failed to import {module_path}: {e}")
 
-def test_public_run_api():
+def test_top_level_names():
     import kmcpy
+    import kmcpy.simulator
 
-    assert hasattr(kmcpy, "run")
-    assert callable(kmcpy.run)
-    assert hasattr(kmcpy, "Configuration")
-    assert hasattr(kmcpy, "State")
-    assert hasattr(kmcpy, "LocalBarrierModel")
-    assert hasattr(kmcpy, "UNIT_CONVENTIONS")
+    assert set(kmcpy.__all__) == {
+        "__version__", "LatticeStructure", "Simulation", "HopEvents", "LocalBarrierModel",
+        "CompositeLCEModel", "NEBEntry", "BaseModel", "register_model",
+    }
+    assert all(hasattr(kmcpy, name) for name in kmcpy.__all__)
+    assert callable(kmcpy.simulator.run) and kmcpy.simulator.KMC.__name__ == "KMC"
+    assert kmcpy.simulator.Tracker.__name__ == "Tracker"
+
+
+def test_moved_names_still_work_with_a_warning():
+    import kmcpy
+    from kmcpy.simulator import Configuration
+    from kmcpy.units import UNIT_CONVENTIONS
+
+    with pytest.warns(DeprecationWarning, match="kmcpy.Configuration moved to kmcpy.simulator.Configuration"):
+        assert kmcpy.Configuration is Configuration
+    with pytest.warns(DeprecationWarning, match="moved to kmcpy.units"):
+        assert kmcpy.UNIT_CONVENTIONS is UNIT_CONVENTIONS
+    with pytest.raises(AttributeError):
+        kmcpy.not_a_name
 
 def test_simulation_config_classes():
     """Test that configuration classes can be imported and instantiated."""
@@ -88,10 +103,7 @@ def test_kmc_simulation_config_integration():
     assert not hasattr(KMC, 'from_inputset'), "KMC should not have from_inputset method (InputSet deprecated)"
 
 
-def test_public_aliases():
-    import kmcpy
+def test_units_lookup():
+    from kmcpy.units import unit_for
 
-    assert hasattr(kmcpy, "Configuration")
-    assert hasattr(kmcpy, "State")
-    assert hasattr(kmcpy, "LocalBarrierModel")
-    assert kmcpy.unit_for("conductivity") == "mS/cm"
+    assert unit_for("conductivity") == "mS/cm"

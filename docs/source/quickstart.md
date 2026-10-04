@@ -77,7 +77,7 @@ tracker = simulation.run()
 ```
 
 `tracker` contains the final state and sampled transport/property records.
-Flat `Configuration` files (`Configuration.from_file(...)` with `kmcpy.run`)
+Flat `Configuration` files (`Configuration.from_file(...)` with `kmcpy.simulator.run`)
 keep working; `kmcpy init --format configuration` writes that format.
 
 ## Run From The Command Line
