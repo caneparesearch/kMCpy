@@ -46,13 +46,16 @@ it into the simulated supercell, and from it comes the order of the active sites
 files, models, and states are checked against it, so they cannot silently refer
 to a different cell.
 
-A configuration is a [`kmcpy.Occupation`](../modules/occupation.rst): the
-species on every active site of the simulated cell.
+A configuration is an [`Occupation`](../modules/occupation.rst)
+(`kmcpy.structure.Occupation`): the species on every active site of the
+simulated cell.
 
 ```python
-occupation = kmcpy.Occupation.random(lattice, {"Na": 0.75}, seed=1)   # random start, exact fractions
-occupation = kmcpy.Occupation.from_structure(lattice, structure)      # from an ordered Structure
-final = kmcpy.Occupation(lattice, tracker.state.occupations)          # after a run
+from kmcpy.structure import Occupation
+
+occupation = Occupation.random(lattice, {"Na": 0.75}, seed=1)   # random start, exact fractions
+occupation = Occupation.from_structure(lattice, structure)      # from an ordered Structure
+final = Occupation(lattice, tracker.state.occupations)          # after a run
 final.counts()            # {"Na": 21, "X": 7, ...}
 final.as_structure()      # ordered pymatgen Structure (vacancies left out)
 ```
@@ -67,7 +70,7 @@ Each slot accepts files or objects:
 |---|---|
 | `events` | an event-file path, an `EventLib`, or a generator such as `kmcpy.HopEvents(cutoff=4.0)`; leave it out for a model from `CompositeLCEModel.build`, which brings its own hop |
 | `model` | a model-file path of any registered type, or a model object such as `LocalBarrierModel` or `CompositeLCEModel` |
-| `state` | an `Occupation` (e.g. `kmcpy.Occupation.random(lattice, {"Na": 0.75}, seed=1)`), an ordered pymatgen `Structure`, a list of active-site occupations, an initial-state file path, or a `State` |
+| `state` | an `Occupation` (e.g. `Occupation.random(lattice, {"Na": 0.75}, seed=1)`), an ordered pymatgen `Structure`, a list of active-site occupations, an initial-state file path, or a `State` |
 
 Other keyword arguments are run settings with the same names as the
 `Configuration` fields below. `simulation.attach(func, interval=...)` records a

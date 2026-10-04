@@ -334,7 +334,7 @@ class BasisOccupation:
     """
     Occupation values of a list of sites in a basis, used inside cluster
     expansions and the local-environment enumerator. For the occupation of a
-    lattice (which species sits on each active site), see ``kmcpy.Occupation``.
+    lattice (which species sits on each active site), see ``kmcpy.structure.Occupation``.
 
     Encapsulates site occupation data with basis conversion and validation.
     
@@ -627,7 +627,7 @@ def __getattr__(name):
 
         warnings.warn(
             "kmcpy.structure.basis.Occupation was renamed BasisOccupation; "
-            "kmcpy.Occupation is the occupation of a lattice.",
+            "kmcpy.structure.Occupation is the occupation of a lattice.",
             DeprecationWarning,
             stacklevel=2,
         )

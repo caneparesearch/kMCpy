@@ -21,6 +21,8 @@ state     an ``Occupation``, an ordered pymatgen ``Structure``,      ``Occupatio
 
 Example::
 
+    from kmcpy.structure import Occupation
+
     lattice = kmcpy.LatticeStructure.from_cif(
         "nasicon.cif", site_mapping={"Na": ["Na", "X"], "Si": ["Si", "P"]}
     )
@@ -29,7 +31,7 @@ Example::
         lattice,
         events=kmcpy.HopEvents(cutoff=4.0),
         model=kmcpy.LocalBarrierModel.constant_barrier(300.0),
-        state=kmcpy.Occupation.random(lattice, {"Na": 0.75}, seed=1),
+        state=Occupation.random(lattice, {"Na": 0.75}, seed=1),
         temperature=298.0,
         kmc_passes=1000,
         random_seed=1,
@@ -193,7 +195,7 @@ class HopEvents:
 class RandomOccupation:
     """Input-file state ``{type: random, fractions: {...}, seed: ...}``.
 
-    In Python, pass ``kmcpy.Occupation.random(lattice, fractions, seed=...)``
+    In Python, pass ``Occupation.random(lattice, fractions, seed=...)`` (``kmcpy.structure.Occupation``)
     as the state instead.
     """
 

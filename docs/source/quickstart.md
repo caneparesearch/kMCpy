@@ -20,6 +20,7 @@ slot can be plugged in.
 
 ```python
 import kmcpy
+from kmcpy.structure import Occupation
 
 # Every site and what it may hold: Na or vacancy ("X"), Si or P; the other
 # species are fixed. Partial occupancies in the CIF work the same way.
@@ -34,7 +35,7 @@ simulation = kmcpy.Simulation(
     lattice,
     events=kmcpy.HopEvents(cutoff=4.0),                     # or an events.json path
     model=kmcpy.LocalBarrierModel.constant_barrier(300.0),  # or a model.json path
-    state=kmcpy.Occupation.random(lattice, {"Na": 0.75}, seed=1),  # or an initial-state path
+    state=Occupation.random(lattice, {"Na": 0.75}, seed=1),  # or an initial-state path
     temperature=298.0,     # K
     kmc_passes=1000,
     random_seed=1,

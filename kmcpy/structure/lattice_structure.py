@@ -180,7 +180,7 @@ class LatticeStructure(ABC):
 
         ``LatticeStructure(lattice.as_structure())`` describes the same
         sites again (when the vacancy is listed last in ``site_mapping``).
-        One configuration is a ``kmcpy.Occupation``.
+        One configuration is a ``kmcpy.structure.Occupation``.
         """
         order = self.active_site_order
         if order is None:  # no variable sites

@@ -29,8 +29,8 @@
     `kmcpy.HopEvents(cutoff=...)`;
   - model: a model file of any registered type or a model object;
   - state: an initial-state file, a `State`, occupations, or a builder such as
-    an `Occupation` such as `kmcpy.Occupation.random(lattice, {"Na": 0.75},
-    seed=...)` (`state: {type: random, ...}` in input files).
+    an `Occupation` such as `Occupation.random(lattice, {"Na": 0.75}, seed=...)`
+    (`kmcpy.structure.Occupation`) (`state: {type: random, ...}` in input files).
   `Configuration`/`KMC.from_config` and input files keep working; both paths
   build the simulation through the new `KMC.from_parts`.
 - `Simulation` derives settings that previously had to be entered by hand,
@@ -62,7 +62,7 @@
     CIF-loaded structures.
   - `as_dict`/`from_dict` round-trip it, and `to`/`from_file` write and read
     it.
-- `kmcpy.Occupation`: one configuration of a lattice, the species on every
+- `kmcpy.structure.Occupation`: one configuration of a lattice, the species on every
   active site (one state index each). `Occupation.random(lattice, fractions,
   seed=...)` places species on exact fractions of their sites,
   `Occupation.from_structure(lattice, structure)` reads an ordered structure,
