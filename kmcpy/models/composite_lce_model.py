@@ -632,10 +632,7 @@ class CompositeLCEModel(BaseModel):
             site_fit_metadata=site_fit_metadata,
         )
         if data.get("environment"):
-            env = dict(data["environment"])
-            if "center" in env:  # written before the site= keyword
-                env = {"site": env["center"], "cutoff": env["cutoff"]}
-            model.environment = env
+            model.environment = dict(data["environment"])
         if data.get("entries"):
             from kmcpy.io.neb.entry import NEBEntry
 
