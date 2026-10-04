@@ -131,6 +131,11 @@
 
 ### Changed
 
+- The basis-level occupation array `kmcpy.structure.basis.Occupation` is now
+  `BasisOccupation` (used inside cluster expansions and the enumerator); the
+  old name still works with a deprecation warning. Its `random()`, which was
+  binary only and reset numpy's global random seed, is removed.
+
 - `NEBDataLoader` is deprecated in favor of a list of `NEBEntry` objects and
   `CompositeLCEModel.fit`; its per-structure record is now `NEBDataEntry`.
   `LCEFitter.leave_one_out_rmse` is public.

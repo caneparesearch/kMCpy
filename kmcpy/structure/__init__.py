@@ -47,7 +47,7 @@ from .neighbors import (
 )
 from .basis import (
     BasisFunction, 
-    Occupation, 
+    BasisOccupation, 
     OccupationBasis, 
     ChebyshevBasis,
     register_basis,
@@ -87,7 +87,7 @@ __all__ = [
     "find_site_by_wyckoff_sequence_and_label",
     "build_site_index",
     "BasisFunction",
-    "Occupation",
+    "BasisOccupation",
     "OccupationBasis", 
     "ChebyshevBasis",
     "register_basis",

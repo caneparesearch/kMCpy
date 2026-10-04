@@ -16,7 +16,7 @@ from dataclasses import dataclass
 import logging
 from pymatgen.core import Structure
 from kmcpy.structure.local_lattice_structure import LocalLatticeStructure
-from kmcpy.structure.basis import Occupation
+from kmcpy.structure.basis import BasisOccupation
 if TYPE_CHECKING:
     from kmcpy.models import LocalClusterExpansion
 
@@ -62,13 +62,13 @@ class NEBDataEntry:
     Attributes:
         structure (Structure): Structure associated with this entry.
         property_value (float): The property value (e.g., energy) associated with this entry.
-        occupation (Occupation, optional): The occupation vector for the structure. Defaults to None.
+        occupation (BasisOccupation, optional): The occupation vector for the structure. Defaults to None.
         correlation (List[float], optional): The correlation vector for the structure. Defaults to None.
         metadata (Dict, optional): Additional metadata for the entry. Defaults to None.
     """
     structure: Structure
     property_value: float
-    occupation: Occupation = None
+    occupation: BasisOccupation = None
     correlation: Optional[List[float]] = None
     metadata: Optional[Dict] = None
 

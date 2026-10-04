@@ -4,7 +4,7 @@ from typing import Any, Mapping, Sequence
 from monty.serialization import dumpfn, loadfn
 from pymatgen.core.structure import Structure
 import numpy as np
-from kmcpy.structure.basis import Occupation, get_basis
+from kmcpy.structure.basis import BasisOccupation, get_basis
 from abc import ABC
 import logging
 from kmcpy.structure.species import (
@@ -323,7 +323,7 @@ class LatticeStructure(ABC):
         angle_tol=5,
         sc_matrix=None,
         structure_site_mapping=None,
-    ) -> Occupation:
+    ) -> BasisOccupation:
         """
         get_occ_from_structure() returns an Occupation object based on a
         comparison with the instance's template_structure.
@@ -345,7 +345,7 @@ class LatticeStructure(ABC):
                 this skips automatic site matching.
 
         Returns:
-            Occupation: The occupation object for the structure with proper basis.
+            BasisOccupation: The occupation object for the structure with proper basis.
         """
         # 1. Determine supercell matrix if not provided
         if sc_matrix is None:
@@ -403,7 +403,7 @@ class LatticeStructure(ABC):
         # Handle empty structure case (all sites are vacant)
         if len(structure) == 0:
             logger.debug("Empty structure - all sites are vacant")
-            return Occupation(occ_data, basis=self.basis, validate=False)
+            return BasisOccupation(occ_data, basis=self.basis, validate=False)
         
         # 3. Validate structure compatibility
         # Check lattice compatibility
@@ -471,7 +471,7 @@ class LatticeStructure(ABC):
         logger.debug(f"Occupation vector: {occ_data}")
         
         # Return Occupation object
-        return Occupation(occ_data, basis=self.basis, validate=False)
+        return BasisOccupation(occ_data, basis=self.basis, validate=False)
 
     @staticmethod
     def _infer_structure_site_mapping(

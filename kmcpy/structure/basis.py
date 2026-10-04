@@ -330,8 +330,12 @@ def get_basis(name: str, **kwargs) -> BasisFunction:
     return BASIS_REGISTRY[name](**kwargs)
 
 
-class Occupation:
+class BasisOccupation:
     """
+    Occupation values of a list of sites in a basis, used inside cluster
+    expansions and the local-environment enumerator. For the occupation of a
+    lattice (which species sits on each active site), see ``kmcpy.Occupation``.
+
     Encapsulates site occupation data with basis conversion and validation.
     
     Provides a clean interface for managing occupation arrays with different
@@ -405,13 +409,13 @@ class Occupation:
         """Return number of sites."""
         return len(self._data)
     
-    def __getitem__(self, index: Union[int, slice, np.ndarray, List[int]]) -> Union[int, 'Occupation']:
+    def __getitem__(self, index: Union[int, slice, np.ndarray, List[int]]) -> Union[int, 'BasisOccupation']:
         """Get occupation value(s) at index."""
         if isinstance(index, slice):
-            return Occupation(self._data[index], basis=self._basis_obj, validate=False)
+            return BasisOccupation(self._data[index], basis=self._basis_obj, validate=False)
         elif isinstance(index, (list, tuple, np.ndarray)):
             # Handle array-like indexing (returns new Occupation object)
-            return Occupation(self._data[index], basis=self._basis_obj, validate=False)
+            return BasisOccupation(self._data[index], basis=self._basis_obj, validate=False)
         else:
             # Single index (returns scalar)
             return self._data[index].item()
@@ -428,7 +432,7 @@ class Occupation:
     
     def __eq__(self, other) -> bool:
         """Check equality with another Occupation object."""
-        if not isinstance(other, Occupation):
+        if not isinstance(other, BasisOccupation):
             return False
         return self._basis_name == other._basis_name and np.array_equal(self._data, other._data)
     
@@ -436,7 +440,7 @@ class Occupation:
         """Check inequality with another Occupation object."""
         return not self.__eq__(other)
     
-    def equivalent_to(self, other: 'Occupation') -> bool:
+    def equivalent_to(self, other: 'BasisOccupation') -> bool:
         """
         Check if two Occupation objects represent the same occupation pattern,
         regardless of basis type.
@@ -450,7 +454,7 @@ class Occupation:
         Returns:
             True if both objects represent the same occupation pattern
         """
-        if not isinstance(other, Occupation):
+        if not isinstance(other, BasisOccupation):
             return False
         
         # Convert both to occupation basis for comparison
@@ -475,7 +479,7 @@ class Occupation:
     
     def __repr__(self) -> str:
         """String representation."""
-        return f"Occupation({self.values}, basis='{self._basis_name}')"
+        return f"BasisOccupation({self.values}, basis='{self._basis_name}')"
     
     def __str__(self) -> str:
         """User-friendly string representation."""
@@ -515,7 +519,7 @@ class Occupation:
         """Get indices of vacant sites."""
         return np.where(self._data == self._basis_obj.vacant_value)[0].tolist()
     
-    def flip(self, indices: Union[int, List[int]]) -> 'Occupation':
+    def flip(self, indices: Union[int, List[int]]) -> 'BasisOccupation':
         """
         Return new Occupation with flipped values at specified indices.
         
@@ -532,7 +536,7 @@ class Occupation:
         for idx in indices:
             new_data[idx] = self._basis_obj.flip(new_data[idx])
                 
-        return Occupation(new_data, basis=self._basis_obj, validate=False)
+        return BasisOccupation(new_data, basis=self._basis_obj, validate=False)
     
     def flip_inplace(self, indices: Union[int, List[int]]) -> None:
         """
@@ -547,7 +551,7 @@ class Occupation:
         for idx in indices:
             self._data[idx] = self._basis_obj.flip(self._data[idx])
     
-    def to_basis(self, target_basis: Union[str, BasisFunction]) -> 'Occupation':
+    def to_basis(self, target_basis: Union[str, BasisFunction]) -> 'BasisOccupation':
         """
         Convert to different basis representation using basis objects.
         
@@ -563,19 +567,19 @@ class Occupation:
             target_basis_obj = target_basis
             
         if target_basis_obj.__class__ == self._basis_obj.__class__:
-            return Occupation(self._data, basis=target_basis_obj, validate=False)
+            return BasisOccupation(self._data, basis=target_basis_obj, validate=False)
         
         # General conversion using basis function interface
         converted = np.array([self._basis_obj.convert_to(val, target_basis_obj) for val in self._data])
         
-        return Occupation(converted, basis=target_basis_obj, validate=False)
+        return BasisOccupation(converted, basis=target_basis_obj, validate=False)
     
-    def copy(self) -> 'Occupation':
-        """Create a deep copy of this Occupation."""
-        return Occupation(self._data.copy(), basis=self._basis_obj, validate=False)
+    def copy(self) -> 'BasisOccupation':
+        """Create a deep copy of this BasisOccupation."""
+        return BasisOccupation(self._data.copy(), basis=self._basis_obj, validate=False)
     
     @classmethod
-    def zeros(cls, n_sites: int, basis: Union[str, BasisFunction] = 'chebyshev') -> 'Occupation':
+    def zeros(cls, n_sites: int, basis: Union[str, BasisFunction] = 'chebyshev') -> 'BasisOccupation':
         """
         Create Occupation with all sites vacant (no atoms).
 
@@ -596,7 +600,7 @@ class Occupation:
         return cls(data, basis=basis_obj, validate=False)
 
     @classmethod
-    def ones(cls, n_sites: int, basis: Union[str, BasisFunction] = 'chebyshev') -> 'Occupation':
+    def ones(cls, n_sites: int, basis: Union[str, BasisFunction] = 'chebyshev') -> 'BasisOccupation':
         """
         Create Occupation with all sites occupied (atoms present).
 
@@ -615,33 +619,17 @@ class Occupation:
         # Use occupied_value from basis object
         data = np.full(n_sites, basis_obj.occupied_value, dtype=type(basis_obj.occupied_value))
         return cls(data, basis=basis_obj, validate=False)
-    
-    @classmethod
-    def random(cls, n_sites: int, basis: Union[str, BasisFunction] = 'chebyshev',
-               fill_fraction: float = 0.5, seed: int = None) -> 'Occupation':
-        """
-        Create random Occupation using appropriate basis values.
 
-        Args:
-            n_sites: Number of sites
-            basis: Basis function or name
-            fill_fraction: Fraction of sites to be occupied (atoms present) (0.0 to 1.0)
-            seed: Random seed for reproducibility
 
-        Returns:
-            Random Occupation object
-        """
-        if seed is not None:
-            np.random.seed(seed)
+def __getattr__(name):
+    if name == "Occupation":
+        import warnings
 
-        # Generate random boolean array for occupied sites
-        occupied = np.random.random(n_sites) < fill_fraction
-
-        if isinstance(basis, str):
-            basis_obj = get_basis(basis)
-        else:
-            basis_obj = basis
-
-        # Use occupied_value and vacant_value from basis object
-        data = np.where(occupied, basis_obj.occupied_value, basis_obj.vacant_value)
-        return cls(data, basis=basis_obj, validate=False)
+        warnings.warn(
+            "kmcpy.structure.basis.Occupation was renamed BasisOccupation; "
+            "kmcpy.Occupation is the occupation of a lattice.",
+            DeprecationWarning,
+            stacklevel=2,
+        )
+        return BasisOccupation
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")

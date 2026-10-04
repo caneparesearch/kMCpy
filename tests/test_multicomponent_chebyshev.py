@@ -2,7 +2,7 @@ import numpy as np
 from pymatgen.core import Lattice, Structure
 
 from kmcpy.models.local_cluster_expansion import LocalClusterExpansion
-from kmcpy.structure.basis import ChebyshevBasis, Occupation
+from kmcpy.structure.basis import ChebyshevBasis, BasisOccupation
 from kmcpy.structure.lattice_structure import LatticeStructure
 from kmcpy.structure.local_lattice_structure import LocalLatticeStructure
 from kmcpy.structure import enumerate_local_environments
@@ -117,6 +117,6 @@ def test_lce_expands_multicomponent_chebyshev_decorated_features():
     reloaded_corr = np.empty(len(reloaded.cluster_site_indices))
     reloaded._calculate_correlation(
         reloaded_corr,
-        Occupation([0, 2], basis=reloaded.basis, validate=False).data,
+        BasisOccupation([0, 2], basis=reloaded.basis, validate=False).data,
     )
     np.testing.assert_allclose(reloaded_corr, corr)

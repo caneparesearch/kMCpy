@@ -16,7 +16,7 @@ from typing import Any, Iterable, Mapping, Sequence
 import numpy as np
 from pymatgen.core import PeriodicSite, Structure
 
-from kmcpy.structure.basis import Occupation
+from kmcpy.structure.basis import BasisOccupation
 from kmcpy.structure.lattice_structure import LatticeStructure
 from kmcpy.structure.local_lattice_structure import resolve_center_site
 from kmcpy.structure.local_site_order import LocalSiteOrder
@@ -33,8 +33,8 @@ class LocalEnvironmentEnumeration:
     """One ordered local environment assignment."""
 
     structure: Structure
-    full_occupation: Occupation
-    local_occupation: Occupation
+    full_occupation: BasisOccupation
+    local_occupation: BasisOccupation
     local_site_indices: tuple[int, ...]
     variable_site_indices: tuple[int, ...]
     species_by_site: dict[int, str]
@@ -48,8 +48,8 @@ class NEBEndpointPair:
 
     initial: Structure
     final: Structure
-    initial_occupation: Occupation
-    final_occupation: Occupation
+    initial_occupation: BasisOccupation
+    final_occupation: BasisOccupation
     mobile_ion_indices: tuple[int, int]
     metadata: dict[str, Any] = field(default_factory=dict)
 
@@ -149,7 +149,7 @@ class LocalEnvironmentEnumerator:
 
     def endpoint_pair(
         self,
-        local_environment_enumeration: LocalEnvironmentEnumeration | Occupation | Sequence[int],
+        local_environment_enumeration: LocalEnvironmentEnumeration | BasisOccupation | Sequence[int],
         mobile_ion_indices: Any | Sequence[int],
     ) -> NEBEndpointPair:
         """Build ordered initial/final structures; see :func:`generate_neb_endpoint_pair`."""
@@ -249,7 +249,7 @@ class LocalEnvironmentEnumerator:
         base_structure: Structure | None,
         tol: float,
         angle_tol: float,
-    ) -> Occupation:
+    ) -> BasisOccupation:
         lattice = self.active_lattice_structure
         if base_structure is not None:
             active_base_structure = self.active_site_order.filter_active_structure(
@@ -265,7 +265,7 @@ class LocalEnvironmentEnumerator:
             lattice.basis.match_value,
             dtype=type(lattice.basis.match_value),
         )
-        return Occupation(data, basis=lattice.basis, validate=False)
+        return BasisOccupation(data, basis=lattice.basis, validate=False)
 
     def _resolve_variable_site_indices(
         self,
@@ -325,7 +325,7 @@ class LocalEnvironmentEnumerator:
 
     def _enumerate_with_transformation(
         self,
-        base_occupation: Occupation,
+        base_occupation: BasisOccupation,
         local_site_indices: tuple[int, ...],
         variable_site_indices: tuple[int, ...],
         variable_species: Sequence[Any] | None,
@@ -376,7 +376,7 @@ class LocalEnvironmentEnumerator:
 
     def _build_disordered_structure(
         self,
-        base_occupation: Occupation,
+        base_occupation: BasisOccupation,
         variable_site_indices: tuple[int, ...],
         variable_species: Sequence[Any] | None,
     ) -> Structure:
@@ -408,7 +408,7 @@ class LocalEnvironmentEnumerator:
 
     def _build_enumeration(
         self,
-        occupation: Occupation,
+        occupation: BasisOccupation,
         local_site_indices: tuple[int, ...],
         variable_site_indices: tuple[int, ...],
         species_by_site: dict[int, str],
@@ -427,8 +427,8 @@ class LocalEnvironmentEnumerator:
 
     def _ordered_endpoint_structures(
         self,
-        initial_occupation: Occupation,
-        final_occupation: Occupation,
+        initial_occupation: BasisOccupation,
+        final_occupation: BasisOccupation,
         from_site: int,
         to_site: int,
     ) -> tuple[Structure, Structure]:
@@ -473,7 +473,7 @@ class LocalEnvironmentEnumerator:
             raise ValueError("initial and final endpoints have different site counts")
         return Structure.from_sites(initial_sites), Structure.from_sites(final_sites)
 
-    def _structure_from_occupation(self, occupation: Occupation) -> Structure:
+    def _structure_from_occupation(self, occupation: BasisOccupation) -> Structure:
         full_structure = self.active_site_order.full_structure_with_properties()
         original_to_active = self.active_site_order.original_to_active
         sites = []
@@ -492,16 +492,16 @@ class LocalEnvironmentEnumerator:
 
     def _occupation_from(
         self,
-        local_environment_enumeration: LocalEnvironmentEnumeration | Occupation | Sequence[int],
-    ) -> Occupation:
+        local_environment_enumeration: LocalEnvironmentEnumeration | BasisOccupation | Sequence[int],
+    ) -> BasisOccupation:
         if isinstance(local_environment_enumeration, LocalEnvironmentEnumeration):
             return local_environment_enumeration.full_occupation.copy()
         values = (
             local_environment_enumeration.data
-            if isinstance(local_environment_enumeration, Occupation)
+            if isinstance(local_environment_enumeration, BasisOccupation)
             else local_environment_enumeration
         )
-        return Occupation(
+        return BasisOccupation(
             self.active_site_order.select_active_values(values),
             basis=self.active_lattice_structure.basis,
             validate=True,
@@ -509,7 +509,7 @@ class LocalEnvironmentEnumerator:
 
     def _species_by_site(
         self,
-        occupation: Occupation,
+        occupation: BasisOccupation,
         site_indices: Sequence[int],
     ) -> dict[int, str]:
         lattice = self.active_lattice_structure
@@ -571,7 +571,7 @@ def enumerate_local_environments(
 
 def generate_neb_endpoint_pair(
     lattice_structure: LatticeStructure,
-    local_environment_enumeration: LocalEnvironmentEnumeration | Occupation | Sequence[int],
+    local_environment_enumeration: LocalEnvironmentEnumeration | BasisOccupation | Sequence[int],
     mobile_ion_indices: Any | Sequence[int],
 ) -> NEBEndpointPair:
     """Generate ordered initial and final endpoint structures for one hop."""

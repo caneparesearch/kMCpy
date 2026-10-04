@@ -15,7 +15,7 @@ from kmcpy.structure import (
     enumerate_neb_endpoint_pairs,
     generate_neb_endpoint_pair,
 )
-from kmcpy.structure.basis import Occupation
+from kmcpy.structure.basis import BasisOccupation
 
 
 def _chemical_lattice_model():
@@ -154,7 +154,7 @@ def test_enumeration_uses_provided_pymatgen_transformation():
 
 def test_neb_endpoint_pair_uses_mobile_ion_indices_and_preserves_atom_order():
     model = _mobile_lattice_model()
-    occupation = Occupation([0, 0, 1, 0], basis=model.basis)
+    occupation = BasisOccupation([0, 0, 1, 0], basis=model.basis)
     generated_event = Event(mobile_ion_indices=(0, 2), local_env_indices=(0, 1, 2))
 
     pair = generate_neb_endpoint_pair(model, occupation, generated_event)
@@ -218,7 +218,7 @@ def test_enumerate_neb_endpoint_pairs_merges_enumeration_and_endpoint_building()
 
 def test_neb_endpoint_pair_rejects_invalid_hops():
     model = _mobile_lattice_model()
-    occupation = Occupation([0, 0, 1, 0], basis=model.basis)
+    occupation = BasisOccupation([0, 0, 1, 0], basis=model.basis)
 
     with pytest.raises(ValueError, match="two distinct"):
         generate_neb_endpoint_pair(model, occupation, (0, 0))
@@ -227,7 +227,7 @@ def test_neb_endpoint_pair_rejects_invalid_hops():
         generate_neb_endpoint_pair(model, occupation, (0, 3))
 
     chemical_model = _chemical_lattice_model()
-    chemical_occupation = Occupation([0, 0, 0], basis=chemical_model.basis)
+    chemical_occupation = BasisOccupation([0, 0, 0], basis=chemical_model.basis)
     with pytest.raises(ValueError, match="same first allowed mobile species"):
         generate_neb_endpoint_pair(chemical_model, chemical_occupation, (0, 1))
 
