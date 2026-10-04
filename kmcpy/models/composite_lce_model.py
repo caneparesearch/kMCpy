@@ -17,6 +17,7 @@ from kmcpy.models.base import BaseModel, MODEL_FILETYPE, require_model_type
 from kmcpy.models.registry import model_class_for_payload
 from kmcpy.models.lce_kernels import LCEKernelInputs, composite_lce_rates
 from kmcpy.models.local_cluster_expansion import LocalClusterExpansion
+from kmcpy.models.local_cluster_space import LocalClusterSpace, center_site_index, cluster_cutoff_list
 from kmcpy.models.fitting.fitter import LCEFitter
 from kmcpy.models.fitting.report import FitReport, PartFit
 from kmcpy.event import Event, event_direction
@@ -32,7 +33,6 @@ logger = logging.getLogger(__name__)
 
 # Model parts fitted by CompositeLCEModel.fit and the NEBEntry value each is fitted to.
 PART_TARGETS = {"kra": "e_kra", "site": "delta_e"}
-DEFAULT_CLUSTER_CUTOFFS = {2: 6.0, 3: 6.0}
 # Alphas tried when fit() chooses alpha by leave-one-out cross-validation.
 ALPHA_GRID = np.logspace(-3, 2, 26)
 
@@ -130,12 +130,10 @@ class CompositeLCEModel(BaseModel):
             env = self.environment
             lines.append(f"  hop {env['center']} -> {env['hop_to']}, local environment {env['cutoff']} Angstrom")
         for part, model in (("kra", self.kra_model), ("site", self.site_model)):
-            if isinstance(model, LocalClusterExpansion) and model.local_env_structure is not None:
+            if isinstance(model, LocalClusterExpansion) and model.cluster_space is not None:
                 state = "fitted" if model.has_parameters() else "not fitted"
-                lines.append(
-                    f"  {part}: {len(model.local_env_structure)} local sites, "
-                    f"{len(model.get_orbit_fingerprints())} cluster functions, {state}"
-                )
+                space = model.cluster_space
+                lines.append(f"  {part}: {space.n_sites} local sites, {space.n_functions} cluster functions, {state}")
             elif model is not None:
                 lines.append(f"  {part}: {type(model).__name__}")
         if self.fit_report is not None:
@@ -178,21 +176,22 @@ class CompositeLCEModel(BaseModel):
         environment, so a simulation can generate matching events from it
         (:meth:`hop_events`).
         """
-        from kmcpy.structure.local_lattice_structure import LocalLatticeStructure
-        from kmcpy.structure.local_site_order import EVENT_SITE_ORDER
-
-        center_index = _center_site_index(lattice_structure, center)
-        local = LocalLatticeStructure.from_lattice_structure(
-            lattice_structure,
-            center=center_index,
-            cutoff=cutoff,
-            local_site_order=EVENT_SITE_ORDER if local_site_order is None else local_site_order,
-        )
+        center_index = center_site_index(lattice_structure, center)
+        # One cluster space per distinct set of cluster sizes; parts with the
+        # same sizes share it.
+        spaces = {}
         parts = {}
         for part in ("kra", "site") if site else ("kra",):
-            model = LocalClusterExpansion()
-            model.build(local, cutoff_cluster=_cluster_cutoff_list(_per_part(cluster_cutoffs, part)))
-            parts[part] = model
+            sizes = tuple(cluster_cutoff_list(_per_part(cluster_cutoffs, part)))
+            if sizes not in spaces:
+                spaces[sizes] = LocalClusterSpace.from_lattice_structure(
+                    lattice_structure,
+                    center=center_index,
+                    cutoff=cutoff,
+                    cluster_cutoffs=dict(zip((2, 3, 4), sizes)),
+                    local_site_order=local_site_order,
+                )
+            parts[part] = LocalClusterExpansion(spaces[sizes])
         composite = cls(kra_model=parts["kra"], site_model=parts.get("site"))
         center_label = lattice_structure.template_structure[center_index].properties.get("label")
         composite.environment = {
@@ -671,9 +670,10 @@ def _uses_default_lce_evaluation(model) -> bool:
     return (
         isinstance(model, LocalClusterExpansion)
         and model_type.compute is LocalClusterExpansion.compute
-        and model_type._calculate_correlation is LocalClusterExpansion._calculate_correlation
+        and model.cluster_space is not None
+        and type(model.cluster_space).fill_correlations is LocalClusterSpace.fill_correlations
         and model.has_parameters()
-        and model.cluster_site_indices is not None
+        and model.cluster_space.cluster_site_indices is not None
     )
 
 
@@ -781,23 +781,6 @@ class _LCEBatchRateEvaluator:
         return rates
 
 
-def _center_site_index(lattice_structure, center) -> int:
-    """Template site index of ``center`` (a CIF label, an index, or None)."""
-    structure = lattice_structure.template_structure
-    if center is None:
-        for index, allowed in enumerate(lattice_structure.allowed_species):
-            if allowed and any(species_label(specie) == "X" for specie in allowed):
-                return index
-        raise ValueError("No site can hold a vacancy; pass center=...")
-    if isinstance(center, str):
-        for index, site in enumerate(structure):
-            if site.properties.get("label") == center:
-                return index
-        labels = sorted({str(site.properties.get("label")) for site in structure})
-        raise ValueError(f"No site labelled {center!r}; labels: {labels}")
-    return int(center)
-
-
 def _hop_target_label(lattice_structure, center_index: int, cutoff: float) -> str:
     """Label of the vacancy-capable sites within ``cutoff`` of the center, if there is one."""
     structure = lattice_structure.template_structure
@@ -832,15 +815,6 @@ def _per_part(value, part: str):
     if isinstance(value, Mapping) and value and set(value) <= set(PART_TARGETS):
         return value.get(part)
     return value
-
-
-def _cluster_cutoff_list(cluster_cutoffs) -> list[float]:
-    """``{2: pair, 3: triplet, 4: quadruplet}`` as the ``[pair, triplet, quadruplet]`` list of ``build``."""
-    cutoffs = DEFAULT_CLUSTER_CUTOFFS if cluster_cutoffs is None else cluster_cutoffs
-    unknown = set(cutoffs) - {2, 3, 4}
-    if unknown:
-        raise ValueError(f"cluster_cutoffs keys are cluster sizes 2, 3, 4; got {sorted(unknown)}")
-    return [float(cutoffs.get(size, 0.0)) for size in (2, 3, 4)]
 
 
 def _entry_weights(weights, used, names) -> np.ndarray:

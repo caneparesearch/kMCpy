@@ -81,10 +81,11 @@ leave out the `events:` section the same way.
 ## Cluster, Orbit, Correlation
 
 A cluster is a set of local sites: point, pair, triplet, or quadruplet. An orbit
-is a group of symmetry-equivalent clusters. The correlation vector evaluates the
-basis-decorated orbit functions for one local occupation; `model.kra_model.features(entries)`
-returns it for every entry, if you want to fit with your own tools (attach
-the result with `set_parameters`).
+is a group of symmetry-equivalent clusters. The cluster space
+(`model.kra_model.cluster_space`, a `LocalClusterSpace`) holds them; its
+correlation vector evaluates the basis-decorated orbit functions for one local
+occupation. `space.features(entries)` returns it for every entry, if you want
+to fit with your own tools (attach the result with `set_parameters`).
 
 For a multicomponent site with `q` allowed states, the Chebyshev basis uses
 `q - 1` non-constant site functions. Cluster features are products of these site

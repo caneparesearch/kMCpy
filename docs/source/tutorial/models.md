@@ -81,7 +81,14 @@ $$
 
 Building the model is the first of three steps: choose the cluster space
 (like choosing a basis set), then [collect NEB entries](local_environments_neb.md),
-then [fit](lce_fitting.md).
+then [fit](lce_fitting.md). Three objects are involved:
+
+- `LocalLatticeStructure`: the sites around one hop (center, cutoff, order);
+- `LocalClusterSpace`: those sites plus the clusters and cluster functions on
+  them, i.e. the basis set; it predicts nothing;
+- `LocalClusterExpansion`: a cluster space plus fitted coefficients, i.e. a
+  barrier model. `CompositeLCEModel` holds two of them (KRA and site energy),
+  sharing one cluster space.
 
 ```python
 import kmcpy
@@ -141,9 +148,19 @@ cluster-orbit features, and `alpha_j` are fitted coefficients (ECIs).
 ### Assemble Parts Yourself
 
 `CompositeLCEModel(kra_model=..., site_model=...)` combines separately built
-models, for example a `LocalClusterExpansion` built from a
-[`LocalLatticeStructure`](../modules/local_lattice_structure.rst) with your own
-local-site order, or a non-LCE site-energy model. `site_model` may be omitted.
+models, for example with your own cluster space or a non-LCE site-energy
+model. `site_model` may be omitted.
+
+```python
+from kmcpy.models import LocalClusterExpansion, LocalClusterSpace
+
+space = LocalClusterSpace.from_lattice_structure(
+    lattice, center="Na1", cutoff=4.0, cluster_cutoffs={2: 6.0, 3: 6.0}
+)
+print(space)    # LocalClusterSpace: 12 local sites, 19 cluster functions, centered on Na1
+kra = LocalClusterExpansion(space)
+model = kmcpy.CompositeLCEModel(kra_model=kra, site_model=LocalClusterExpansion(space))
+```
 As `site_model`, an LCE returns the site-energy change for the event's
 canonical orientation (from its first to its second site).
 

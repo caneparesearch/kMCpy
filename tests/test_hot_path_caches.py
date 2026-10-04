@@ -9,10 +9,8 @@ from kmcpy.models.lce_kernels import (
     decorated_correlation,
     flatten_cluster_indices,
 )
-from kmcpy.models.local_cluster_expansion import (
-    LocalClusterExpansion,
-    _to_numba_cluster_site_indices,
-)
+from kmcpy.models.local_cluster_expansion import LocalClusterExpansion
+from kmcpy.models.local_cluster_space import _to_numba_cluster_site_indices
 from kmcpy.models.site_energy import SiteEnergyModel
 from kmcpy.simulator.state import State
 

@@ -26,6 +26,7 @@ API Reference Documentation
     lce_kernels.rst
     local_barrier_model.rst
     local_cluster_expansion.rst
+    local_cluster_space.rst
     parameters.rst
     registry.rst
     site_energy.rst

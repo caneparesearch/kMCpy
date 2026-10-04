@@ -114,7 +114,7 @@ def test_lce_expands_multicomponent_chebyshev_decorated_features():
     payload = model.as_dict()
     reloaded = LocalClusterExpansion.from_dict(payload)
     reloaded_corr = np.empty(len(reloaded.cluster_site_indices))
-    reloaded._calculate_correlation(
+    reloaded.cluster_space.fill_correlations(
         reloaded_corr,
         BasisOccupation([0, 2], basis=reloaded.basis, validate=False).data,
     )

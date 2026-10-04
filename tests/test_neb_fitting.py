@@ -346,3 +346,25 @@ def test_model_records_its_hop_and_generates_matching_events(lattice, model, ent
     legacy = kmcpy.Simulation(supercell, model=CIF.parent / "input" / "model.json", **run)
     with pytest.raises(ValueError, match="events= is needed"):
         legacy.build()
+
+
+@pytest.mark.unit
+def test_cluster_space_is_shared_and_separate_from_coefficients(lattice, model):
+    from kmcpy.models import LocalClusterSpace
+
+    # build() makes one space for both parts when they use the same clusters.
+    assert model.kra_model.cluster_space is model.site_model.cluster_space
+    space = model.kra_model.cluster_space
+    assert str(space) == "LocalClusterSpace: 12 local sites, 19 cluster functions, centered on Na1"
+
+    # A space on its own; a model is a space plus coefficients.
+    standalone = LocalClusterSpace.from_lattice_structure(lattice, center="Na1", cutoff=4.0)
+    assert standalone.get_orbit_fingerprints() == space.get_orbit_fingerprints()
+    lce = LocalClusterExpansion(standalone)
+    assert lce.orbits is standalone.orbits and not lce.has_parameters()
+    assert LocalClusterSpace.from_dict(standalone.as_dict()).get_orbit_fingerprints() == space.get_orbit_fingerprints()
+
+    # Different cluster sizes per part give two spaces.
+    split = CompositeLCEModel.build(lattice, center="Na1", cluster_cutoffs={"kra": {2: 6.0, 3: 6.0}, "site": {2: 6.0}})
+    assert split.kra_model.cluster_space is not split.site_model.cluster_space
+    assert split.site_model.cluster_space.n_functions < split.kra_model.cluster_space.n_functions

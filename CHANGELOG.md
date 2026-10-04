@@ -133,6 +133,16 @@
 
 ### Changed
 
+- `LocalClusterSpace` (`kmcpy.models`) is the basis set of a local cluster
+  expansion: the sites around a hop and the clusters and cluster functions on
+  them, built with `LocalClusterSpace.from_lattice_structure(lattice,
+  center=, cutoff=, cluster_cutoffs=)`. A `LocalClusterExpansion` is a cluster
+  space plus fitted coefficients (`LocalClusterExpansion(space)`); its space
+  fields and methods (`orbits`, `correlations`, `match_neb_entry`, ...) are
+  still available on the model, and `build(...)` still works.
+  `CompositeLCEModel.build` gives both parts one shared space. Model files are
+  unchanged.
+
 - Package layout: `Simulation` and the input-file code moved from
   `kmcpy/simulation.py` into `kmcpy.simulator` (`kmcpy.simulator.simulation`),
   `run(config)` from `kmcpy.api` to `kmcpy.simulator`, and `HopEvents` to
