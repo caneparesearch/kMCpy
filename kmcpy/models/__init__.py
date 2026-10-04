@@ -1,8 +1,10 @@
-"""
-Model module for kMCpy.
+"""Rate models.
 
-This module provides the core modeling infrastructure including base classes,
-local cluster expansion models, and composite models for kinetic Monte Carlo simulations.
+``LocalBarrierModel`` (direct barrier rules), ``CompositeLCEModel`` (KRA and
+site-energy cluster expansions, built and fitted from NEB entries), its parts
+``LocalClusterExpansion``, and ``SiteEnergyModel``/``ExternalSiteMapping`` for
+site energies from external codes. Models that are fitted have a ``fit``
+method; ``register_model`` (``kmcpy.register_model``) adds your own model types.
 """
 
 from .base import BaseModel
@@ -14,20 +16,30 @@ from .site_energy import (
     SiteEnergyModel,
 )
 from .composite_lce_model import CompositeLCEModel
-from .fitting.fitter import BaseFitter, LCEFitter
-from .fitting.registry import register_fitter, get_fitter_for_model
 
 __all__ = [
-    'BaseModel',
-    'LocalClusterExpansion',
-    'LocalBarrierModel',
-    'BarrierRule',
-    'MappedOccupationChange',
-    'SiteEnergyModel',
-    'ExternalSiteMapping',
-    'CompositeLCEModel',
-    'BaseFitter',
-    'LCEFitter',
-    'register_fitter',
-    'get_fitter_for_model',
+    "BaseModel",
+    "LocalClusterExpansion",
+    "LocalBarrierModel",
+    "BarrierRule",
+    "MappedOccupationChange",
+    "SiteEnergyModel",
+    "ExternalSiteMapping",
+    "CompositeLCEModel",
 ]
+
+
+def __getattr__(name):
+    if name == "LCEFitter":
+        import warnings
+
+        warnings.warn(
+            "kmcpy.models.LCEFitter moved to kmcpy.models.fitting.fitter.LCEFitter; "
+            "fit models with their fit methods.",
+            DeprecationWarning,
+            stacklevel=2,
+        )
+        from .fitting.fitter import LCEFitter
+
+        return LCEFitter
+    raise AttributeError(f"module 'kmcpy.models' has no attribute {name!r}")

@@ -12,7 +12,6 @@ import logging
 import warnings
 from kmcpy.models.base import BaseModel
 from kmcpy.models.fitting.fitter import LCEFitter
-from kmcpy.models.fitting.registry import register_fitter
 from kmcpy.models.lce_kernels import (
     EMPTY_SITE_BASIS_VALUES,
     LCEKernelInputs,
@@ -103,7 +102,7 @@ class LocalClusterExpansion(BaseModel):
         """
         for key, value in self._fit_metadata().items():
             kwargs.setdefault(key, value)
-        return super().fit(*args, **kwargs)
+        return LCEFitter().fit(*args, **kwargs)
 
     def fit_data(
         self,
@@ -127,7 +126,7 @@ class LocalClusterExpansion(BaseModel):
         Returns:
             ``(parameters, predicted, targets)``.
         """
-        parameters, predicted, actual = self.get_fitter_class()().fit_arrays(
+        parameters, predicted, actual = LCEFitter().fit_arrays(
             correlation_matrix,
             targets,
             weights,
@@ -1169,8 +1168,6 @@ def _symmetry_rotations(structure: Structure) -> list[list[list[float]]]:
             rotations.append(rotation)
     return [rotation.tolist() for rotation in rotations]
 
-
-register_fitter(LocalClusterExpansion, LCEFitter)
 
 def _to_numba_cluster_site_indices(cluster_site_indices):
     """Convert nested cluster site indices into numba typed lists."""

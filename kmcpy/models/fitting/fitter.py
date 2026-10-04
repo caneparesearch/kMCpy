@@ -1,7 +1,6 @@
 #!/usr/bin/env python
 """Model fitting implementations."""
 
-from abc import ABC, abstractmethod
 import logging
 import os
 
@@ -12,29 +11,13 @@ from kmcpy.models.parameters import LCEModelParamHistory, LCEModelParameters
 logger = logging.getLogger(__name__)
 
 
-class BaseFitter(MSONable, ABC):
-    """Main class for model fitting"""
+class LCEFitter(MSONable):
+    """Lasso fitting of local cluster expansion coefficients.
 
-    def __init__(self) -> None:
-        pass
-
-    @abstractmethod
-    def as_dict(self):
-        """Convert the fitting object to a dictionary"""
-        raise NotImplementedError(
-            "This method should be implemented in the subclass to convert the fitting object to a dictionary."
-        )
-
-    @abstractmethod
-    def fit(self, *args, **kwargs):
-        """Fit the model to the data"""
-        raise NotImplementedError(
-            "This method should be implemented in the subclass to fit the model to the data."
-        )
-
-
-class LCEFitter(BaseFitter):
-    """Fitting class for Local Cluster Expansion (LCE) model"""
+    Used by ``LocalClusterExpansion.fit``/``fit_data`` and
+    ``CompositeLCEModel.fit``; ``LCEFitter.from_file`` reads a fitting-results
+    file (``fitting_results.json``) written by earlier fits.
+    """
 
     def __init__(self) -> None:
         """

@@ -133,6 +133,14 @@
 
 ### Changed
 
+- Fitting is a method of the models that are fitted
+  (`LocalClusterExpansion.fit`/`fit_data`, `CompositeLCEModel.fit`); models
+  without parameters, such as `LocalBarrierModel`, have no `fit`. The fitter
+  registry (`register_fitter`, `get_fitter_for_model`), `BaseFitter`, and
+  `BaseModel.fit`/`get_fitter_class` are removed; `LCEFitter` (the Lasso
+  engine, and the reader of `fitting_results.json` files) moved to
+  `kmcpy.models.fitting.fitter`.
+
 - The top-level `kmcpy` namespace holds only what a typical script starts
   from: `LatticeStructure`, `Simulation`, `HopEvents`, `LocalBarrierModel`,
   `CompositeLCEModel`, `NEBEntry`, `BaseModel`, and `register_model`. Other

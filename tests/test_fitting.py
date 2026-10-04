@@ -1,9 +1,10 @@
 import numpy as np
 import pytest
 
+import kmcpy
+
 from kmcpy.models.base import BaseModel
 from kmcpy.models.fitting.fitter import LCEFitter
-from kmcpy.models.fitting.registry import get_fitter_for_model, register_fitter
 from kmcpy.models.local_cluster_expansion import LocalClusterExpansion
 
 
@@ -71,40 +72,7 @@ def test_lce_fitter_default_normalization_matches_legacy_values(tmp_path):
     assert not np.allclose(plain_params.keci, params.keci)
 
 
-def test_fitter_registry_resolves_lce_fitter_through_mro():
-    class DerivedLocalClusterExpansion(LocalClusterExpansion):
-        pass
-
-    assert get_fitter_for_model(LocalClusterExpansion) is LCEFitter
-    assert get_fitter_for_model(DerivedLocalClusterExpansion) is LCEFitter
-
-
-def test_base_model_fit_dispatches_via_registry():
-    class DummyModel(BaseModel):
-        def as_dict(self):
-            return {}
-
-        @classmethod
-        def from_dict(cls, data):
-            return cls()
-
-    class DummyFitter:
-        def fit(self, *args, **kwargs):
-            return kwargs["alpha"]
-
-    register_fitter(DummyModel, DummyFitter)
-
-    assert DummyModel().fit(alpha=3.0) == 3.0
-
-
-def test_base_model_fit_raises_without_registered_fitter():
-    class UnregisteredModel(BaseModel):
-        def as_dict(self):
-            return {}
-
-        @classmethod
-        def from_dict(cls, data):
-            return cls()
-
-    with pytest.raises(NotImplementedError, match="has no fitter registered"):
-        UnregisteredModel().fit(alpha=1.0)
+def test_models_without_parameters_have_no_fit():
+    assert not hasattr(BaseModel, "fit")
+    assert not hasattr(kmcpy.LocalBarrierModel, "fit")
+    assert callable(LocalClusterExpansion.fit) and callable(kmcpy.CompositeLCEModel.fit)

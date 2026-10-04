@@ -669,12 +669,6 @@ class LocalBarrierModel(BaseModel):
         if rules is not None:
             self.build(rules=rules)
 
-    def fit(self, *args, **kwargs):
-        """Local barrier rules are defined explicitly, not fitted."""
-        raise NotImplementedError(
-            "LocalBarrierModel does not support fit(). Provide rules or default_properties instead."
-        )
-
     @classmethod
     def constant_barrier(
         cls,
