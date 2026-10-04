@@ -14,7 +14,7 @@ from kmcpy.structure import Occupation
 from kmcpy.cli.main import main as kmcpy_main
 from kmcpy.models.base import MODEL_FILETYPE, BaseModel
 from kmcpy.models.registry import MODEL_CLASS_REGISTRY
-from kmcpy.simulation import RandomOccupation, validate_simulation_input
+from kmcpy.simulator.simulation import RandomOccupation, validate_simulation_input
 from kmcpy.simulator.config import Configuration
 from kmcpy.simulator.kmc import KMC
 

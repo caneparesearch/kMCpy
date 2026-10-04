@@ -112,7 +112,7 @@ config = Configuration(
 tracker = run(config)
 ```
 
-[`run(config)`](../modules/high_level_api.rst) loads the files, runs the
+[`run(config)`](../modules/kmc.rst) loads the files, runs the
 simulation, writes standard outputs, and returns the
 [`Tracker`](../modules/tracker.rst).
 

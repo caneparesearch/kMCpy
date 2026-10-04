@@ -5,7 +5,7 @@ import pytest
 from kmcpy.cli.init import write_template
 from kmcpy.cli.main import main as kmcpy_main
 from kmcpy.io.files import load_raw_data
-from kmcpy.simulation import validate_simulation_input
+from kmcpy.simulator.simulation import validate_simulation_input
 from kmcpy.simulator.config import Configuration
 
 

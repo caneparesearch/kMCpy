@@ -13,7 +13,8 @@ from kmcpy.simulator.tracker import (
 )
 from kmcpy.simulator.property import PropertyPlan
 from kmcpy.callables import accepts_keyword, resolve_callable_reference
-from kmcpy.event import Event, EventLib, HopStateLookup, INVALID_STATE
+from kmcpy.event import Event, EventLib
+from kmcpy.event.hop import INVALID_STATE, HopStateLookup
 import logging
 from kmcpy.logo import get_logo
 from typing import TYPE_CHECKING, Any, Callable, Optional
@@ -620,3 +621,22 @@ def _propose(prob_cum_list, rng)-> tuple[int, float]:
     )
     dt = (-1.0 / prob_cum_list[-1]) * np.log(random_seed_2)
     return int(proposed_event_index), float(dt)
+
+
+def run(config: "Configuration", label: str | None = None) -> "Tracker":
+    """Run a KMC simulation from a ``Configuration`` in one call.
+
+    Args:
+        config: Simulation configuration.
+        label: Optional output label. If ``None``, ``config.name`` is used.
+
+    Returns:
+        Tracker with simulation results.
+    """
+    from kmcpy.simulator.config import Configuration
+
+    if not isinstance(config, Configuration):
+        raise TypeError("config must be a Configuration instance")
+
+    kmc = KMC.from_config(config)
+    return kmc.run(label=label)

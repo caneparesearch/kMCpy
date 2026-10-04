@@ -3,10 +3,12 @@
 This module provides tools for generating and matching local atomic environments and events for kinetic Monte Carlo (kMC) simulations, particularly for ionic diffusion in crystalline solids. It includes utilities for neighbor environment matching, event generation, and supercell normalization, with support for structures parsed by pymatgen.
 """
 
+from __future__ import annotations
+
 import logging
 import re
 from collections.abc import Iterable
-from typing import Any, Dict, List, Optional, Tuple
+from typing import TYPE_CHECKING, Any, Dict, List, Mapping, Optional, Sequence, Tuple
 
 import numpy as np
 from pymatgen.core import Structure
@@ -17,6 +19,9 @@ from kmcpy.structure.active_site_order import ActiveSiteOrder
 from kmcpy.structure.species import SiteMapping
 from kmcpy.structure.local_lattice_structure import LocalLatticeStructure
 from kmcpy.structure.cluster import Cluster, ClusterMatcher
+
+if TYPE_CHECKING:
+    from kmcpy.structure.lattice_structure import LatticeStructure
 from kmcpy.structure.neighbors import (
     get_cutoff_neighbor_info,
     prepare_cutoff_neighbor_lookup,
@@ -29,9 +34,6 @@ from kmcpy.structure.sites import (
 )
 
 logger = logging.getLogger(__name__) 
-
-def print_divider():
-    logger.info("\n\n-------------------------------------------\n\n")
 
 class EventGenerator:
     """
@@ -648,3 +650,64 @@ def normalize_supercell_tuple(
         supercell.append(additional_input)
 
     return tuple(supercell)
+
+
+class HopEvents:
+    """Event slot: hops of the mobile species to neighboring sites.
+
+    Parameters:
+        cutoff: Local-environment radius in Angstrom, used for every pair of
+            species around the mobile ion.
+        cutoffs: Per-species-pair radii instead of ``cutoff``, e.g.
+            ``{("Na+", "Na+"): 4.0, ("Na+", "Si4+"): 4.0}`` (oxidation states
+            are guessed from the structure).
+        labels: ``(initial, target)`` CIF labels to restrict the hop
+            endpoints, e.g. ``("Na1", "Na2")``. By default every site of the
+            mobile species can hop.
+        mobile_species: Mobile species; inferred from the site mapping by default.
+        rtol, atol: Tolerances for matching local environments.
+    """
+
+    def __init__(
+        self,
+        cutoff: float = 4.0,
+        *,
+        cutoffs: Mapping[tuple[str, str], float] | None = None,
+        labels: tuple[str, str] | None = None,
+        mobile_species: Sequence[str] | None = None,
+        rtol: float = 0.01,
+        atol: float = 0.01,
+    ) -> None:
+        self.cutoff = cutoff
+        self.cutoffs = dict(cutoffs) if cutoffs is not None else None
+        self.labels = tuple(labels) if labels is not None else None
+        self.mobile_species = list(mobile_species) if mobile_species is not None else None
+        self.rtol = rtol
+        self.atol = atol
+
+    @classmethod
+    def from_dict(cls, data: Mapping[str, Any]) -> "HopEvents":
+        """Build from input-file keys; ``cutoffs`` is a list of ``[a, b, radius]``."""
+        data = dict(data)
+        cutoffs = data.pop("cutoffs", None)
+        if cutoffs is not None and not isinstance(cutoffs, Mapping):
+            cutoffs = {(str(a), str(b)): float(radius) for a, b, radius in cutoffs}
+        return cls(cutoffs=cutoffs, **data)
+
+    def generate(self, lattice_structure: LatticeStructure) -> EventLib:
+        generator = EventGenerator()
+        generator.generate_events(
+            structure=lattice_structure.template_structure,
+            site_mapping=lattice_structure.site_mapping,
+            supercell_shape=list(lattice_structure.supercell_shape),
+            local_env_cutoff=None if self.cutoffs else self.cutoff,
+            local_env_cutoff_dict=self.cutoffs,
+            mobile_ion_identifiers=self.labels,
+            mobile_species=self.mobile_species,
+            distance_matrix_rtol=self.rtol,
+            distance_matrix_atol=self.atol,
+            find_nearest_if_fail=False,
+            export_local_env_structure=False,
+            event_file=None,
+        )
+        return generator.event_lib

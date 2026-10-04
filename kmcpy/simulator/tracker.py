@@ -24,7 +24,8 @@ from kmcpy.simulator.property import (
     validate_schedule,
 )
 from kmcpy.simulator.results import format_tracker_summary, write_tracker_results
-from kmcpy.event import INVALID_STATE, event_direction
+from kmcpy.event import event_direction
+from kmcpy.event.hop import INVALID_STATE
 
 if TYPE_CHECKING:
     from kmcpy.simulator.config import Configuration

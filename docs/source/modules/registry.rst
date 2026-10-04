@@ -1,5 +1,5 @@
-models_registry
-===============
+registry
+========
 
 .. automodule:: kmcpy.models.registry
     :members:

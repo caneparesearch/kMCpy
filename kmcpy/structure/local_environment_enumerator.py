@@ -3,11 +3,12 @@
 :class:`LocalEnvironmentEnumerator` holds the active-site view of one
 ``LatticeStructure`` and implements the enumeration steps. The module-level
 functions ``enumerate_local_environments``, ``generate_neb_endpoint_pair``, and
-``enumerate_neb_endpoint_pairs`` are convenience wrappers around it.
+``enumerate_neb_endpoint_pairs`` are deprecated wrappers around it.
 """
 
 from __future__ import annotations
 
+import warnings
 from collections import Counter
 from dataclasses import dataclass, field, replace
 from itertools import product
@@ -82,7 +83,13 @@ class LocalEnvironmentEnumerator:
         tol: float = 0.1,
         angle_tol: float = 5,
     ) -> list[LocalEnvironmentEnumeration]:
-        """Enumerate local site assignments; see :func:`enumerate_local_environments`."""
+        """Enumerate local site assignments around ``center`` within ``cutoff``.
+
+        The default path is a deterministic Cartesian product over allowed
+        species on selected local sites. If ``transformation`` is provided, it
+        is called as a pymatgen transformation object and its ordered
+        structures are normalized into the same result type.
+        """
         if max_results < 1:
             raise ValueError("max_results must be at least 1")
 
@@ -152,7 +159,7 @@ class LocalEnvironmentEnumerator:
         local_environment_enumeration: LocalEnvironmentEnumeration | BasisOccupation | Sequence[int],
         mobile_ion_indices: Any | Sequence[int],
     ) -> NEBEndpointPair:
-        """Build ordered initial/final structures; see :func:`generate_neb_endpoint_pair`."""
+        """Generate ordered initial and final endpoint structures for one hop."""
         lattice = self.active_lattice_structure
         from_site, to_site = _mobile_ion_indices(mobile_ion_indices)
         self.active_site_order.validate_active_indices(
@@ -550,6 +557,11 @@ def enumerate_local_environments(
     pymatgen transformation object and its ordered structures are normalized into
     the same result type.
     """
+    warnings.warn(
+        "enumerate_local_environments is deprecated; use LocalEnvironmentEnumerator(lattice_structure).enumerate(...).",
+        DeprecationWarning,
+        stacklevel=2,
+    )
     if max_results < 1:
         raise ValueError("max_results must be at least 1")
     return LocalEnvironmentEnumerator(lattice_structure).enumerate(
@@ -575,6 +587,11 @@ def generate_neb_endpoint_pair(
     mobile_ion_indices: Any | Sequence[int],
 ) -> NEBEndpointPair:
     """Generate ordered initial and final endpoint structures for one hop."""
+    warnings.warn(
+        "generate_neb_endpoint_pair is deprecated; use LocalEnvironmentEnumerator(lattice_structure).endpoint_pair(...).",
+        DeprecationWarning,
+        stacklevel=2,
+    )
     return LocalEnvironmentEnumerator(lattice_structure).endpoint_pair(
         local_environment_enumeration, mobile_ion_indices
     )
@@ -598,6 +615,11 @@ def enumerate_neb_endpoint_pairs(
     angle_tol: float = 5,
 ) -> list[NEBEndpointPair]:
     """Enumerate local environments and build NEB endpoint pairs for one hop."""
+    warnings.warn(
+        "enumerate_neb_endpoint_pairs is deprecated; use LocalEnvironmentEnumerator(lattice_structure).endpoint_pairs(...).",
+        DeprecationWarning,
+        stacklevel=2,
+    )
     resolved_mobile_ion_indices = _mobile_ion_indices(mobile_ion_indices)
     if max_results < 1:
         raise ValueError("max_results must be at least 1")

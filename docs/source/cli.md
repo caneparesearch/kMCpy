@@ -130,4 +130,4 @@ python -c "from kmcpy.simulator.config import Configuration; Configuration.help_
 - [Quickstart](quickstart.md)
 - [Prepare Input And Run kMC](tutorial/run_kmc.md)
 - [Configuration API](modules/config.rst)
-- [High-level Python API](modules/high_level_api.rst)
+- [High-level Python API](modules/kmc.rst)

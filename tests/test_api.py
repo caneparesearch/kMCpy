@@ -1,6 +1,6 @@
 import pytest
 
-from kmcpy.api import run
+from kmcpy.simulator import run
 from kmcpy.simulator.kmc import KMC
 from tests.test_utils import create_test_config
 

@@ -211,7 +211,7 @@ class CompositeLCEModel(BaseModel):
         """
         if self.environment is None:
             return None
-        from kmcpy.simulation import HopEvents
+        from kmcpy.event import HopEvents
 
         env = self.environment
         return HopEvents(cutoff=env["cutoff"], labels=(env["center"], env["hop_to"]))

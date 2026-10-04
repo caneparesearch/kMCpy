@@ -133,6 +133,18 @@
 
 ### Changed
 
+- Package layout: `Simulation` and the input-file code moved from
+  `kmcpy/simulation.py` into `kmcpy.simulator` (`kmcpy.simulator.simulation`),
+  `run(config)` from `kmcpy.api` to `kmcpy.simulator`, and `HopEvents` to
+  `kmcpy.event`; the old modules are deprecated aliases.
+  `kmcpy.structure` exports its user-facing classes only (lattice,
+  occupation, local environments, site order, clusters, basis); helpers such
+  as the neighbor lookups and site keys stay in their modules, and
+  `kmcpy.event` no longer exports the hop-direction internals. The module
+  functions `enumerate_local_environments`, `generate_neb_endpoint_pair`, and
+  `enumerate_neb_endpoint_pairs` are deprecated in favor of the
+  `LocalEnvironmentEnumerator` methods.
+
 - Fitting is a method of the models that are fitted
   (`LocalClusterExpansion.fit`/`fit_data`, `CompositeLCEModel.fit`); models
   without parameters, such as `LocalBarrierModel`, have no `fit`. The fitter

@@ -11,7 +11,6 @@ from kmcpy.io.neb import NEBDataLoader
 from kmcpy.models.local_cluster_expansion import LocalClusterExpansion
 from kmcpy.structure.local_environment_enumerator import (
     LocalEnvironmentEnumerator,
-    enumerate_local_environments,
 )
 from kmcpy.structure.local_lattice_structure import LocalLatticeStructure
 
@@ -112,8 +111,6 @@ def test_local_environments_build_from_the_lattice(lattice):
     )
 
     options = dict(center=0, cutoff=4.0, variable_species=["Si", "P"], max_results=5)
-    from_enumerator = LocalEnvironmentEnumerator(lattice).enumerate(**options)
-    from_function = enumerate_local_environments(lattice, **options)
-    assert [result.label for result in from_enumerator] == [result.label for result in from_function]
+    assert len(LocalEnvironmentEnumerator(lattice).enumerate(**options)) == 5
     # On a supercell, enumeration uses the supercell's active-site indices.
     assert LocalEnvironmentEnumerator(supercell).active_site_order.active_site_count == supercell.n_active_sites

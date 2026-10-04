@@ -1,29 +1,9 @@
-"""Public high-level API helpers for kMCpy."""
+"""Deprecated: ``run`` moved to ``kmcpy.simulator.run``."""
 
-from __future__ import annotations
+import warnings
 
-from typing import TYPE_CHECKING
+from kmcpy.simulator.kmc import run
 
-if TYPE_CHECKING:
-    from kmcpy.simulator.config import Configuration
-    from kmcpy.simulator.tracker import Tracker
+warnings.warn("kmcpy.api moved: import run from kmcpy.simulator.", DeprecationWarning, stacklevel=2)
 
-
-def run(config: "Configuration", label: str | None = None) -> "Tracker":
-    """Run a KMC simulation from a ``Configuration`` in one call.
-
-    Args:
-        config: Simulation configuration.
-        label: Optional output label. If ``None``, ``config.name`` is used.
-
-    Returns:
-        Tracker with simulation results.
-    """
-    from kmcpy.simulator.config import Configuration
-    from kmcpy.simulator.kmc import KMC
-
-    if not isinstance(config, Configuration):
-        raise TypeError("config must be a Configuration instance")
-
-    kmc = KMC.from_config(config)
-    return kmc.run(label=label)
+__all__ = ["run"]

@@ -1,6 +1,6 @@
 simulation
 ==========
 
-.. automodule:: kmcpy.simulation
+.. automodule:: kmcpy.simulator.simulation
     :members:
     :inherited-members:

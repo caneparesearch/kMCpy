@@ -11,7 +11,7 @@ from kmcpy.cli.sample import (
 )
 from kmcpy.io.files import load_raw_data
 from kmcpy.models import BaseModel, LocalBarrierModel
-from kmcpy.simulation import validate_simulation_input
+from kmcpy.simulator.simulation import validate_simulation_input
 from kmcpy.simulator.config import Configuration
 from kmcpy.simulator.state import State
 

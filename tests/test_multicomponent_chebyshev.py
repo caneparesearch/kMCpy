@@ -5,7 +5,7 @@ from kmcpy.models.local_cluster_expansion import LocalClusterExpansion
 from kmcpy.structure.basis import ChebyshevBasis, BasisOccupation
 from kmcpy.structure.lattice_structure import LatticeStructure
 from kmcpy.structure.local_lattice_structure import LocalLatticeStructure
-from kmcpy.structure import enumerate_local_environments
+from kmcpy.structure import LocalEnvironmentEnumerator
 
 
 def test_chebyshev_basis_uses_q_minus_one_functions_for_multicomponent_sites():
@@ -65,8 +65,7 @@ def test_local_environment_enumeration_allows_more_than_two_species():
         site_mapping={"Na": ["Na", "X"], "Si": ["Si", "P", "Ge"]},
     )
 
-    results = enumerate_local_environments(
-        model,
+    results = LocalEnvironmentEnumerator(model).enumerate(
         center=0,
         cutoff=2.0,
         variable_species=["Si", "P", "Ge"],

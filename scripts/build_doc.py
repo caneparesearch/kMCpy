@@ -3,12 +3,10 @@ import subprocess
 import sys
 
 api_doc_path = "docs/source/modules/"
-# `api.rst` is the generated toctree index page; exclude module `api.py` to
-# avoid self-referential toctree entry (`api.rst` including `api.rst`).
 excluded_packages = {"gui_wrapper"}
-special_rst_stems = {
-    ("kmcpy", "api"): "high_level_api",
-}
+# Deprecated alias modules that only re-export names documented elsewhere.
+excluded_modules = {("kmcpy", "api"), ("kmcpy", "simulation")}
+special_rst_stems = {}
 
 
 def write_rst_for_sphinx(
@@ -76,6 +74,8 @@ for root, dirs, files in os.walk("./kmcpy", topdown=False):
 
             package = name.replace(".py", "")
             if package in excluded_packages:
+                continue
+            if (root.replace("./", "").replace("/", "."), package) in excluded_modules:
                 continue
 
             module_name = root.replace("./", "").replace("/", ".")

@@ -5,10 +5,8 @@ API Reference Documentation
     :maxdepth: 4
     :caption: Contents:
 
-    high_level_api.rst
     callables.rst
     logo.rst
-    simulation.rst
     units.rst
     init.rst
     main.rst
@@ -29,15 +27,15 @@ API Reference Documentation
     local_barrier_model.rst
     local_cluster_expansion.rst
     parameters.rst
-    models_registry.rst
+    registry.rst
     site_energy.rst
     fitter.rst
-    models_fitting_registry.rst
     report.rst
     config.rst
     kmc.rst
     property.rst
     results.rst
+    simulation.rst
     state.rst
     tracker.rst
     active_site_order.rst

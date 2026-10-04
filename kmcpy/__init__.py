@@ -24,7 +24,8 @@ from ._version import __version__
 from .io.neb.entry import NEBEntry
 from .models import BaseModel, CompositeLCEModel, LocalBarrierModel
 from .models.registry import register_model
-from .simulation import HopEvents, Simulation
+from .event import HopEvents
+from .simulator.simulation import Simulation
 from .structure.lattice_structure import LatticeStructure
 from .logo import __author__ as __author__, __author_email__ as __author_email__
 
@@ -57,8 +58,8 @@ _MOVED = {
     "LocalClusterExpansion": "kmcpy.models",
     "SiteEnergyModel": "kmcpy.models",
     "MappedOccupationChange": "kmcpy.models",
-    "register_event_source": "kmcpy.simulation",
-    "register_state_builder": "kmcpy.simulation",
+    "register_event_source": "kmcpy.simulator.simulation",
+    "register_state_builder": "kmcpy.simulator.simulation",
     "UNIT_CONVENTIONS": "kmcpy.units",
     "TRANSPORT_PROPERTY_UNITS": "kmcpy.units",
     "unit_for": "kmcpy.units",

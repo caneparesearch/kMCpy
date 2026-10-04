@@ -10,10 +10,7 @@ from kmcpy.structure import (
     LatticeStructure,
     LocalEnvironmentEnumeration,
     NEBEndpointPair,
-    enumerate_local_environments,
     LocalEnvironmentEnumerator,
-    enumerate_neb_endpoint_pairs,
-    generate_neb_endpoint_pair,
 )
 from kmcpy.structure.basis import BasisOccupation
 
@@ -53,8 +50,7 @@ def _mobile_lattice_model():
 def test_enumerates_local_environments_in_deterministic_order():
     model = _chemical_lattice_model()
 
-    results = enumerate_local_environments(
-        model,
+    results = LocalEnvironmentEnumerator(model).enumerate(
         center=0,
         cutoff=2.5,
         variable_species=["Si", "P"],
@@ -77,8 +73,7 @@ def test_enumerates_local_environments_in_deterministic_order():
 def test_enumeration_filters_by_exact_species_counts():
     model = _chemical_lattice_model()
 
-    results = enumerate_local_environments(
-        model,
+    results = LocalEnvironmentEnumerator(model).enumerate(
         center=0,
         cutoff=2.5,
         variable_species=["Si", "P"],
@@ -92,8 +87,7 @@ def test_enumeration_filters_by_exact_species_counts():
 def test_enumeration_handles_vacancy_sites():
     model = _mobile_lattice_model()
 
-    results = enumerate_local_environments(
-        model,
+    results = LocalEnvironmentEnumerator(model).enumerate(
         center=0,
         cutoff=2.5,
         variable_species=["Na", "X"],
@@ -120,8 +114,7 @@ def test_enumeration_infers_fixed_sites_from_mapping():
         site_mapping={"Na": ["Na", "X"], "O": "O", "Si": ["Si", "P"]},
     )
 
-    results = enumerate_local_environments(
-        model,
+    results = LocalEnvironmentEnumerator(model).enumerate(
         center=0,
         cutoff=3.0,
         variable_species=["Si", "P"],
@@ -136,8 +129,7 @@ def test_enumeration_uses_provided_pymatgen_transformation():
     model = _chemical_lattice_model()
     transformation = OrderDisorderedStructureTransformation(no_oxi_states=True)
 
-    results = enumerate_local_environments(
-        model,
+    results = LocalEnvironmentEnumerator(model).enumerate(
         center=0,
         cutoff=2.5,
         variable_species=["Si", "P"],
@@ -157,7 +149,7 @@ def test_neb_endpoint_pair_uses_mobile_ion_indices_and_preserves_atom_order():
     occupation = BasisOccupation([0, 0, 1, 0], basis=model.basis)
     generated_event = Event(mobile_ion_indices=(0, 2), local_env_indices=(0, 1, 2))
 
-    pair = generate_neb_endpoint_pair(model, occupation, generated_event)
+    pair = LocalEnvironmentEnumerator(model).endpoint_pair(occupation, generated_event)
 
     assert isinstance(pair, NEBEndpointPair)
     assert pair.mobile_ion_indices == (0, 2)
@@ -173,8 +165,7 @@ def test_neb_endpoint_pair_uses_mobile_ion_indices_and_preserves_atom_order():
 
 def test_neb_endpoint_pair_accepts_enumeration_and_index_tuple():
     model = _mobile_lattice_model()
-    enumeration = enumerate_local_environments(
-        model,
+    enumeration = LocalEnvironmentEnumerator(model).enumerate(
         center=0,
         cutoff=2.5,
         variable_species=["Na", "X"],
@@ -182,7 +173,7 @@ def test_neb_endpoint_pair_accepts_enumeration_and_index_tuple():
         species_counts={"Na": 1, "X": 1},
     )[0]
 
-    pair = generate_neb_endpoint_pair(model, enumeration, (1, 2))
+    pair = LocalEnvironmentEnumerator(model).endpoint_pair(enumeration, (1, 2))
 
     assert pair.mobile_ion_indices == (1, 2)
     assert pair.initial_occupation[1] == model.basis.match_value
@@ -195,8 +186,7 @@ def test_enumerate_neb_endpoint_pairs_merges_enumeration_and_endpoint_building()
     model = _mobile_lattice_model()
     generated_event = Event(mobile_ion_indices=(1, 2), local_env_indices=(0, 1, 2))
 
-    pairs = enumerate_neb_endpoint_pairs(
-        model,
+    pairs = LocalEnvironmentEnumerator(model).endpoint_pairs(
         mobile_ion_indices=generated_event,
         cutoff=2.5,
         variable_species=["Na", "X"],
@@ -221,24 +211,27 @@ def test_neb_endpoint_pair_rejects_invalid_hops():
     occupation = BasisOccupation([0, 0, 1, 0], basis=model.basis)
 
     with pytest.raises(ValueError, match="two distinct"):
-        generate_neb_endpoint_pair(model, occupation, (0, 0))
+        LocalEnvironmentEnumerator(model).endpoint_pair(occupation, (0, 0))
 
     with pytest.raises(IndexError, match="outside the active-site range"):
-        generate_neb_endpoint_pair(model, occupation, (0, 3))
+        LocalEnvironmentEnumerator(model).endpoint_pair(occupation, (0, 3))
 
     chemical_model = _chemical_lattice_model()
     chemical_occupation = BasisOccupation([0, 0, 0], basis=chemical_model.basis)
     with pytest.raises(ValueError, match="same first allowed mobile species"):
-        generate_neb_endpoint_pair(chemical_model, chemical_occupation, (0, 1))
+        LocalEnvironmentEnumerator(chemical_model).endpoint_pair(chemical_occupation, (0, 1))
 
 
-def test_enumerator_object_matches_module_functions():
+def test_module_functions_are_deprecated_wrappers():
+    from kmcpy.structure.local_environment_enumerator import enumerate_local_environments
+
     model = _chemical_lattice_model()
     enumerator = LocalEnvironmentEnumerator(model)
     kwargs = dict(center=0, cutoff=2.5, variable_species=["Si", "P"], variable_site_indices=[1, 2])
 
     from_object = enumerator.enumerate(**kwargs)
-    from_function = enumerate_local_environments(model, **kwargs)
+    with pytest.warns(DeprecationWarning, match="use LocalEnvironmentEnumerator"):
+        from_function = enumerate_local_environments(model, **kwargs)
 
     assert [result.label for result in from_object] == [result.label for result in from_function]
     assert [result.full_occupation.data.tolist() for result in from_object] == [

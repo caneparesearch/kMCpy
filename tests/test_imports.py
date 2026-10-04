@@ -15,7 +15,7 @@ import pytest
     "kmcpy.simulator.kmc",
     "kmcpy.event",
     "kmcpy.io",
-    "kmcpy.api",
+    "kmcpy.simulator.simulation",
     "kmcpy.cli.main",
     "kmcpy.cli.init",
     "kmcpy.simulator.tracker",

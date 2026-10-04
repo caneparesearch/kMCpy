@@ -3,7 +3,7 @@
 from pathlib import Path
 
 from kmcpy.io.files import load_raw_data
-from kmcpy.simulation import Simulation, is_simulation_input
+from kmcpy.simulator.simulation import Simulation, is_simulation_input
 from kmcpy.simulator.config import Configuration
 from kmcpy.simulator.kmc import KMC
 from kmcpy.logo import get_logo
