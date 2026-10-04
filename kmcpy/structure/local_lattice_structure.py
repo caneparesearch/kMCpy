@@ -6,6 +6,7 @@ from typing import List, Dict, Any
 from kmcpy.structure.lattice_structure import LatticeStructure
 from kmcpy.structure.active_site_order import ActiveSiteOrder
 from kmcpy.structure.cluster import Cluster, ClusterMatcher
+from kmcpy.structure.species import species_label
 from kmcpy.structure.local_site_order import (
     EVENT_SITE_ORDER,
     LocalSiteOrder,
@@ -15,6 +16,27 @@ from kmcpy.structure.local_site_order import (
 
 logger = logging.getLogger(__name__) 
 logging.getLogger('pymatgen').setLevel(logging.WARNING)
+
+# Roles of the two hop ends when hop environments are matched (ClusterMatcher
+# only lines up sites with the same species and role).
+HOP_START_ROLE = "hop start"
+HOP_END_ROLE = "hop end"
+
+
+def symmetry_rotations(structure: Structure) -> list[list[list[float]]]:
+    """Distinct Cartesian rotations of ``structure``'s space group, identity first.
+
+    Pass the full crystal (with its fixed sites): the variable sites alone can
+    have more symmetry than the crystal.
+    """
+    from pymatgen.symmetry.analyzer import SpacegroupAnalyzer
+
+    rotations = [np.eye(3)]
+    for operation in SpacegroupAnalyzer(structure).get_symmetry_operations(cartesian=True):
+        rotation = np.round(operation.rotation_matrix, 8)
+        if not any(np.allclose(rotation, known, atol=1e-6) for known in rotations):
+            rotations.append(rotation)
+    return [rotation.tolist() for rotation in rotations]
 
 def resolve_center_site(structure: Structure, center) -> tuple[PeriodicSite, int | None]:
     """Return ``(center_site, center_index)`` for a local-environment center.
@@ -262,7 +284,7 @@ class LocalLatticeStructure(LatticeStructure):
         if hasattr(center, "mobile_ion_indices"):
             active_site = int(center.mobile_ion_indices[0])
             center = int(lattice_structure.active_site_order.active_to_primitive[active_site])
-        return cls(
+        local = cls(
             template_structure=lattice_structure.template_structure,
             center=center,
             cutoff=cutoff,
@@ -276,3 +298,133 @@ class LocalLatticeStructure(LatticeStructure):
             local_site_order=local_site_order,
             exclude_center_site=exclude_center_site,
         )
+        local.symmetry_rotations = symmetry_rotations(lattice_structure.template_structure)
+        return local
+
+    @classmethod
+    def from_hop(
+        cls,
+        lattice_structure: LatticeStructure,
+        hop: tuple[str, str],
+        cutoff: float,
+        local_site_order=None,
+        basis_type: str = "chebyshev",
+    ) -> "LocalLatticeStructure":
+        """The local environment of a hop: sites within ``cutoff`` of either end.
+
+        ``hop`` is ``(start, end)`` CIF labels, e.g. ``("Na1", "Na2")``. The
+        reference hop runs from the first ``start`` site to its nearest
+        ``end`` site; the environment holds the variable sites within
+        ``cutoff`` of either end, without the two hop sites (one is always
+        occupied and the other empty). Positions are relative to the hop
+        midpoint; ``hop_vector`` points from start to end. Use
+        :meth:`sites_of` to list another hop's sites in this order.
+        """
+        start_label, end_label = hop
+        template = lattice_structure.template_structure
+        starts = [index for index, site in enumerate(template) if site.properties.get("label") == start_label]
+        if not starts:
+            labels = sorted({str(site.properties.get("label")) for site in template})
+            raise ValueError(f"No site labelled {start_label!r}; labels: {labels}")
+        start_site = template[starts[0]]
+        ends = [
+            neighbor
+            for neighbor in template.get_neighbors(start_site, 2 * cutoff)
+            if neighbor.properties.get("label") == end_label
+        ]
+        if not ends:
+            raise ValueError(f"No {end_label!r} site within {2 * cutoff} Angstrom of {start_label!r}")
+        end_coords = min(ends, key=lambda neighbor: neighbor.nn_distance).coords
+        start_coords = start_site.coords
+        hop_vector = end_coords - start_coords
+        midpoint = (start_coords + end_coords) / 2
+        local = cls(
+            template_structure=template,
+            center=list(template.lattice.get_fractional_coords(midpoint)),
+            cutoff=cutoff + np.linalg.norm(hop_vector) / 2,
+            site_mapping=lattice_structure.site_mapping,
+            basis_type=basis_type,
+            local_site_order=EVENT_SITE_ORDER if local_site_order is None else local_site_order,
+        )
+        # Keep the sites within cutoff of either end, without the ends themselves.
+        kept = []
+        for position, (offset, index) in enumerate(zip(local.structure.cart_coords, local.site_indices)):
+            coords = offset + midpoint
+            to_start = np.linalg.norm(coords - start_coords)
+            to_end = np.linalg.norm(coords - end_coords)
+            if min(to_start, to_end) < 1e-3 or min(to_start, to_end) > cutoff:
+                continue
+            kept.append(position)
+        local.structure = Molecule.from_sites([local.structure[position] for position in kept])
+        local.site_indices = [local.site_indices[position] for position in kept]
+        local.cutoff = cutoff
+        local.hop = (start_label, end_label)
+        local.hop_vector = hop_vector.tolist()
+        local.symmetry_rotations = symmetry_rotations(template)
+        local.local_environment_signature = ordered_site_signature(local.structure)
+        local.local_environment_hash = ordered_site_hash(local.local_environment_signature)
+        return local
+
+    def hop_cluster(self) -> Cluster:
+        """This hop environment as a cluster, with the two hop ends as role-tagged sites."""
+        if getattr(self, "hop", None) is None:
+            raise ValueError("Not a hop environment; build it with LocalLatticeStructure.from_hop")
+        cached = getattr(self, "_hop_cluster", None)
+        if cached is not None:
+            return cached
+        half = np.asarray(self.hop_vector) / 2
+        self._hop_cluster = Cluster(
+            species=[species_label(site.specie) for site in self.structure] + ["X", "X"],
+            coords=list(self.structure.cart_coords) + [-half, half],
+            roles=[""] * len(self.structure) + [HOP_START_ROLE, HOP_END_ROLE],
+        )
+        return self._hop_cluster
+
+    def sites_of(self, structure: Structure, start: int, end: int) -> list[int]:
+        """Sites of ``structure`` around the hop ``start`` -> ``end``, in this environment's order.
+
+        ``structure`` is a cell of the same lattice (e.g. the simulated
+        supercell's variable sites) and ``start``/``end`` are its site
+        indices. The hop's environment is matched to this one with the hop
+        ends fixed, so every site sits where it does in the reference hop.
+        """
+        start_coords = structure[start].coords
+        _, image = structure[start].distance_and_image(structure[end])
+        end_coords = structure.lattice.get_cartesian_coords(structure[end].frac_coords + image)
+        midpoint = (start_coords + end_coords) / 2
+        found: dict[int, np.ndarray] = {}
+        for center in (start_coords, end_coords):
+            for neighbor in structure.get_sites_in_sphere(center, self.cutoff):
+                if neighbor.index in (start, end):
+                    at_end = min(
+                        np.linalg.norm(neighbor.coords - start_coords),
+                        np.linalg.norm(neighbor.coords - end_coords),
+                    ) < 1e-3
+                    if at_end:
+                        continue
+                    raise ValueError(
+                        f"The cell is too small for a {self.cutoff} Angstrom hop environment: "
+                        f"a copy of hop site {neighbor.index} is in it; use a larger supercell."
+                    )
+                previous = found.get(neighbor.index)
+                if previous is not None and np.linalg.norm(previous - neighbor.coords) > 1e-3:
+                    raise ValueError(
+                        f"The cell is too small for a {self.cutoff} Angstrom hop environment: "
+                        f"site {neighbor.index} appears twice; use a larger supercell."
+                    )
+                found[neighbor.index] = neighbor.coords
+        indices = list(found)
+        reference = self.hop_cluster()
+        candidate = Cluster(
+            site_indices=indices + [start, end],
+            species=[species_label(structure[index].specie) for index in indices] + ["X", "X"],
+            coords=[found[index] - midpoint for index in indices] + [start_coords - midpoint, end_coords - midpoint],
+            roles=[""] * len(indices) + [HOP_START_ROLE, HOP_END_ROLE],
+        )
+        if candidate.signature != reference.signature:
+            raise ValueError(
+                f"The hop {start} -> {end} has {len(indices)} environment sites "
+                f"({candidate.signature}); the reference hop has {reference.signature}."
+            )
+        match = ClusterMatcher(reference).match(candidate)
+        return list(match.ordered_candidate_indices[: len(self.structure)])

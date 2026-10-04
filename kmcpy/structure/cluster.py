@@ -249,7 +249,7 @@ class Cluster(MSONable):
         self.metadata = tuple(metadata)
         self.distance_matrix = distance_matrix_array
         self.type = _cluster_type(len(species))
-        self.structure = Molecule(species, coords_array)
+        self._structure = None  # pymatgen Molecule, built on first use (see ``structure``)
         self.max_length, self.min_length, self.bond_distances = (
             self.get_bond_distances()
         )
@@ -322,6 +322,13 @@ class Cluster(MSONable):
         return hashlib.sha256(encoded.encode("utf-8")).hexdigest()
 
     @property
+    def structure(self) -> Molecule:
+        """The cluster as a pymatgen ``Molecule``, built on first use."""
+        if self._structure is None:
+            self._structure = Molecule(list(self.species), np.asarray(self.coords, dtype=float))
+        return self._structure
+
+    @property
     def sym(self) -> str:
         """Point-group symbol of the cluster, computed on first use."""
         if self._sym is None:
@@ -341,12 +348,8 @@ class Cluster(MSONable):
 
     @staticmethod
     def _build_distance_matrix(coords: np.ndarray) -> np.ndarray:
-        n_sites = len(coords)
-        distance_matrix = np.zeros((n_sites, n_sites), dtype=float)
-        for i in range(n_sites):
-            for j in range(n_sites):
-                distance_matrix[i, j] = np.linalg.norm(coords[i] - coords[j])
-        return distance_matrix
+        coords = np.asarray(coords, dtype=float)
+        return np.linalg.norm(coords[:, None, :] - coords[None, :, :], axis=-1)
 
     @staticmethod
     def _build_distance_matrix_from_sites(sites: Sequence[Any]) -> np.ndarray:
@@ -562,15 +565,17 @@ class ClusterMatcher:
         candidate_index: int,
         reference_to_candidate: Sequence[int | None],
     ) -> bool:
+        # Same test as np.isclose(reference, candidate, rtol, atol), on plain
+        # floats: this runs for every partial assignment of the search.
+        reference_row = self.reference.distance_matrix[ref_index].tolist()
+        candidate_row = candidate.distance_matrix[candidate_index].tolist()
+        rtol, atol = self.rtol, self.atol
         for other_ref_index, other_candidate_index in enumerate(reference_to_candidate):
             if other_candidate_index is None:
                 continue
-            if not np.isclose(
-                self.reference.distance_matrix[ref_index, other_ref_index],
-                candidate.distance_matrix[candidate_index, other_candidate_index],
-                rtol=self.rtol,
-                atol=self.atol,
-            ):
+            reference_distance = reference_row[other_ref_index]
+            candidate_distance = candidate_row[other_candidate_index]
+            if abs(reference_distance - candidate_distance) > atol + rtol * abs(candidate_distance):
                 return False
         return True
 

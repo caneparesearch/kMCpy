@@ -17,7 +17,7 @@ from pymatgen.core import Structure
 
 from kmcpy.models.lce_kernels import correlation, decorated_correlation, flatten_cluster_indices
 from kmcpy.structure.cluster import Cluster, Orbit
-from kmcpy.structure.local_lattice_structure import LocalLatticeStructure
+from kmcpy.structure.local_lattice_structure import LocalLatticeStructure, symmetry_rotations
 from kmcpy.structure.local_site_order import (
     EVENT_SITE_ORDER,
     LocalSiteOrder,
@@ -648,7 +648,9 @@ class LocalClusterSpace:
             [species_label(specie) for specie in local_lattice_structure.allowed_species[int(index)]]
             for index in local_lattice_structure.site_indices
         ]
-        self.symmetry_rotations = _symmetry_rotations(local_lattice_structure.template_structure)
+        self.symmetry_rotations = getattr(local_lattice_structure, "symmetry_rotations", None) or symmetry_rotations(
+            local_lattice_structure.template_structure
+        )
         self.reference_lattice = local_lattice_structure.template_structure.lattice.matrix.tolist()
         self.basis = local_lattice_structure.basis
         self.local_site_order = local_lattice_structure.local_site_order
@@ -892,18 +894,6 @@ def _distance_matrix(points) -> np.ndarray:
     """Pairwise distances of the center (origin) and ``points``."""
     points = np.vstack([np.zeros(3), np.asarray(points, dtype=float)])
     return np.linalg.norm(points[:, None, :] - points[None, :, :], axis=-1)
-
-
-def _symmetry_rotations(structure: Structure) -> list[list[list[float]]]:
-    """Distinct Cartesian rotations of ``structure``'s space group, identity first."""
-    from pymatgen.symmetry.analyzer import SpacegroupAnalyzer
-
-    rotations = [np.eye(3)]
-    for operation in SpacegroupAnalyzer(structure).get_symmetry_operations(cartesian=True):
-        rotation = np.round(operation.rotation_matrix, 8)
-        if not any(np.allclose(rotation, known, atol=1e-6) for known in rotations):
-            rotations.append(rotation)
-    return [rotation.tolist() for rotation in rotations]
 
 
 def _to_numba_cluster_site_indices(cluster_site_indices):

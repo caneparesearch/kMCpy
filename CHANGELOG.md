@@ -4,6 +4,11 @@
 
 ### Performance
 
+- `ClusterMatcher` compares distances with plain float arithmetic instead of
+  scalar `np.isclose` calls, and a `Cluster` builds its pymatgen `Molecule`
+  and distance table only when needed; matching a hop environment is about
+  5x faster.
+
 - Building a cluster space is about 6x faster (2.6 s to 0.4 s for the
   NASICON Na1 environment): clusters are checked against the size cutoffs
   before they are built, and the point-group symbol of a cluster (only used
@@ -122,6 +127,13 @@
   - `LocalClusterExpansion.fit_data(correlation_matrix, targets, alpha=...)`
     fits arrays in memory (`LCEFitter.fit_arrays` is the shared core of the
     file-based `fit`).
+- `LocalLatticeStructure.from_hop(lattice, ("Na1", "Na2"), cutoff=4.0)` is
+  the local environment of a hop: the variable sites within `cutoff` of
+  either end, without the two hop sites, relative to the hop midpoint.
+  `sites_of(structure, start, end)` lists any hop's sites in its order,
+  matched with the hop ends fixed (they are role-tagged sites for
+  `ClusterMatcher`). Symmetry rotations are taken from the full crystal,
+  since the variable sites alone can have more symmetry.
 - `LocalLatticeStructure.from_lattice_structure(...)` accepts an event as
   `center`, and `LocalEnvironmentEnumerator(lattice)` uses the supercell's
   active-site indices for a supercell lattice, so LCE and NEB steps reuse the
