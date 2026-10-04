@@ -4,6 +4,11 @@
 
 ### Performance
 
+- Building a cluster space is about 6x faster (2.6 s to 0.4 s for the
+  NASICON Na1 environment): clusters are checked against the size cutoffs
+  before they are built, and the point-group symbol of a cluster (only used
+  for display) is computed on first use instead of for every candidate.
+
 - KMC steps are about 8x faster on the NASICON test system (605 to 72 us per
   step), with bit-identical seeded trajectories:
   - `LocalClusterExpansion.compute` gathers only local-environment

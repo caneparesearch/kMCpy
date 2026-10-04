@@ -253,9 +253,10 @@ class Cluster(MSONable):
         self.max_length, self.min_length, self.bond_distances = (
             self.get_bond_distances()
         )
-        self.sym = sym if sym is not None else ""
+        # Point-group symbol (display only); computed on first use, see ``sym``.
+        self._sym = sym
         if analyze_symmetry:
-            self.sym = self.point_group_symbol
+            self._sym = self.point_group_symbol
 
     @classmethod
     def from_sites(
@@ -319,6 +320,17 @@ class Cluster(MSONable):
         }
         encoded = json.dumps(payload, sort_keys=True, separators=(",", ":"))
         return hashlib.sha256(encoded.encode("utf-8")).hexdigest()
+
+    @property
+    def sym(self) -> str:
+        """Point-group symbol of the cluster, computed on first use."""
+        if self._sym is None:
+            self._sym = self.point_group_symbol
+        return self._sym
+
+    @sym.setter
+    def sym(self, value: str | None) -> None:
+        self._sym = value
 
     @property
     def point_group_symbol(self) -> str:
@@ -409,7 +421,7 @@ class Cluster(MSONable):
             sites=Molecule.from_dict(data.get("structure", {})),
             roles=data.get("roles"),
             metadata=data.get("metadata"),
-            sym=data.get("sym", ""),
+            sym=data.get("sym"),
         )
         cluster.max_length = data.get("max_length", cluster.max_length)
         cluster.min_length = data.get("min_length", cluster.min_length)

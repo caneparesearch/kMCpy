@@ -404,11 +404,19 @@ class LocalClusterSpace:
             cutoff[2],
             cutoff[3],
         )
+        # Check the size from the site distances first and only build the
+        # clusters that are kept (building one is far slower than the check).
+        coords = np.asarray(local_env_structure.cart_coords, dtype=float)
+        distances = np.linalg.norm(coords[:, None, :] - coords[None, :, :], axis=-1)
         for site_indices in indexes:
+            size = len(site_indices)
+            longest = max(
+                (distances[i, j] for i, j in combinations(site_indices, 2)), default=0.0
+            )
+            if longest >= cutoff[size - 1]:
+                continue
             sites = [local_env_structure[s] for s in site_indices]
-            cluster = Cluster(site_indices, sites, analyze_symmetry=True)
-            if cluster.max_length < cutoff[len(cluster.site_indices) - 1]:
-                clusters.append(cluster)
+            clusters.append(Cluster(site_indices, sites))
         return clusters
 
     def build_orbits(self, clusters):
