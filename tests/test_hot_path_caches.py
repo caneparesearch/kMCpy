@@ -154,7 +154,10 @@ def test_event_lib_dependency_cache_follows_regenerated_matrix():
     event_lib.add_event(Event(mobile_ion_indices=(4, 5), local_env_indices=()))
     event_lib.generate_event_dependencies()
 
-    assert sorted(event_lib.get_dependent_events(0)) == [0, 1]
+    # Event 0 changes sites 0 and 1, which only event 0 uses; event 1 changes
+    # site 2, which is in event 0's environment.
+    assert event_lib.get_dependent_events(0) == [0]
+    assert sorted(event_lib.get_dependent_events(1)) == [0, 1]
     assert event_lib.get_dependent_events(2) == [2]
 
     event_lib.add_event(Event(mobile_ion_indices=(5, 6), local_env_indices=()))

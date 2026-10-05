@@ -345,6 +345,22 @@ class CompositeLCEModel(BaseModel):
             value = direction * value
         return float(value)
 
+    def rate_sites(self, event_lib):
+        """The sites the KRA and site-energy parts' rates use (see ``BaseModel.rate_sites``)."""
+        extra = [
+            sites
+            for model in (self.kra_model, self.site_model)
+            if callable(getattr(model, "rate_sites", None))
+            for sites in [model.rate_sites(event_lib)]
+            if sites is not None
+        ]
+        if not extra:
+            return None
+        return [
+            sorted({*event.mobile_ion_indices, *event.local_env_indices, *(site for sites in extra for site in sites[index])})
+            for index, event in enumerate(event_lib.events)
+        ]
+
     def initialize_state(
         self,
         *,

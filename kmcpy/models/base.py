@@ -73,6 +73,16 @@ class BaseModel(MSONable, ABC):
         """
         self.name = kwargs.get("name", None)
 
+    def rate_sites(self, event_lib):
+        """Active sites each event's rate depends on, or ``None`` for the event's own sites.
+
+        The simulator updates an event's rate when one of these sites
+        changes. Override this in models whose rates use sites beyond an
+        event's end sites and ``local_env_indices`` (e.g. a site-energy model
+        with long-range interactions); return one site list per event.
+        """
+        return None
+
     def initialize_state(
         self,
         *,

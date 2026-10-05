@@ -198,7 +198,21 @@ class TestNASICONbulk(unittest.TestCase):
             expected_event_library = json.load(expected_file)
         with open(str(self.tmp_path / "events.json")) as generated_file:
             generated_event_library = json.load(generated_file)
+        # Events and metadata are unchanged; dependencies follow the current
+        # rule (the events using either end site of an event), which is
+        # narrower than the stored fixture's "any shared site" lists.
+        generated_dependencies = generated_event_library.pop("event_dependencies")
+        expected_event_library.pop("event_dependencies")
         self.assertEqual(generated_event_library, expected_event_library)
+        events = generated_event_library["events"]
+        for index, event in enumerate(events):
+            ends = set(event["mobile_ion_indices"])
+            expected = [
+                other_index
+                for other_index, other in enumerate(events)
+                if ends & {*other["mobile_ion_indices"], *other["local_env_indices"]}
+            ]
+            self.assertEqual(generated_dependencies[index], expected)
 
         self.assertGreaterEqual(len(reference_local_env_dict), 1)
 

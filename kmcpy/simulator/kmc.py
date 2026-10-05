@@ -94,6 +94,13 @@ class KMC:
 
         self._initialize_model_state()
 
+        # Events whose rates change after each event: those using its end
+        # sites (plus any sites the model's rates use beyond the events' own).
+        rate_sites = getattr(self.model, "rate_sites", None)
+        self.event_lib.generate_event_dependencies(
+            rate_sites(self.event_lib) if callable(rate_sites) else None
+        )
+
         # Calculate initial event rates from runtime configuration and state.
         logger.info("Initializing event rates...")
         

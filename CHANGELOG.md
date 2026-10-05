@@ -4,6 +4,15 @@
 
 ### Performance
 
+- Event dependencies follow what an event actually changes: after a hop,
+  only the events that use one of its two end sites get new rates (an event
+  used to count as dependent if it shared any site). On a 4x4x4 NASICON cell
+  that is 12 instead of 42 rate updates per step, and a constant-barrier run
+  is 2.5x faster per step, with identical seeded results. Dependencies are
+  built from a site-to-events table in linear time (they compared every
+  pair of events) and are rebuilt when a run starts; models whose rates use
+  sites beyond an event's own can widen them with `BaseModel.rate_sites`.
+
 - `ClusterMatcher` compares distances with plain float arithmetic instead of
   scalar `np.isclose` calls, and a `Cluster` builds its pymatgen `Molecule`
   and distance table only when needed; matching a hop environment is about
