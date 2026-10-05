@@ -434,10 +434,11 @@ class LocalClusterSpace:
         return clusters
 
     def build_symmetry_orbits(self, clusters, operations):
-        """Group clusters that a symmetry operation maps onto each other.
+        """Group clusters that a symmetry operation maps onto each other (hop-centered spaces).
 
         ``operations`` are rotations about the environment's center that map
-        the environment onto itself. Each orbit lists its clusters with their
+        the environment onto itself. Site-centered spaces keep grouping by
+        equal distances (:meth:`build_orbits`, ``ClusterMatcher``). Each orbit lists its clusters with their
         sites in the order of the representative's image, so decorations of
         multicomponent sites line up.
         """

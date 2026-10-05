@@ -17,11 +17,6 @@ from kmcpy.structure.local_site_order import (
 logger = logging.getLogger(__name__) 
 logging.getLogger('pymatgen').setLevel(logging.WARNING)
 
-# Roles of the two hop ends when hop environments are matched (ClusterMatcher
-# only lines up sites with the same species and role).
-HOP_START_ROLE = "hop start"
-HOP_END_ROLE = "hop end"
-
 
 def symmetry_rotations(structure: Structure) -> list[list[list[float]]]:
     """Distinct Cartesian rotations of ``structure``'s space group, identity first.
@@ -404,21 +399,6 @@ class LocalLatticeStructure(LatticeStructure):
             if _maps_onto_itself(points @ rotation.T, points, labels):
                 target.append(rotation.tolist())
         return keep, swap
-
-    def hop_cluster(self) -> Cluster:
-        """This hop environment as a cluster, with the two hop ends as role-tagged sites."""
-        if getattr(self, "hop", None) is None:
-            raise ValueError("Not a hop environment; build it with LocalLatticeStructure.from_hop")
-        cached = getattr(self, "_hop_cluster", None)
-        if cached is not None:
-            return cached
-        half = np.asarray(self.hop_vector) / 2
-        self._hop_cluster = Cluster(
-            species=[species_label(site.specie) for site in self.structure] + ["X", "X"],
-            coords=list(self.structure.cart_coords) + [-half, half],
-            roles=[""] * len(self.structure) + [HOP_START_ROLE, HOP_END_ROLE],
-        )
-        return self._hop_cluster
 
     def sites_of(self, lattice_structure: LatticeStructure, start: int, end: int) -> list[int]:
         """Active sites of ``lattice_structure`` around the hop ``start`` -> ``end``, in this order.

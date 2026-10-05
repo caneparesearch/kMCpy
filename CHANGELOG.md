@@ -139,7 +139,9 @@
   that reverse a hop between identical sites) are found automatically.
 - `LocalClusterSpace.from_lattice_structure(lattice, hop=("Na1", "Na2"))`
   builds a hop-centered cluster space whose clusters share a coefficient
-  only if a symmetry of the hop maps one onto the other. A hop without
+  only if a symmetry of the hop maps one onto the other. (Site-centered
+  spaces keep grouping clusters, and ordering event sites, by equal
+  distances with `ClusterMatcher`.) A hop without
   local symmetry (NASICON Na1 -> Na2) has one orbit per cluster, so use
   short clusters (e.g. points and pairs below 4 Angstrom).
 - For hops between identical sites (e.g. Li -> Li in LixCoO2), reversing

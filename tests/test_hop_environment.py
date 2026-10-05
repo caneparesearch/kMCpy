@@ -55,7 +55,9 @@ def test_every_hop_is_listed_in_the_reference_order(lattice, local):
     supercell = lattice.make_supercell((2, 2, 2), in_place=False)
     active = supercell.active_site_order.active_structure()
     events = kmcpy.HopEvents(cutoff=4.0, site="Na1").generate(supercell)
-    reference = local.hop_cluster().distance_matrix
+    half = np.asarray(local.hop_vector) / 2
+    points = np.vstack([local.structure.cart_coords, -half, half])  # sites, start, end
+    reference = np.linalg.norm(points[:, None] - points[None], axis=-1)
     by_start = {}
     for event in events.events:
         start, end = event.mobile_ion_indices
