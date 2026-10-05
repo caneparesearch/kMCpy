@@ -13,6 +13,19 @@
   pair of events) and are rebuilt when a run starts; models whose rates use
   sites beyond an event's own can widen them with `BaseModel.rate_sites`.
 
+- Event generation places each hop in the supercell by index arithmetic:
+  the environment is matched once per unit-cell site, and every neighbour's
+  supercell index follows from its unit-cell site and periodic image
+  (`site * n_cells + cell`), instead of rebuilding the supercell and looking
+  every neighbour up by position. Events are identical; generation is about
+  1.8x faster (0.9 s to 0.5 s for a 6x6x6 NASICON cell).
+
+- `ClusterMatcher(...).match(..., find_nearest_if_fail=True)` no longer
+  tries every permutation of each species (7! x 7! for a 14-site
+  environment). It repeats the exact search with a doubling tolerance and
+  returns the candidate with the smallest distance error, so distorted
+  environments of realistic size can be matched.
+
 - `ClusterMatcher` compares distances with plain float arithmetic instead of
   scalar `np.isclose` calls, and a `Cluster` builds its pymatgen `Molecule`
   and distance table only when needed; matching a hop environment is about

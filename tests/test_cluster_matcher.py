@@ -1,3 +1,4 @@
+import numpy as np
 import pytest
 from pymatgen.core import Lattice, Structure
 
@@ -140,3 +141,19 @@ def test_orbit_str_returns_cluster_summary():
     assert summary.startswith("Cluster[0]:")
     assert "(3, 7)" in summary
 
+
+def test_nearest_match_recovers_a_distorted_large_environment():
+    rng = np.random.default_rng(0)
+    species = ["Na"] * 7 + ["Si"] * 7
+    coords = rng.uniform(-4, 4, size=(14, 3))
+    reference = Cluster(species=species, coords=coords)
+    shuffle = np.concatenate([rng.permutation(7), 7 + rng.permutation(7)])
+    distorted = coords[shuffle] + rng.normal(0, 0.03, size=coords.shape)
+    candidate = Cluster(species=species, coords=distorted)
+
+    with pytest.raises(ValueError, match="No matching"):
+        ClusterMatcher(reference).match(candidate)
+    # Trying every permutation would take 7! * 7! (25 million) tries.
+    match = ClusterMatcher(reference).match(candidate, find_nearest_if_fail=True)
+    assert [int(shuffle[i]) for i in match.reference_to_candidate] == list(range(14))
+    assert match.score > 0

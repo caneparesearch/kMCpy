@@ -5,7 +5,6 @@ from __future__ import annotations
 from dataclasses import dataclass
 from itertools import combinations
 import hashlib
-import itertools
 import json
 import logging
 from typing import Any, Sequence
@@ -582,53 +581,34 @@ class ClusterMatcher:
     def _nearest_permutation(
         self,
         candidate: Cluster,
+        *,
+        max_matches: int = 64,
     ) -> tuple[tuple[int, ...], float]:
-        candidate_by_label: dict[tuple[str, str], list[int]] = {}
-        for index, label in enumerate(candidate.labels):
-            candidate_by_label.setdefault(label, []).append(index)
+        """Closest assignment when no exact one exists (a distorted cluster).
 
-        label_groups = []
-        for label in sorted(candidate_by_label):
-            reference_indices = [
-                index
-                for index, ref_label in enumerate(self.reference.labels)
-                if ref_label == label
-            ]
-            candidate_permutations = itertools.permutations(candidate_by_label[label])
-            label_groups.append((reference_indices, candidate_permutations))
-
-        best_permutation: list[int] | None = None
-        best_score = float("inf")
-        for group_permutations in itertools.product(
-            *(group[1] for group in label_groups)
-        ):
-            reference_to_candidate = [0] * len(self.reference.species)
-            for (reference_indices, _), candidate_indices in zip(
-                label_groups,
-                group_permutations,
-            ):
-                for reference_index, candidate_index in zip(
-                    reference_indices,
-                    candidate_indices,
-                ):
-                    reference_to_candidate[reference_index] = candidate_index
-            score = float(
-                np.sum(
-                    np.abs(
-                        self.reference.distance_matrix
-                        - candidate.distance_matrix[
-                            np.ix_(reference_to_candidate, reference_to_candidate)
-                        ]
-                    )
-                )
-            )
-            if score < best_score:
-                best_score = score
-                best_permutation = reference_to_candidate
-
-        if best_permutation is None:
+        Repeats the exact search with the tolerance doubled each round, so
+        only assignments that keep every pairwise distance roughly right are
+        tried, and returns the one with the smallest total distance error.
+        """
+        largest = float(np.max(self.reference.distance_matrix, initial=0.0))
+        atol = max(self.atol, 1e-6)
+        while True:
+            atol *= 2.0
+            loose = ClusterMatcher(self.reference, rtol=self.rtol, atol=atol)
+            permutations = loose._matching_permutations(candidate, stop_after=max_matches)
+            if permutations or atol > 2.0 * largest + 1.0:
+                break
+        if not permutations:
             raise ValueError("Could not find a nearest cluster permutation")
-        return tuple(best_permutation), best_score
+        scored = [(self._distance_error(candidate, p), p) for p in permutations]
+        score, permutation = min(scored)
+        return permutation, score
+
+    def _distance_error(self, candidate: Cluster, reference_to_candidate: Sequence[int]) -> float:
+        order = list(reference_to_candidate)
+        return float(
+            np.sum(np.abs(self.reference.distance_matrix - candidate.distance_matrix[np.ix_(order, order)]))
+        )
 
     def _build_match(
         self,

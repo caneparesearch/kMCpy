@@ -11,6 +11,7 @@ from collections.abc import Iterable
 from typing import TYPE_CHECKING, Any, Dict, List, Mapping, Optional, Sequence, Tuple
 
 import numpy as np
+from pymatgen.util.coord import lattice_points_in_supercell
 from pymatgen.core import Structure
 
 from kmcpy.event.base import Event, EventLib
@@ -27,9 +28,6 @@ from kmcpy.structure.neighbors import (
     prepare_cutoff_neighbor_lookup,
 )
 from kmcpy.structure.sites import (
-    build_site_index,
-    make_kmc_supercell,
-    site_index_key,
     structure_from_sites,
 )
 
@@ -467,74 +465,53 @@ class EventGenerator:
                 len(migrating_ion_indices),
             )
 
-        supercell = make_kmc_supercell(primitive_cell, supercell_shape)
-        logger.info("supercell is created")
-        logger.info(str(supercell))
-
-        supercell_migrating_ion_indices = find_atom_indices(
-            supercell,
-            site_selection_kind=site_selection_kind,
-            atom_identifier=mobile_ion_identifiers[0],
-        )
-        indices_dict_from_identifier = build_site_index(supercell, skip_check=False)
+        # Broadcast to the supercell by index arithmetic: environments related
+        # by a lattice translation are identical, and a supercell site's
+        # index is (unit-cell site) * (number of cells) + (cell index), the
+        # order of make_kmc_supercell.
+        shape = np.asarray(supercell_shape, dtype=int)
+        scale_matrix = np.diag(shape)
+        cells = [
+            tuple(int(value) for value in np.rint(translation @ scale_matrix).astype(int))
+            for translation in lattice_points_in_supercell(scale_matrix)
+        ]
+        cell_count = len(cells)
+        cell_index = {cell: index for index, cell in enumerate(cells)}
+        cell_array = np.asarray(cells, dtype=int)
 
         events: List[Event] = []
-        for supercell_migrating_ion_index in supercell_migrating_ion_indices:
-            supercell_tuple = supercell[supercell_migrating_ion_index].properties[
-                "supercell"
+        for migrating_ion_index in migrating_ion_indices:
+            neighbors = local_env_info_dict[primitive_cell[migrating_ion_index].properties["local_index"]]
+            neighbor_sites = np.asarray([int(info["site_index"]) for info in neighbors], dtype=int)
+            neighbor_images = np.asarray([info["image"] for info in neighbors], dtype=int).reshape(-1, 3)
+            is_target = [
+                self._is_valid_target_site(primitive_cell[int(site)], site_selection_kind, mobile_ion_identifiers[1])
+                for site in neighbor_sites
             ]
-            local_index_of_this_migrating_ion = supercell[
-                supercell_migrating_ion_index
-            ].properties["local_index"]
-
-            local_env_info: List[int] = []
-            for neighbor_site_in_primitive_cell in local_env_info_dict[
-                local_index_of_this_migrating_ion
-            ]:
-                normalized_supercell_tuple = normalize_supercell_tuple(
-                    site_belongs_to_supercell=supercell_tuple,
-                    image_of_site=neighbor_site_in_primitive_cell["image"],
-                    supercell_shape=supercell_shape,
-                )
-                tuple_key_of_neighbor_site = site_index_key(
-                    local_index=neighbor_site_in_primitive_cell["local_index"],
-                    label=neighbor_site_in_primitive_cell["label"],
-                    supercell=normalized_supercell_tuple,
-                )
-                local_env_info.append(
-                    indices_dict_from_identifier[tuple_key_of_neighbor_site]
-                )
-
-            # Neighbors are periodic images in the primitive cell. If the
-            # supercell is too short, two images fold onto one supercell site
-            # (or onto the center), giving self-hops and duplicate sites.
-            if (
-                supercell_migrating_ion_index in local_env_info
-                or len(set(local_env_info)) != len(local_env_info)
-            ):
-                raise ValueError(
-                    f"supercell_shape {tuple(supercell_shape)} is too small for the "
-                    f"local-environment cutoff: the environment of site "
-                    f"{supercell_migrating_ion_index} contains the same supercell site "
-                    "more than once (periodic images of one site, or the site itself). "
-                    "Use a larger supercell_shape or a smaller cutoff."
-                )
-            local_env_indices = tuple(local_env_info)
-            for target_site_index in local_env_info:
-                if self._is_valid_target_site(
-                    supercell[target_site_index],
-                    site_selection_kind,
-                    mobile_ion_identifiers[1],
-                ):
-                    events.append(
-                        Event(
-                            mobile_ion_indices=(
-                                supercell_migrating_ion_index,
-                                target_site_index,
-                            ),
-                            local_env_indices=local_env_indices,
-                        )
+            for cell_number, cell in enumerate(cell_array):
+                start = int(migrating_ion_index) * cell_count + cell_number
+                shifted = np.mod(cell + neighbor_images, shape)
+                local_env_info = [
+                    int(site) * cell_count + cell_index[tuple(int(value) for value in shifted_cell)]
+                    for site, shifted_cell in zip(neighbor_sites, shifted)
+                ]
+                if start in local_env_info or len(set(local_env_info)) != len(local_env_info):
+                    raise ValueError(
+                        f"supercell_shape {tuple(supercell_shape)} is too small for the "
+                        f"local-environment cutoff: the environment of site {start} "
+                        "contains the same supercell site more than once (periodic "
+                        "images of one site, or the site itself). Use a larger "
+                        "supercell_shape or a smaller cutoff."
                     )
+                local_env_indices = tuple(local_env_info)
+                for target_site_index, target in zip(local_env_info, is_target):
+                    if target:
+                        events.append(
+                            Event(
+                                mobile_ion_indices=(start, target_site_index),
+                                local_env_indices=local_env_indices,
+                            )
+                        )
 
         if not events:
             raise ValueError(
