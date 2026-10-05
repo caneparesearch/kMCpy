@@ -63,6 +63,16 @@
   site-energy coefficients antisymmetric under reversing the hop. The values
   read from an NEB entry equal what kMC computes for the same configuration
   in both directions (tested for NASICON Na1-Na2 and LiCoO2 Li-Li).
+- `example/licoo2_van_der_ven.py`: Li diffusion in O3 LixCoO2 after Van der
+  Ven et al., PRB 64, 184307 (2001). A custom model switches between the
+  oxygen dumbbell hop (two end points, 830 meV) and the tetrahedral site hop
+  (three end points, the Fig. 7 local cluster expansion) depending on the two
+  sites next to both ends of the hop, with barrier
+  `E_KRA + mean(end-point energies) - E_start`. It plugs into the standard
+  `Simulation` (events from `HopEvents(hop=...)`, wider rate dependencies
+  through `rate_sites`) and checks detailed balance for every hop. The
+  end-point energies take pair/triplet ECIs of a configurational cluster
+  expansion (Ref. 19 of the paper), which are not included yet.
 - `BaseModel.from_file(path)` loads a model file of any registered type
   (the class comes from the file), like `BaseModel.load`.
 - `HopEvents(cutoff, hop=("Na1", "Na2"))` generates hop-centered events: one
