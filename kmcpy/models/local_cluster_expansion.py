@@ -132,6 +132,7 @@ class LocalClusterExpansion(BaseModel):
         weights=None,
         max_iter: int = 1000000,
         normalize: bool = True,
+        symmetry: str | None = None,
     ):
         """Fit ECIs to target values in memory and attach them to this model.
 
@@ -141,10 +142,17 @@ class LocalClusterExpansion(BaseModel):
             targets: Target values in meV (E_KRA or site-energy differences).
             alpha: Lasso regularization strength.
             weights: Optional per-sample weights (default 1).
+            symmetry: For a hop between identical sites: ``"symmetric"``
+                (E_KRA, the same for the reversed hop) or ``"antisymmetric"``
+                (an energy change, opposite for the reversed hop; no constant
+                term). Ties the coefficients of reversed-hop partners.
 
         Returns:
             ``(parameters, predicted, targets)``.
         """
+        tie = None
+        if symmetry is not None and self.cluster_space is not None and self.cluster_space.hop_swaps:
+            tie = self.cluster_space.tie_matrix(symmetry)
         parameters, predicted, actual = LCEFitter().fit_arrays(
             correlation_matrix,
             targets,
@@ -152,6 +160,8 @@ class LocalClusterExpansion(BaseModel):
             alpha=alpha,
             max_iter=max_iter,
             normalize=normalize,
+            fit_intercept=not (tie is not None and symmetry == "antisymmetric"),
+            tie_matrix=tie,
             **self._fit_metadata(),
         )
         self.set_parameters(parameters)
@@ -193,6 +203,7 @@ class LocalClusterExpansion(BaseModel):
         "hop",
         "hop_vector",
         "hop_operations",
+        "hop_swaps",
     })
     # Older payload keys: renamed, or no longer used by the model.
     RENAMED_PAYLOAD_KEYS = {"MigrationUnit_structure": "migration_unit_structure"}

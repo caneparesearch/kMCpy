@@ -161,14 +161,28 @@ class LCEFitter(MSONable):
         alpha,
         max_iter,
         normalize,
+        fit_intercept=True,
     ):
-        """Fit Lasso and return unscaled coefficients, intercept, and predictions."""
+        """Fit Lasso and return unscaled coefficients, intercept, and predictions.
+
+        With ``fit_intercept=False`` the constant term is fixed at 0 (features
+        are only scaled, not centered).
+        """
         from sklearn.linear_model import Lasso
         import numpy as np
 
         x = np.asarray(correlation_matrix, dtype=float)
         y = np.asarray(e_kra, dtype=float)
         sample_weight = None if weight is None else np.asarray(weight, dtype=float)
+
+        if not fit_intercept:
+            x_scale = np.sqrt(np.sum(x ** 2, axis=0)) if normalize else np.ones(x.shape[1])
+            x_scale[x_scale == 0.0] = 1.0
+            estimator = Lasso(alpha=alpha, max_iter=max_iter, fit_intercept=False)
+            fit_kwargs = {} if sample_weight is None else {"sample_weight": sample_weight}
+            estimator.fit(x / x_scale, y, **fit_kwargs)
+            keci = estimator.coef_ / x_scale
+            return keci, 0.0, x @ keci
 
         if not normalize:
             estimator = Lasso(alpha=alpha, max_iter=max_iter, fit_intercept=True)
@@ -214,6 +228,7 @@ class LCEFitter(MSONable):
         alpha,
         max_iter,
         normalize,
+        fit_intercept=True,
     ) -> float:
         """Compute the historical unweighted leave-one-out RMSE."""
         import numpy as np
@@ -231,6 +246,7 @@ class LCEFitter(MSONable):
                 alpha=alpha,
                 max_iter=max_iter,
                 normalize=normalize,
+                fit_intercept=fit_intercept,
             )
             y_pred = float(x[excluded_index] @ keci + empty_cluster)
             squared_errors.append((float(y[excluded_index]) - y_pred) ** 2)
@@ -247,6 +263,8 @@ class LCEFitter(MSONable):
         normalize=True,
         orbit_fingerprints=None,
         local_environment_hash=None,
+        fit_intercept=True,
+        tie_matrix=None,
     ) -> tuple[LCEModelParameters, object, object]:
         """Fit ECIs in memory, without reading or writing files.
 
@@ -255,6 +273,10 @@ class LCEFitter(MSONable):
             targets: ``n_samples`` target values in meV (e.g. E_KRA).
             weights: Optional per-sample weights (default 1).
             alpha: Lasso regularization strength.
+            fit_intercept: Fit a constant term (``False`` fixes it at 0).
+            tie_matrix: ``(n_features, n_free)`` matrix tying coefficients:
+                the fit finds ``n_free`` free coefficients ``c`` and the
+                model's coefficients are ``tie_matrix @ c``.
 
         Returns:
             Fitted parameters, predicted targets, and the targets.
@@ -266,6 +288,8 @@ class LCEFitter(MSONable):
         import numpy as np
 
         correlation_matrix = np.asarray(correlation_matrix, dtype=float)
+        tie = None if tie_matrix is None else np.asarray(tie_matrix, dtype=float)
+        free_matrix = correlation_matrix if tie is None else correlation_matrix @ tie
         e_kra = np.asarray(targets, dtype=float)
         weight = (
             np.ones(len(e_kra)) if weights is None else np.asarray(weights, dtype=float)
@@ -273,13 +297,16 @@ class LCEFitter(MSONable):
         weight_copy = copy(weight)
 
         keci, empty_cluster, y_pred = self._fit_lasso_values(
-            correlation_matrix=correlation_matrix,
+            correlation_matrix=free_matrix,
             e_kra=e_kra,
             weight=weight,
             alpha=alpha,
             max_iter=max_iter,
             normalize=normalize,
+            fit_intercept=fit_intercept,
         )
+        if tie is not None:
+            keci = tie @ keci
         if orbit_fingerprints is not None and len(keci) != len(orbit_fingerprints):
             raise ValueError(
                 "orbit_fingerprints length does not match fitted keci length: "
@@ -302,11 +329,12 @@ class LCEFitter(MSONable):
 
         # cv = sqrt(mean(scores)) + N_nonzero_eci*penalty, penalty = 0 here
         loocv = self.leave_one_out_rmse(
-            correlation_matrix=correlation_matrix,
+            correlation_matrix=free_matrix,
             e_kra=e_kra,
             alpha=alpha,
             max_iter=max_iter,
             normalize=normalize,
+            fit_intercept=fit_intercept,
         )
         logger.info("LOOCV = %s meV", np.round(loocv, 2))
         # compute RMS error

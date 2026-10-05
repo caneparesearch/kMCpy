@@ -179,3 +179,35 @@ def test_fixed_atoms_limit_the_hop_symmetry():
     plain = LocalLatticeStructure.from_hop(li_only, ("Li", "Li"), 3.1)
     broken = LocalLatticeStructure.from_hop(with_o, ("Li", "Li"), 3.1)
     assert len(broken.hop_operations) < len(plain.hop_operations)
+
+
+@pytest.mark.unit
+def test_reversed_hop_ties_kra_and_site_energy(licoo2):
+    from kmcpy.models import LocalClusterExpansion
+
+    label = licoo2.template_structure[0].properties["label"]
+    li = LocalLatticeStructure.from_hop(licoo2, (label, label), 4.0)
+    space = LocalClusterSpace.from_local_lattice_structure(li, [6.0, 6.0, 0.0])
+    partners = space.feature_partners()
+    assert sorted(partners[partner] for partner in partners) == list(range(space.n_functions))
+    assert space.tie_matrix("symmetric").shape[1] > space.tie_matrix("antisymmetric").shape[1]
+
+    offsets = np.asarray(li.structure.cart_coords)
+    keys = {tuple(np.round(offset, 3)): index for index, offset in enumerate(offsets)}
+    reverse = [keys[tuple(np.round(np.asarray(li.hop_swaps[0]) @ offset, 3))] for offset in offsets]
+    rng = np.random.default_rng(1)
+    occupations = rng.integers(2, size=(40, space.n_sites))
+    features = np.array([space.correlations(occupation) for occupation in occupations])
+    targets = features @ rng.normal(0, 20, space.n_functions) + rng.normal(0, 2, len(occupations))
+
+    for symmetry, sign in (("symmetric", 1.0), ("antisymmetric", -1.0)):
+        model = LocalClusterExpansion(space)
+        model.fit_data(features, 300.0 * (sign > 0) + targets, alpha=0.01, symmetry=symmetry)
+        if sign < 0:
+            assert model.empty_cluster == 0.0
+        for occupation in occupations:
+            reversed_occupation = np.empty_like(occupation)
+            reversed_occupation[reverse] = occupation
+            forward = np.dot(model.keci, space.correlations(occupation)) + model.empty_cluster
+            backward = np.dot(model.keci, space.correlations(reversed_occupation)) + model.empty_cluster
+            assert backward == pytest.approx(sign * forward, abs=1e-9)

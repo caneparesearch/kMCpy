@@ -282,11 +282,18 @@ class CompositeLCEModel(BaseModel):
             ])
             part_weights = _entry_weights(_per_part(weights, part), used, names)
             part_alpha = _per_part(alpha, part)
+            symmetry = "symmetric" if part == "kra" else "antisymmetric"
             alpha_from_cv = part_alpha is None
             if alpha_from_cv:
-                part_alpha = _select_alpha(correlation_matrix, targets)
+                tied = model.cluster_space is not None and bool(model.cluster_space.hop_swaps)
+                tie = model.cluster_space.tie_matrix(symmetry) if tied else None
+                part_alpha = _select_alpha(
+                    correlation_matrix if tie is None else correlation_matrix @ tie,
+                    targets,
+                    fit_intercept=not (tied and symmetry == "antisymmetric"),
+                )
             parameters, predicted, _ = model.fit_data(
-                correlation_matrix, targets, weights=part_weights, alpha=float(part_alpha)
+                correlation_matrix, targets, weights=part_weights, alpha=float(part_alpha), symmetry=symmetry
             )
             results[part] = PartFit(
                 part=part,
@@ -813,10 +820,10 @@ def _entry_weights(weights, used, names) -> np.ndarray:
     return np.array([float(weights.get(name, 1.0)) for name, _ in used])
 
 
-def _select_alpha(correlation_matrix, targets) -> float:
+def _select_alpha(correlation_matrix, targets, fit_intercept: bool = True) -> float:
     """Alpha of ``ALPHA_GRID`` with the lowest leave-one-out RMSE (the larger one on ties)."""
     scores = [
-        LCEFitter.leave_one_out_rmse(correlation_matrix, targets, alpha, 1000000, True)
+        LCEFitter.leave_one_out_rmse(correlation_matrix, targets, alpha, 1000000, True, fit_intercept)
         for alpha in ALPHA_GRID
     ]
     best = min(scores)

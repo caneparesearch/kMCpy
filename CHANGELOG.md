@@ -142,6 +142,15 @@
   only if a symmetry of the hop maps one onto the other. A hop without
   local symmetry (NASICON Na1 -> Na2) has one orbit per cluster, so use
   short clusters (e.g. points and pairs below 4 Angstrom).
+- For hops between identical sites (e.g. Li -> Li in LixCoO2), reversing
+  the hop pairs up cluster functions (`LocalClusterSpace.feature_partners`).
+  Fits tie the coefficients of partners: equal for E_KRA, which does not
+  change when the hop is reversed, and opposite with no constant term for
+  the site-energy change, which flips sign (`fit_data(..., symmetry=...)`,
+  chosen automatically by `CompositeLCEModel.fit`). The fitted model then
+  gives exactly the same E_KRA and the opposite energy change for the
+  reversed hop. `LCEFitter.fit_arrays` gains `fit_intercept` and
+  `tie_matrix`.
 - `LocalLatticeStructure.from_lattice_structure(...)` accepts an event as
   `center`, and `LocalEnvironmentEnumerator(lattice)` uses the supercell's
   active-site indices for a supercell lattice, so LCE and NEB steps reuse the

@@ -54,7 +54,7 @@ class LocalClusterSpace:
         "local_allowed_species", "symmetry_rotations", "reference_lattice", "clusters",
         "orbits", "orbit_fingerprints", "basis_site_state_counts", "cluster_site_indices",
         "correlation_basis_indices", "site_basis_values", "correlation_feature_metadata",
-        "correlation_fingerprints", "hop", "hop_vector", "hop_operations",
+        "correlation_fingerprints", "hop", "hop_vector", "hop_operations", "hop_swaps",
     })
 
     def __init__(self):
@@ -89,6 +89,8 @@ class LocalClusterSpace:
         self.hop: tuple[str, str] | None = None
         self.hop_vector: list[float] | None = None
         self.hop_operations: list | None = None
+        # Rotations that reverse a hop between identical sites (empty otherwise).
+        self.hop_swaps: list | None = None
         self._flat_cluster_indices_cache = None
 
     @classmethod
@@ -461,6 +463,74 @@ class LocalClusterSpace:
             orbits.append(orbit)
         return orbits
 
+    def feature_partners(self) -> list[int] | None:
+        """For each cluster function, the function it becomes when the hop is reversed.
+
+        Only for hops between identical sites (``hop_swaps``); ``None``
+        otherwise. A function can be its own partner.
+        """
+        if not self.hop_swaps:
+            return None
+        offsets = np.asarray(self.local_env_structure.cart_coords)
+        keys = {tuple(np.round(offset, 3)): index for index, offset in enumerate(offsets)}
+        swap = np.asarray(self.hop_swaps[0])
+        member_of = {}
+        for orbit_index, orbit in enumerate(self.orbits):
+            for cluster in orbit.clusters:
+                member_of[tuple(sorted(cluster.site_indices))] = (orbit_index, tuple(cluster.site_indices))
+        orbit_partner = []
+        position_maps = []
+        for orbit in self.orbits:
+            sites = orbit.clusters[0].site_indices
+            image = [keys[tuple(np.round(swap @ offsets[index], 3))] for index in sites]
+            partner, member = member_of[tuple(sorted(image))]
+            orbit_partner.append(partner)
+            # Position k of the partner's clusters holds the image of position image.index(member[k]).
+            position_maps.append([image.index(site) for site in member])
+        if not self.is_decorated():
+            return orbit_partner
+        feature_of = {
+            (int(meta["orbit_index"]), tuple(meta["basis_indices"])): index
+            for index, meta in enumerate(self.correlation_feature_metadata)
+        }
+        partners = []
+        for meta in self.correlation_feature_metadata:
+            orbit_index = int(meta["orbit_index"])
+            decoration = meta["basis_indices"]
+            moved = tuple(decoration[position] for position in position_maps[orbit_index])
+            partners.append(feature_of[(orbit_partner[orbit_index], moved)])
+        return partners
+
+    def tie_matrix(self, symmetry: str) -> np.ndarray:
+        """Matrix tying coefficients of reversed-hop partners (see ``LCEFitter.fit_arrays``).
+
+        ``"symmetric"``: partners share a coefficient (E_KRA, unchanged when
+        the hop is reversed). ``"antisymmetric"``: partners get opposite
+        coefficients and self-partners drop out (an energy change, which
+        flips sign when the hop is reversed).
+        """
+        partners = self.feature_partners()
+        count = self.n_functions
+        if partners is None:
+            return np.eye(count)
+        columns = []
+        done = set()
+        for feature, partner in enumerate(partners):
+            if feature in done:
+                continue
+            done.update((feature, partner))
+            column = np.zeros(count)
+            if symmetry == "symmetric":
+                column[feature] = column[partner] = 1.0
+            elif symmetry == "antisymmetric":
+                if partner == feature:
+                    continue
+                column[feature], column[partner] = 1.0, -1.0
+            else:
+                raise ValueError(f"symmetry must be 'symmetric' or 'antisymmetric', got {symmetry!r}")
+            columns.append(column)
+        return np.array(columns).T.reshape(count, len(columns))
+
     def build_orbits(self, clusters):
         """
         return a list of Orbit
@@ -721,6 +791,7 @@ class LocalClusterSpace:
             self.hop = tuple(local_lattice_structure.hop)
             self.hop_vector = list(local_lattice_structure.hop_vector)
             self.hop_operations = list(local_lattice_structure.hop_operations)
+            self.hop_swaps = list(local_lattice_structure.hop_swaps)
             self.orbits = self.build_symmetry_orbits(self.clusters, self.hop_operations)
         else:
             self.orbits = self.build_orbits(self.clusters)
@@ -847,6 +918,7 @@ class LocalClusterSpace:
             obj.hop = tuple(data["hop"])
             obj.hop_vector = list(data["hop_vector"])
             obj.hop_operations = data.get("hop_operations")
+            obj.hop_swaps = data.get("hop_swaps") or []
         obj.reference_lattice = data.get("reference_lattice")
 
         obj.correlation_fingerprints = data.get("correlation_fingerprints")
@@ -905,6 +977,7 @@ class LocalClusterSpace:
             payload["hop"] = list(self.hop)
             payload["hop_vector"] = self.hop_vector
             payload["hop_operations"] = self.hop_operations
+            payload["hop_swaps"] = self.hop_swaps
         if self.reference_lattice is not None:
             payload["reference_lattice"] = self.reference_lattice
         return payload
