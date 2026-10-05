@@ -34,6 +34,9 @@ NEB_SITE_TOLERANCE = 1.0
 # Largest relative difference between an NEB cell and the nearest supercell of
 # the space's lattice: DFT cell parameters differ from the CIF by a few percent.
 NEB_CELL_TOLERANCE = 0.05
+# Largest difference (Angstrom) between an NEB hop (the moving atom's path)
+# and the model's hop vector.
+NEB_HOP_TOLERANCE = 0.5
 DEFAULT_CLUSTER_CUTOFFS = {2: 6.0, 3: 6.0}
 
 
@@ -295,8 +298,15 @@ class LocalClusterSpace:
         the hopping atom sits there. ``direction`` is +1 if the entry hops
         away from that end (the model's orientation) and -1 if it hops
         towards it.
+
+        For a hop-centered space, the environment is placed on the midpoint
+        of the hopping atom's path, turned by a crystal rotation that maps
+        the model's hop onto the path (``direction`` +1) or onto the
+        reversed path (-1).
         """
         self.check_cell(entry.initial, name=entry.name)
+        if self.hop_vector is not None:
+            return self._match_hop_entry(entry)
         moving_site = entry.moving_site
         problems = []
         for structure, direction in ((entry.initial, 1), (entry.final, -1)):
@@ -308,6 +318,38 @@ class LocalClusterSpace:
             f"NEB entry {entry.name!r} does not fit the local environment at either "
             f"end of its hop (initial end: {problems[0]}; final end: {problems[1]}). "
             "Check that it is the same kind of hop as the model's."
+        )
+
+    def _match_hop_entry(self, entry) -> tuple[np.ndarray, int]:
+        """:meth:`match_neb_entry` for a hop-centered space."""
+        moving = entry.moving_site
+        start = entry.initial[moving].coords
+        delta = entry.final[moving].frac_coords - entry.initial[moving].frac_coords
+        delta -= np.round(delta)
+        path = entry.initial.lattice.get_cartesian_coords(delta)
+        midpoint = start + path / 2
+        hop_vector = np.asarray(self.hop_vector, dtype=float)
+        offsets = np.asarray(self.local_env_structure.cart_coords, dtype=float)
+        rotations = [np.asarray(rotation) for rotation in self.symmetry_rotations or [np.eye(3).tolist()]]
+        problems = []
+        for direction in (1, -1):
+            for rotation in rotations:
+                if np.linalg.norm(rotation @ hop_vector - direction * path) > NEB_HOP_TOLERANCE:
+                    continue
+                for structure in (entry.initial, entry.final):
+                    try:
+                        return self._read_local_states(structure, midpoint, offsets @ rotation.T, NEB_SITE_TOLERANCE), direction
+                    except ValueError as error:
+                        problems.append(str(error))
+        if not problems:
+            raise ValueError(
+                f"NEB entry {entry.name!r}: its hop ({np.linalg.norm(path):.2f} Angstrom) is not "
+                f"a {'-'.join(self.hop)} hop ({np.linalg.norm(hop_vector):.2f} Angstrom) in any "
+                "symmetric orientation."
+            )
+        raise ValueError(
+            f"NEB entry {entry.name!r} does not fit the {'-'.join(self.hop)} hop environment "
+            f"({problems[0]}). Check that it is the same kind of hop as the model's."
         )
 
     def check_cell(self, structure: Structure, name: str = "") -> None:
@@ -849,7 +891,10 @@ class LocalClusterSpace:
                     sites = sites + [int(index) for index in event.mobile_ion_indices]
                 delta = frac[sites] - frac[int(event.mobile_ion_indices[0])]
                 delta -= np.round(delta)
-                mismatch = np.abs(_distance_matrix(delta @ lattice) - model_distances).max()
+                points = delta @ lattice
+                if hop_vector is not None:
+                    points = points - points[-1] / 2  # from the hop midpoint, like the model
+                mismatch = np.abs(_distance_matrix(points) - model_distances).max()
                 if mismatch > 0.1:
                     raise ValueError(
                         f"Event {index}'s local sites are not in the order of the "

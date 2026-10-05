@@ -120,8 +120,9 @@ The arguments:
 - `site`: the site the hops start from (a CIF label, e.g. `"Na1"`); the
   local environment is centered on it, and the hops go to its neighboring
   sites that can hold the mobile ion. The default is the first site that can
-  hold a vacancy. (`hop=("Na1", "Na2")`, an environment centered on each hop,
-  is planned.)
+  hold a vacancy.
+- `hop=("Na1", "Na2")` instead of `site`: an environment centered on each
+  Na1-Na2 hop, holding the sites within `cutoff` of either end (see below).
 - `cutoff`: radius of the local environment in angstrom. Use the cutoff of
   your events (`kmcpy.HopEvents(cutoff=...)`).
 - `cluster_cutoffs`: largest pair (`2`), triplet (`3`), and quadruplet (`4`)
@@ -133,6 +134,36 @@ The arguments:
 The model records its hop and local environment. It lists NEB configurations
 for that hop (`model.endpoint_pairs(...)`) and generates matching events, so
 a simulation with this model needs no `events=`.
+
+### Hop-centered environments
+
+With `site=`, the environment is a sphere around the start site, and every
+hop from that site shares it. With `hop=`, each hop has its own environment:
+the sites within `cutoff` of either end, listed relative to the hop
+direction. The site just ahead of the moving ion is the same local site for
+every hop, so the model can tell sites in front of the ion from sites behind
+it.
+
+```python
+model = kmcpy.CompositeLCEModel.build(lattice, hop=("Na1", "Na2"), cutoff=4.0, cluster_cutoffs={2: 4.0})
+print(model)
+# CompositeLCEModel (0 NEB entries)
+#   Na1-Na2 hops, local environment 4.0 Angstrom around either end
+#   kra: 14 local sites, 32 cluster functions, not fitted
+#   site: 14 local sites, 32 cluster functions, not fitted
+```
+
+Clusters share a coefficient only if a symmetry of the crystal that keeps
+the hop maps one onto the other. A hop has less symmetry than a site, so a
+hop-centered model usually has more cluster functions; keep
+`cluster_cutoffs` small. For a hop between two sites of the same kind (for
+example Li-Li in LiCoO2), reversing the hop is a symmetry too: the fit keeps
+the KRA unchanged and the site-energy change opposite under reversal.
+
+NEB entries are read the same way: kMCpy places the environment on the
+midpoint of the moving atom's path, turned to match its direction. The
+simulation cell (and the cells passed to `model.endpoint_pairs`) must be
+large enough that no site appears twice in a hop's environment.
 
 The model uses the local-site order of the event generator, so it lines up
 with events from `kmcpy.HopEvents`; the simulation checks this when it starts.

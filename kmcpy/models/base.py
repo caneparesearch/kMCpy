@@ -225,7 +225,13 @@ class BaseModel(MSONable, ABC):
 
     @classmethod
     def from_file(cls, fname):
-        """Create a model object from a serialized file or model-file envelope."""
+        """Create a model object from a serialized file or model-file envelope.
+
+        Called on ``BaseModel``, the model class is taken from the file (see
+        :meth:`load`).
+        """
+        if cls is BaseModel:
+            return BaseModel.load(fname)
         logger.info("Loading %s from: %s", cls.__name__, fname)
         return cls.from_dict(loadfn(fname, cls=None))
 

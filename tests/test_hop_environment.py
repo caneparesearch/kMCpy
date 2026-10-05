@@ -264,3 +264,98 @@ def test_simulation_runs_on_hop_events(lattice, tmp_path):
         random_seed=1, output_dir=tmp_path,
     ).run()
     assert tracker.return_current_info()[3] > 0
+
+
+def _synthetic_entries(pairs, seed):
+    """NEB entries with made-up energies; every third one run backwards."""
+    rng = np.random.default_rng(seed)
+    entries = []
+    for index, pair in enumerate(pairs):
+        n_p = sum(site.specie.symbol == "P" for site in pair.initial)
+        energies = [-100.0, -99.7 + 0.01 * n_p + 0.005 * rng.random(), -100.0 + 0.02 * rng.normal()]
+        entry = kmcpy.NEBEntry(pair.initial, pair.final, energies, name=f"neb/{index:03d}")
+        entries.append(entry.reversed() if index % 3 == 0 else entry)
+    return entries
+
+
+def _check_neb_reading_matches_kmc(model, supercell, mobile, seed=3):
+    """The occupation read from an NEB entry gives what kMC computes for that hop.
+
+    Both directions are checked; the KRA must agree, and the site part up
+    to the direction of each reading.
+    """
+    from kmcpy.simulator.state import State
+
+    events = model.hop_events().generate(supercell)
+    order = supercell.active_site_order
+    for part in (model.kra_model, model.site_model):
+        part.initialize_state(event_lib=events, active_site_order=order)
+    allowed = order.allowed_species_by_active_site
+    positions = order.active_structure()
+    rng = np.random.default_rng(seed)
+    for event in events.events[::5]:
+        start, end = event.mobile_ion_indices
+        occupations = [int(rng.integers(len(states))) for states in allowed]
+        occupations[start], occupations[end] = allowed[start].index(mobile), allowed[end].index("X")
+        initial = Occupation(supercell, occupations).as_structure()
+        moving = next(i for i, site in enumerate(initial) if site.distance(positions[start]) < 1e-6)
+        final = initial.copy()
+        final.replace(moving, initial[moving].species, coords=positions[end].frac_coords)
+        state = State(occupations)
+        for entry, sign in ((kmcpy.NEBEntry(initial, final, [0, 0.3, 0]), 1),
+                            (kmcpy.NEBEntry(final, initial, [0, 0.3, 0]), -1)):
+            for part, symmetric in ((model.kra_model, True), (model.site_model, False)):
+                states, direction = part.match_neb_entry(entry)
+                read = float(np.dot(part.keci, part.correlations(states)) + part.empty_cluster)
+                computed = part.compute(simulation_state=state, event=event)
+                if symmetric:
+                    assert read == pytest.approx(computed, abs=1e-9)
+                else:
+                    assert direction * read == pytest.approx(sign * computed, abs=1e-9)
+
+
+@pytest.mark.integration
+def test_hop_model_fit_matches_kmc(lattice, tmp_path):
+    model = kmcpy.CompositeLCEModel.build(lattice, hop=("Na1", "Na2"), cutoff=4.0, cluster_cutoffs={2: 4.0})
+    assert model.environment == {"hop": ["Na1", "Na2"], "cutoff": 4.0}
+    assert "Na1-Na2 hops" in str(model)
+    pairs = model.endpoint_pairs(lattice.make_supercell((2, 2, 2), in_place=False),
+                                 variable_species=["Si", "P"], max_results=40)
+    entries = _synthetic_entries(pairs, seed=1)
+    assert [model.kra_model.match_neb_entry(entry)[1] for entry in entries[:3]] == [-1, 1, 1]
+    model.fit(entries, alpha=0.01)
+    _check_neb_reading_matches_kmc(model, lattice.make_supercell((3, 2, 2), in_place=False), "Na")
+
+    model.to(tmp_path / "model.json")
+    restored = kmcpy.BaseModel.from_file(tmp_path / "model.json")
+    assert restored.hop_events().hop == ("Na1", "Na2")
+    np.testing.assert_allclose(restored.kra_model.keci, model.kra_model.keci)
+
+    supercell = lattice.make_supercell((2, 2, 2), in_place=False)
+    tracker = kmcpy.Simulation(
+        supercell, model=restored,
+        state=Occupation.random(supercell, {"Na": 0.75, "P": 0.5}, seed=1),
+        temperature=600.0, kmc_passes=2, equilibration_passes=0, random_seed=1, output_dir=tmp_path,
+    ).run()
+    assert tracker.return_current_info()[3] > 0
+
+
+@pytest.mark.integration
+def test_hop_model_between_identical_sites_matches_kmc(licoo2):
+    label = licoo2.template_structure[0].properties["label"]
+    model = kmcpy.CompositeLCEModel.build(licoo2, hop=(label, label), cutoff=4.0, cluster_cutoffs={2: 6.0, 3: 4.0})
+    pairs = model.endpoint_pairs(licoo2.make_supercell((4, 4, 1), in_place=False), max_results=60)
+    model.fit(_synthetic_entries(pairs, seed=2), alpha=0.01)
+    assert model.site_model.empty_cluster == 0.0
+    _check_neb_reading_matches_kmc(model, licoo2.make_supercell((5, 5, 1), in_place=False), "Li")
+
+
+@pytest.mark.unit
+def test_neb_entry_of_another_hop_is_rejected(lattice):
+    model = kmcpy.CompositeLCEModel.build(lattice, hop=("Na1", "Na2"), cutoff=4.0, cluster_cutoffs={2: 4.0})
+    cell = lattice.make_supercell((2, 2, 2), in_place=False)
+    structure = Occupation(cell, [0] * cell.n_active_sites).as_structure()
+    final = structure.copy()
+    final.translate_sites([0], [0.05, 0, 0])  # a short move that is no Na1-Na2 hop
+    with pytest.raises(ValueError, match="not a Na1-Na2 hop"):
+        model.kra_model.match_neb_entry(kmcpy.NEBEntry(structure, final, [0, 0.3, 0]))

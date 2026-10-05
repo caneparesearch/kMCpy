@@ -53,6 +53,18 @@
 
 ### Added
 
+- `CompositeLCEModel.build(lattice, hop=("Na1", "Na2"), ...)` builds a
+  hop-centered model: the sites within `cutoff` of either end, clusters
+  grouped by the symmetry of the hop. `fit` reads NEB entries on the
+  midpoint of the moving atom's path, turned by the crystal rotation that
+  maps the model's hop onto it (direction -1 for a reversed path);
+  `model.hop_events()` and `model.endpoint_pairs(cell)` follow the hop. For
+  hops between identical sites, KRA coefficients are tied symmetric and
+  site-energy coefficients antisymmetric under reversing the hop. The values
+  read from an NEB entry equal what kMC computes for the same configuration
+  in both directions (tested for NASICON Na1-Na2 and LiCoO2 Li-Li).
+- `BaseModel.from_file(path)` loads a model file of any registered type
+  (the class comes from the file), like `BaseModel.load`.
 - `HopEvents(cutoff, hop=("Na1", "Na2"))` generates hop-centered events: one
   per Na1-Na2 hop, with the sites within `cutoff` of either end listed in
   the reference-hop order (`LocalLatticeStructure.sites_of`). The hops that
