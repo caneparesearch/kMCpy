@@ -53,6 +53,15 @@
 
 ### Added
 
+- `HopEvents(cutoff, hop=("Na1", "Na2"))` generates hop-centered events: one
+  per Na1-Na2 hop, with the sites within `cutoff` of either end listed in
+  the reference-hop order (`LocalLatticeStructure.sites_of`). The hops that
+  start in one unit cell are placed by crystal rotations, and the others are
+  lattice translations of them (2592 hops of a 6x6x6 NASICON cell in about
+  1 s). A hop between two sites of the same label is listed once. For a
+  hop-centered model, the start-up event check also compares the two hop
+  ends, so a reversed hop is caught.
+
 - `kmcpy.Simulation`: a simulation is assembled from one shared
   `LatticeStructure` (exported as `kmcpy.LatticeStructure`) and one component
   per slot, so models, event sources, and initial states can be swapped

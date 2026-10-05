@@ -72,6 +72,18 @@ Each slot accepts files or objects:
 | `model` | a model-file path of any registered type, or a model object such as `LocalBarrierModel` or `CompositeLCEModel` |
 | `state` | an `Occupation` (e.g. `Occupation.random(lattice, {"Na": 0.75}, seed=1)`), an ordered pymatgen `Structure`, a list of active-site occupations, an initial-state file path, or a `State` |
 
+`kmcpy.HopEvents` picks the hops in one of three ways:
+
+- `HopEvents(cutoff=4.0)`: every site of the mobile species hops to its
+  neighbors within `cutoff`; the local environment is the sphere around the
+  start site.
+- `HopEvents(cutoff=4.0, site="Na1")`: only hops that start on `Na1` sites.
+- `HopEvents(cutoff=4.0, hop=("Na1", "Na2"))`: one event per Na1-Na2 hop,
+  with an environment centered on the hop (the sites within `cutoff` of
+  either end). Every hop lists its sites in the same order relative to the
+  hop direction, so one set of coefficients covers all hops. The cell has to
+  be large enough that no site appears twice in an environment.
+
 Other keyword arguments are run settings with the same names as the
 `Configuration` fields below. `simulation.attach(func, interval=...)` records a
 custom property during the run (see [Attach properties](../howto/attach_properties.md)),

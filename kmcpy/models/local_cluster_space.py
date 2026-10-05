@@ -818,7 +818,14 @@ class LocalClusterSpace:
         if event_lib is None or self.local_env_structure is None:
             return
         offsets = np.asarray(self.local_env_structure.cart_coords, dtype=float)
-        model_distances = _distance_matrix(offsets)
+        hop_vector = getattr(self, "hop_vector", None)
+        if hop_vector is not None:
+            # Hop environments are placed relative to the hop, so its two ends
+            # must line up too (a reversed hop would not).
+            half = np.asarray(hop_vector, dtype=float) / 2
+            model_distances = _distance_matrix(np.vstack([offsets, -half, half]))
+        else:
+            model_distances = _distance_matrix(offsets)
         geometry = (
             self.local_allowed_species is not None
             and getattr(active_site_order, "has_geometry", False)
@@ -838,6 +845,8 @@ class LocalClusterSpace:
             if geometry:
                 # Events of symmetry-equivalent sites see a rotated copy of the
                 # environment, so compare distances, not positions.
+                if hop_vector is not None:
+                    sites = sites + [int(index) for index in event.mobile_ion_indices]
                 delta = frac[sites] - frac[int(event.mobile_ion_indices[0])]
                 delta -= np.round(delta)
                 mismatch = np.abs(_distance_matrix(delta @ lattice) - model_distances).max()

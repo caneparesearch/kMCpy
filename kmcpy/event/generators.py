@@ -641,8 +641,10 @@ class HopEvents:
         site: CIF label of the site the hops start from, e.g. ``"Na1"``: hops
             to every neighboring site (within ``cutoff``) that can hold the
             mobile ion, with the local environment centered on the start site.
-        hop: ``(start, end)`` CIF labels, e.g. ``("Na1", "Na2")``, for local
-            environments centered on each hop (not available yet).
+        hop: ``(start, end)`` CIF labels, e.g. ``("Na1", "Na2")``: one event
+            per hop of that kind, with the sites within ``cutoff`` of either
+            end listed in the same order for every hop (see
+            :meth:`LocalLatticeStructure.sites_of`).
         labels: Deprecated: ``labels=(start, target)`` is ``site=start``
             restricted to ``target`` sites.
         By default every site of the mobile species can hop.
@@ -693,11 +695,77 @@ class HopEvents:
             cutoffs = {(str(a), str(b)): float(radius) for a, b, radius in cutoffs}
         return cls(cutoffs=cutoffs, **data)
 
+    def _hop_centered_events(self, lattice_structure: LatticeStructure) -> EventLib:
+        """One event per hop, with the sites around the hop in the reference-hop order.
+
+        The hops are the ``start``-``end`` pairs as long as the reference hop
+        (the first ``start`` site to its nearest ``end`` site). A hop between
+        two sites of the same label is listed once. Only the hops starting in
+        one unit cell are placed with :meth:`LocalLatticeStructure.sites_of`;
+        the others are lattice translations of them.
+        """
+        if self.cutoffs:
+            raise ValueError("hop= takes a single cutoff, not cutoffs=")
+        local = LocalLatticeStructure.from_hop(lattice_structure, self.hop, self.cutoff)
+        order = lattice_structure.active_site_order
+        active = order.active_structure()
+        length = float(np.linalg.norm(local.hop_vector))
+        start_label, end_label = self.hop
+
+        # Each active site as (unit-cell site, cell), and the reverse table.
+        shape = np.asarray(lattice_structure.supercell_shape, dtype=int)
+        scaled = np.asarray(active.frac_coords) * shape
+        cells = np.mod(np.floor(scaled + 1e-6).astype(int), shape)
+        unit_keys = [tuple(np.round(np.mod(position - cell, 1.0), 4) % 1.0) for position, cell in zip(scaled, cells)]
+        unit_ids = {key: number for number, key in enumerate(dict.fromkeys(unit_keys))}
+        unit_of = np.asarray([unit_ids[key] for key in unit_keys])
+        index_of = np.full((len(unit_ids), *shape), -1, dtype=int)
+        index_of[unit_of, cells[:, 0], cells[:, 1], cells[:, 2]] = np.arange(len(active))
+
+        # Place the hops that start in cell (0, 0, 0) ...
+        templates = []
+        for start in np.flatnonzero(~cells.any(axis=1)):
+            site = active[int(start)]
+            if site.properties.get("label") != start_label:
+                continue
+            ends = sorted(
+                {
+                    neighbor.index
+                    for neighbor in active.get_neighbors(site, length + self.atol + 1e-6)
+                    if neighbor.properties.get("label") == end_label
+                    and abs(neighbor.nn_distance - length) <= self.atol
+                }
+            )
+            for end in ends:
+                if end == start:
+                    raise ValueError(
+                        f"The cell is too small for hop {self.hop}: a site hops to its own "
+                        "periodic image; use a larger supercell."
+                    )
+                sites = local.sites_of(lattice_structure, int(start), end)
+                hop_sites = np.asarray([int(start), end, *sites])
+                templates.append((unit_of[hop_sites], cells[hop_sites]))
+
+        # ... and translate them to every other cell.
+        event_lib = EventLib()
+        for shift in np.ndindex(*shape):
+            for units, offsets in templates:
+                moved = np.mod(offsets + np.asarray(shift), shape)
+                indices = index_of[units, moved[:, 0], moved[:, 1], moved[:, 2]].tolist()
+                start, end = indices[0], indices[1]
+                if start_label == end_label and end < start:
+                    continue  # already listed from the other end
+                event_lib.add_event(Event(mobile_ion_indices=(start, end), local_env_indices=tuple(indices[2:])))
+        if not event_lib.events:
+            raise ValueError(f"No {start_label}-{end_label} hop found in the cell")
+        event_lib.set_index_metadata(order)
+        event_lib.generate_event_dependencies()
+        logger.info("Generated %d hop-centered events for hop %s", len(event_lib), self.hop)
+        return event_lib
+
     def generate(self, lattice_structure: LatticeStructure) -> EventLib:
         if self.hop is not None:
-            raise NotImplementedError(
-                "Hop-centered events (hop=...) are not available yet; use site=..."
-            )
+            return self._hop_centered_events(lattice_structure)
         identifiers = self.labels
         if self.site is not None:
             radius = max(self.cutoffs.values()) if self.cutoffs else self.cutoff

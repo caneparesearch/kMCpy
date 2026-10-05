@@ -8,7 +8,7 @@ from pymatgen.core import Lattice, Structure
 
 import kmcpy
 from kmcpy.models import LocalClusterSpace
-from kmcpy.structure import LocalLatticeStructure
+from kmcpy.structure import LocalLatticeStructure, Occupation
 from kmcpy.structure.local_lattice_structure import symmetry_rotations
 
 CIF = Path(__file__).parent / "files" / "EntryWithCollCode15546_Na4Zr2Si3O12_573K.cif"
@@ -213,3 +213,54 @@ def test_reversed_hop_ties_kra_and_site_energy(licoo2):
             forward = np.dot(model.keci, space.correlations(occupation)) + model.empty_cluster
             backward = np.dot(model.keci, space.correlations(reversed_occupation)) + model.empty_cluster
             assert backward == pytest.approx(sign * forward, abs=1e-9)
+
+
+@pytest.mark.unit
+def test_hop_events_list_each_hop_with_its_environment(lattice, local):
+    supercell = lattice.make_supercell((3, 2, 2), in_place=False)
+    active = supercell.active_site_order.active_structure()
+    events = kmcpy.HopEvents(cutoff=4.0, hop=("Na1", "Na2")).generate(supercell)
+    by_site = kmcpy.HopEvents(cutoff=4.0, site="Na1").generate(supercell)
+    pairs = sorted(tuple(event.mobile_ion_indices) for event in events.events)
+    assert pairs == sorted(tuple(event.mobile_ion_indices) for event in by_site.events)
+
+    half = np.asarray(local.hop_vector) / 2
+    points = np.vstack([local.structure.cart_coords, -half, half])
+    reference = np.linalg.norm(points[:, None] - points[None], axis=-1)
+    for event in events.events:
+        start, end = event.mobile_ion_indices
+        assert active[start].properties["label"] == "Na1" and active[end].properties["label"] == "Na2"
+        assert list(event.local_env_indices) == local.sites_of(supercell, start, end)
+        geometry = _hop_geometry(active, event.local_env_indices, start, end)
+        np.testing.assert_allclose(geometry, reference, atol=1e-8)
+    assert events.event_dependencies is not None
+
+
+@pytest.mark.unit
+def test_hop_between_identical_sites_is_listed_once(licoo2):
+    label = licoo2.template_structure[0].properties["label"]
+    supercell = licoo2.make_supercell((4, 4, 2), in_place=False)
+    events = kmcpy.HopEvents(cutoff=4.0, hop=(label, label)).generate(supercell)
+    pairs = [frozenset(event.mobile_ion_indices) for event in events.events]
+    # Each Li has 6 in-plane Li neighbors; each hop joins two of them.
+    assert len(pairs) == len(set(pairs)) == supercell.n_active_sites * 6 // 2
+
+
+@pytest.mark.unit
+def test_hop_events_reject_a_too_small_cell(lattice):
+    with pytest.raises(ValueError, match="too small"):
+        kmcpy.HopEvents(cutoff=4.0, hop=("Na1", "Na2")).generate(lattice)
+
+
+@pytest.mark.integration
+def test_simulation_runs_on_hop_events(lattice, tmp_path):
+    supercell = lattice.make_supercell((2, 2, 2), in_place=False)
+    tracker = kmcpy.Simulation(
+        supercell,
+        events=kmcpy.HopEvents(cutoff=4.0, hop=("Na1", "Na2")),
+        model=kmcpy.LocalBarrierModel.constant_barrier(300.0),
+        state=Occupation.random(supercell, {"Na": 0.75, "P": 0.5}, seed=1),
+        mobile_ion_charge=1.0, temperature=600.0, kmc_passes=2, equilibration_passes=0,
+        random_seed=1, output_dir=tmp_path,
+    ).run()
+    assert tracker.return_current_info()[3] > 0

@@ -385,7 +385,5 @@ def test_hop_events_take_a_site(lattice):
     ]
     with pytest.raises(ValueError, match="one of site= or hop="):
         kmcpy.HopEvents(site="Na1", hop=("Na1", "Na2"))
-    with pytest.raises(NotImplementedError, match="not available yet"):
-        kmcpy.HopEvents(hop=("Na1", "Na2")).generate(supercell)
     with pytest.raises(ValueError, match="No site labelled 'Na9'"):
         kmcpy.HopEvents(site="Na9").generate(supercell)
