@@ -190,6 +190,9 @@ class LocalClusterExpansion(BaseModel):
         "local_allowed_species",
         "symmetry_rotations",
         "reference_lattice",
+        "hop",
+        "hop_vector",
+        "hop_operations",
     })
     # Older payload keys: renamed, or no longer used by the model.
     RENAMED_PAYLOAD_KEYS = {"MigrationUnit_structure": "migration_unit_structure"}

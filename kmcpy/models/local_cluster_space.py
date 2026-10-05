@@ -54,7 +54,7 @@ class LocalClusterSpace:
         "local_allowed_species", "symmetry_rotations", "reference_lattice", "clusters",
         "orbits", "orbit_fingerprints", "basis_site_state_counts", "cluster_site_indices",
         "correlation_basis_indices", "site_basis_values", "correlation_feature_metadata",
-        "correlation_fingerprints",
+        "correlation_fingerprints", "hop", "hop_vector", "hop_operations",
     })
 
     def __init__(self):
@@ -84,6 +84,11 @@ class LocalClusterSpace:
         self.site_basis_values: np.ndarray | None = None
         self.correlation_feature_metadata: list[dict] | None = None
         self.correlation_fingerprints: list[str] | None = None
+        # Hop-centered spaces: the hop's labels, start->end vector, and the
+        # rotations about its midpoint that keep the hop (orbits use these).
+        self.hop: tuple[str, str] | None = None
+        self.hop_vector: list[float] | None = None
+        self.hop_operations: list | None = None
         self._flat_cluster_indices_cache = None
 
     @classmethod
@@ -112,8 +117,10 @@ class LocalClusterSpace:
             site: Center the local environment on the hops' start site: a CIF
                 site label such as ``"Na1"`` (or a template site index).
                 Default: the first site that can hold a vacancy.
-            hop: ``(start, end)`` CIF labels to center the environment on each
-                hop instead (not available yet).
+            hop: ``(start, end)`` CIF labels, e.g. ``("Na1", "Na2")``, to
+                center the environment on each hop instead: the sites within
+                ``cutoff`` of either end, with clusters grouped by the
+                symmetry of the hop.
             cutoff: Radius of the local environment (Angstrom).
             cluster_cutoffs: Largest cluster size per cluster type
                 (Angstrom), e.g. ``{2: 6.0, 3: 6.0}`` (the default): pairs and
@@ -123,7 +130,12 @@ class LocalClusterSpace:
                 events from ``kmcpy.HopEvents``.
         """
         if hop is not None:
-            raise NotImplementedError("Hop-centered cluster spaces (hop=...) are not available yet; use site=...")
+            if site is not None:
+                raise ValueError("Give one of site= or hop=")
+            local = LocalLatticeStructure.from_hop(
+                lattice_structure, tuple(hop), cutoff, local_site_order=local_site_order
+            )
+            return cls.from_local_lattice_structure(local, cluster_cutoff_list(cluster_cutoffs))
         local = LocalLatticeStructure.from_lattice_structure(
             lattice_structure,
             center=center_site_index(lattice_structure, site),
@@ -419,6 +431,36 @@ class LocalClusterSpace:
             clusters.append(Cluster(site_indices, sites))
         return clusters
 
+    def build_symmetry_orbits(self, clusters, operations):
+        """Group clusters that a symmetry operation maps onto each other.
+
+        ``operations`` are rotations about the environment's center that map
+        the environment onto itself. Each orbit lists its clusters with their
+        sites in the order of the representative's image, so decorations of
+        multicomponent sites line up.
+        """
+        offsets = np.asarray(self.local_env_structure.cart_coords)
+        keys = {tuple(np.round(offset, 3)): index for index, offset in enumerate(offsets)}
+        rotations = [np.asarray(operation) for operation in operations]
+        orbits = []
+        seen = set()
+        for cluster in clusters:
+            if tuple(sorted(cluster.site_indices)) in seen:
+                continue
+            members = {}
+            for rotation in rotations:
+                image = tuple(
+                    keys[tuple(np.round(rotation @ offsets[index], 3))]
+                    for index in cluster.site_indices
+                )
+                members.setdefault(tuple(sorted(image)), image)
+            orbit = Orbit()
+            for sorted_sites, image in members.items():
+                seen.add(sorted_sites)
+                orbit.attach_cluster(Cluster(image, [self.local_env_structure[index] for index in image]))
+            orbits.append(orbit)
+        return orbits
+
     def build_orbits(self, clusters):
         """
         return a list of Orbit
@@ -672,10 +714,16 @@ class LocalClusterSpace:
         logger.info(f"{len(cluster_indexes)} clusters will be generated ...")
 
         self.clusters = self.build_clusters(
-            local_lattice_structure.structure, cluster_indexes, [10] + cutoff_cluster
+            local_lattice_structure.structure, cluster_indexes, [10] + list(cutoff_cluster)
         )
 
-        self.orbits = self.build_orbits(self.clusters)
+        if getattr(local_lattice_structure, "hop", None) is not None:
+            self.hop = tuple(local_lattice_structure.hop)
+            self.hop_vector = list(local_lattice_structure.hop_vector)
+            self.hop_operations = list(local_lattice_structure.hop_operations)
+            self.orbits = self.build_symmetry_orbits(self.clusters, self.hop_operations)
+        else:
+            self.orbits = self.build_orbits(self.clusters)
         self._configure_correlation_terms(local_lattice_structure)
         self.orbit_fingerprints = self.get_orbit_fingerprints()
         
@@ -795,6 +843,10 @@ class LocalClusterSpace:
         if data.get("local_allowed_species") is not None:
             obj.local_allowed_species = [list(allowed) for allowed in data["local_allowed_species"]]
         obj.symmetry_rotations = data.get("symmetry_rotations")
+        if data.get("hop") is not None:
+            obj.hop = tuple(data["hop"])
+            obj.hop_vector = list(data["hop_vector"])
+            obj.hop_operations = data.get("hop_operations")
         obj.reference_lattice = data.get("reference_lattice")
 
         obj.correlation_fingerprints = data.get("correlation_fingerprints")
@@ -849,6 +901,10 @@ class LocalClusterSpace:
             payload["local_allowed_species"] = self.local_allowed_species
         if self.symmetry_rotations is not None:
             payload["symmetry_rotations"] = self.symmetry_rotations
+        if self.hop is not None:
+            payload["hop"] = list(self.hop)
+            payload["hop_vector"] = self.hop_vector
+            payload["hop_operations"] = self.hop_operations
         if self.reference_lattice is not None:
             payload["reference_lattice"] = self.reference_lattice
         return payload

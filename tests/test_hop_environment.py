@@ -7,6 +7,7 @@ import pytest
 from pymatgen.core import Lattice, Structure
 
 import kmcpy
+from kmcpy.models import LocalClusterSpace
 from kmcpy.structure import LocalLatticeStructure
 from kmcpy.structure.local_lattice_structure import symmetry_rotations
 
@@ -58,7 +59,7 @@ def test_every_hop_is_listed_in_the_reference_order(lattice, local):
     by_start = {}
     for event in events.events:
         start, end = event.mobile_ion_indices
-        sites = local.sites_of(active, start, end)
+        sites = local.sites_of(supercell, start, end)
         np.testing.assert_allclose(_hop_geometry(active, sites, start, end), reference, atol=1e-8)
         by_start.setdefault(start, set()).add(tuple(sites))
     # Each hop from a site has its own environment (a site-centered one is shared).
@@ -81,7 +82,7 @@ def test_translated_reference_hop_gives_the_reference_positions(lattice, local):
             continue  # not a translation of the reference hop
         midpoint = (active[start].coords + end_coords) / 2
         offsets = []
-        for index in local.sites_of(active, start, end):
+        for index in local.sites_of(supercell, start, end):
             _, image = active[start].distance_and_image(active[index])
             offsets.append(active.lattice.get_cartesian_coords(active[index].frac_coords + image) - midpoint)
         np.testing.assert_allclose(offsets, reference, atol=1e-6)
@@ -99,7 +100,7 @@ def test_too_small_cell_is_rejected(lattice):
         key=lambda i: active.get_distance(start, i),
     )
     with pytest.raises(ValueError, match="too small"):
-        wide.sites_of(active, start, end)
+        wide.sites_of(lattice, start, end)
 
 
 @pytest.mark.unit
@@ -109,3 +110,72 @@ def test_symmetry_comes_from_the_full_crystal():
     li_only = Structure(lattice, ["Li"], [[0, 0, 0]])
     with_o = Structure(lattice, ["Li", "O"], [[0, 0, 0], [0.5, 0.2, 0.0]])
     assert len(symmetry_rotations(with_o)) < len(symmetry_rotations(li_only))
+
+
+@pytest.fixture(scope="module")
+def licoo2():
+    """O3 LiCoO2 (R-3m): Li on a triangular lattice, Li-Li hops between identical sites."""
+    structure = Structure.from_spacegroup(
+        "R-3m", Lattice.hexagonal(2.816, 14.05), ["Li", "Co", "O"], [[0, 0, 0.5], [0, 0, 0], [0, 0, 0.2396]]
+    )
+    return kmcpy.LatticeStructure(structure, {"Li": ["Li", "X"]})
+
+
+def _invariance_error(space, local, samples=50):
+    """Largest change of the correlations when a hop symmetry moves the occupation."""
+    offsets = np.asarray(local.structure.cart_coords)
+    keys = {tuple(np.round(offset, 3)): index for index, offset in enumerate(offsets)}
+    permutations = [
+        [keys[tuple(np.round(np.asarray(rotation) @ offset, 3))] for offset in offsets]
+        for rotation in local.hop_operations
+    ]
+    rng = np.random.default_rng(0)
+    worst = 0.0
+    for _ in range(samples):
+        occupation = np.array([rng.integers(len(allowed)) for allowed in space.local_allowed_species])
+        reference = space.correlations(occupation)
+        for permutation in permutations:
+            moved = np.empty_like(occupation)
+            moved[permutation] = occupation
+            worst = max(worst, np.abs(space.correlations(moved) - reference).max())
+    return worst
+
+
+@pytest.mark.unit
+def test_hop_symmetry_of_nasicon_and_licoo2(local, licoo2):
+    # Na1 -> Na2 connects different sites: nothing but the identity keeps the hop.
+    assert len(local.hop_operations) == 1 and local.hop_swaps == []
+    # Li -> Li in LiCoO2: a 2-fold axis keeps it; inversion and a mirror reverse it.
+    label = licoo2.template_structure[0].properties["label"]
+    li = LocalLatticeStructure.from_hop(licoo2, (label, label), 4.0)
+    assert len(li.hop_operations) == 2 and len(li.hop_swaps) == 2
+
+
+@pytest.mark.unit
+def test_clusters_grouped_by_hop_symmetry(lattice, local, licoo2):
+    nasicon = LocalClusterSpace.from_local_lattice_structure(local, [6.0, 6.0, 0.0])
+    # No local symmetry: every cluster is its own orbit.
+    assert len(nasicon.orbits) == len(nasicon.clusters)
+    assert _invariance_error(nasicon, local) == 0.0
+
+    label = licoo2.template_structure[0].properties["label"]
+    li = LocalLatticeStructure.from_hop(licoo2, (label, label), 4.0)
+    space = LocalClusterSpace.from_local_lattice_structure(li, [6.0, 6.0, 0.0])
+    assert len(space.orbits) < len(space.clusters)
+    assert _invariance_error(space, li) == 0.0
+
+    restored = LocalClusterSpace.from_dict(space.as_dict())
+    assert restored.hop == (label, label) and restored.hop_operations == space.hop_operations
+    assert restored.get_orbit_fingerprints() == space.get_orbit_fingerprints()
+
+
+@pytest.mark.unit
+def test_fixed_atoms_limit_the_hop_symmetry():
+    lattice = Lattice.cubic(3.0)
+    li_only = kmcpy.LatticeStructure(Structure(lattice, ["Li"], [[0, 0, 0]]), {"Li": ["Li", "X"]})
+    with_o = kmcpy.LatticeStructure(
+        Structure(lattice, ["Li", "O"], [[0, 0, 0], [0.5, 0.2, 0.5]]), {"Li": ["Li", "X"]}
+    )
+    plain = LocalLatticeStructure.from_hop(li_only, ("Li", "Li"), 3.1)
+    broken = LocalLatticeStructure.from_hop(with_o, ("Li", "Li"), 3.1)
+    assert len(broken.hop_operations) < len(plain.hop_operations)

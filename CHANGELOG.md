@@ -130,10 +130,18 @@
 - `LocalLatticeStructure.from_hop(lattice, ("Na1", "Na2"), cutoff=4.0)` is
   the local environment of a hop: the variable sites within `cutoff` of
   either end, without the two hop sites, relative to the hop midpoint.
-  `sites_of(structure, start, end)` lists any hop's sites in its order,
-  matched with the hop ends fixed (they are role-tagged sites for
-  `ClusterMatcher`). Symmetry rotations are taken from the full crystal,
-  since the variable sites alone can have more symmetry.
+  `sites_of(cell, start, end)` lists any hop's active sites in its order:
+  it places the environment with a crystal rotation that maps the reference
+  hop and its whole neighborhood (fixed atoms included) onto the hop, and
+  looks the sites up by position. Symmetry rotations are taken from the
+  full crystal, since the variable sites alone can have more symmetry.
+  `hop_operations` (rotations that keep the hop) and `hop_swaps` (rotations
+  that reverse a hop between identical sites) are found automatically.
+- `LocalClusterSpace.from_lattice_structure(lattice, hop=("Na1", "Na2"))`
+  builds a hop-centered cluster space whose clusters share a coefficient
+  only if a symmetry of the hop maps one onto the other. A hop without
+  local symmetry (NASICON Na1 -> Na2) has one orbit per cluster, so use
+  short clusters (e.g. points and pairs below 4 Angstrom).
 - `LocalLatticeStructure.from_lattice_structure(...)` accepts an event as
   `center`, and `LocalEnvironmentEnumerator(lattice)` uses the supercell's
   active-site indices for a supercell lattice, so LCE and NEB steps reuse the

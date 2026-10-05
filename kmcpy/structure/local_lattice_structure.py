@@ -363,7 +363,47 @@ class LocalLatticeStructure(LatticeStructure):
         local.symmetry_rotations = symmetry_rotations(template)
         local.local_environment_signature = ordered_site_signature(local.structure)
         local.local_environment_hash = ordered_site_hash(local.local_environment_signature)
+        # Fixed atoms near the hop: a rotation is only a symmetry of the hop if
+        # it also maps these onto themselves (the variable sites alone can be
+        # more symmetric than the crystal).
+        fixed = {}
+        for center in (start_coords, end_coords):
+            for neighbor in template.get_sites_in_sphere(center, cutoff):
+                allowed = lattice_structure.allowed_species[neighbor.index]
+                if allowed and len(allowed) > 1:
+                    continue
+                offset = neighbor.coords - midpoint
+                fixed[tuple(np.round(offset, 4))] = (species_label(neighbor.specie), offset)
+        local.fixed_species = [label for label, _ in fixed.values()]
+        local.fixed_offsets = [offset.tolist() for _, offset in fixed.values()]
+        local.hop_operations, local.hop_swaps = local._hop_symmetry(same_ends=start_label == end_label)
         return local
+
+    def _site_classes(self) -> list[str]:
+        return [species_label(site.specie) for site in self.structure]
+
+    def _hop_symmetry(self, same_ends: bool) -> tuple[list, list]:
+        """Rotations about the hop midpoint that map the hop's neighborhood onto itself.
+
+        Returns the rotations that keep the hop direction and those that
+        reverse it (the latter only when both ends are the same kind of site).
+        """
+        vector = np.asarray(self.hop_vector)
+        points = np.vstack([self.structure.cart_coords, np.asarray(self.fixed_offsets).reshape(-1, 3)])
+        labels = self._site_classes() + [f"fixed:{label}" for label in self.fixed_species]
+        keep, swap = [], []
+        for rotation in self.symmetry_rotations:
+            rotation = np.asarray(rotation)
+            rotated_vector = rotation @ vector
+            if np.allclose(rotated_vector, vector, atol=1e-3):
+                target = keep
+            elif same_ends and np.allclose(rotated_vector, -vector, atol=1e-3):
+                target = swap
+            else:
+                continue
+            if _maps_onto_itself(points @ rotation.T, points, labels):
+                target.append(rotation.tolist())
+        return keep, swap
 
     def hop_cluster(self) -> Cluster:
         """This hop environment as a cluster, with the two hop ends as role-tagged sites."""
@@ -380,51 +420,86 @@ class LocalLatticeStructure(LatticeStructure):
         )
         return self._hop_cluster
 
-    def sites_of(self, structure: Structure, start: int, end: int) -> list[int]:
-        """Sites of ``structure`` around the hop ``start`` -> ``end``, in this environment's order.
+    def sites_of(self, lattice_structure: LatticeStructure, start: int, end: int) -> list[int]:
+        """Active sites of ``lattice_structure`` around the hop ``start`` -> ``end``, in this order.
 
-        ``structure`` is a cell of the same lattice (e.g. the simulated
-        supercell's variable sites) and ``start``/``end`` are its site
-        indices. The hop's environment is matched to this one with the hop
-        ends fixed, so every site sits where it does in the reference hop.
+        ``lattice_structure`` is a cell of the same lattice (e.g. the simulated
+        supercell) and ``start``/``end`` are its active-site indices. The
+        environment is placed with a crystal rotation that maps the reference
+        hop onto this hop and its whole neighborhood (fixed atoms included)
+        onto this hop's neighborhood; the sites are then looked up by position.
         """
-        start_coords = structure[start].coords
-        _, image = structure[start].distance_and_image(structure[end])
-        end_coords = structure.lattice.get_cartesian_coords(structure[end].frac_coords + image)
+        order = lattice_structure.active_site_order
+        structure, lookup, active_of = self._position_lookup(lattice_structure)
+        first = int(order.active_to_original[start])
+        second = int(order.active_to_original[end])
+        start_coords = structure[first].coords
+        _, image = structure[first].distance_and_image(structure[second])
+        end_coords = structure.lattice.get_cartesian_coords(structure[second].frac_coords + image)
+        vector = end_coords - start_coords
         midpoint = (start_coords + end_coords) / 2
-        found: dict[int, np.ndarray] = {}
-        for center in (start_coords, end_coords):
-            for neighbor in structure.get_sites_in_sphere(center, self.cutoff):
-                if neighbor.index in (start, end):
-                    at_end = min(
-                        np.linalg.norm(neighbor.coords - start_coords),
-                        np.linalg.norm(neighbor.coords - end_coords),
-                    ) < 1e-3
-                    if at_end:
-                        continue
-                    raise ValueError(
-                        f"The cell is too small for a {self.cutoff} Angstrom hop environment: "
-                        f"a copy of hop site {neighbor.index} is in it; use a larger supercell."
-                    )
-                previous = found.get(neighbor.index)
-                if previous is not None and np.linalg.norm(previous - neighbor.coords) > 1e-3:
-                    raise ValueError(
-                        f"The cell is too small for a {self.cutoff} Angstrom hop environment: "
-                        f"site {neighbor.index} appears twice; use a larger supercell."
-                    )
-                found[neighbor.index] = neighbor.coords
-        indices = list(found)
-        reference = self.hop_cluster()
-        candidate = Cluster(
-            site_indices=indices + [start, end],
-            species=[species_label(structure[index].specie) for index in indices] + ["X", "X"],
-            coords=[found[index] - midpoint for index in indices] + [start_coords - midpoint, end_coords - midpoint],
-            roles=[""] * len(indices) + [HOP_START_ROLE, HOP_END_ROLE],
+        offsets = np.asarray(self.structure.cart_coords)
+        fixed_offsets = np.asarray(self.fixed_offsets).reshape(-1, 3)
+        classes = self._site_classes()
+        for rotation in self.symmetry_rotations:
+            rotation = np.asarray(rotation)
+            if not np.allclose(rotation @ np.asarray(self.hop_vector), vector, atol=1e-3):
+                continue
+            sites = [lookup(structure, midpoint + rotation @ offset) for offset in offsets]
+            if any(site is None or active_of[site] is None for site in sites):
+                continue
+            if any(species_label(structure[site].specie) != label for site, label in zip(sites, classes)):
+                continue
+            fixed = [lookup(structure, midpoint + rotation @ offset) for offset in fixed_offsets]
+            if any(site is None or species_label(structure[site].specie) != label
+                   for site, label in zip(fixed, self.fixed_species)):
+                continue
+            if len(set(sites)) != len(sites):
+                raise ValueError(
+                    f"The cell is too small for a {self.cutoff} Angstrom hop environment: "
+                    "a site appears twice; use a larger supercell."
+                )
+            if start in (active_of[site] for site in sites) or end in (active_of[site] for site in sites):
+                raise ValueError(
+                    f"The cell is too small for a {self.cutoff} Angstrom hop environment: "
+                    "a copy of a hop site is in it; use a larger supercell."
+                )
+            return [active_of[site] for site in sites]
+        raise ValueError(
+            f"No symmetry operation of the crystal maps the reference hop onto the hop {start} -> {end}"
         )
-        if candidate.signature != reference.signature:
-            raise ValueError(
-                f"The hop {start} -> {end} has {len(indices)} environment sites "
-                f"({candidate.signature}); the reference hop has {reference.signature}."
-            )
-        match = ClusterMatcher(reference).match(candidate)
-        return list(match.ordered_candidate_indices[: len(self.structure)])
+
+    def _position_lookup(self, lattice_structure: LatticeStructure):
+        """The cell's full structure, a site lookup by position, and active index per site."""
+        cached = getattr(self, "_lookup_cache", None)
+        if cached is not None and cached[0] is lattice_structure:
+            return cached[1]
+        order = lattice_structure.active_site_order
+        structure = order.full_structure()
+        keys = {_position_key(site.frac_coords): index for index, site in enumerate(structure)}
+        active_of = [None] * len(structure)
+        for active_index, original in enumerate(order.active_to_original):
+            active_of[int(original)] = active_index
+
+        def lookup(cell, cart):
+            return keys.get(_position_key(cell.lattice.get_fractional_coords(cart)))
+
+        result = (structure, lookup, active_of)
+        self._lookup_cache = (lattice_structure, result)
+        return result
+
+
+def _position_key(frac_coords) -> tuple:
+    """Hashable key of a fractional position in the cell (wrapped, 1e-4 resolution)."""
+    wrapped = np.round(np.mod(np.asarray(frac_coords, dtype=float), 1.0), 4) % 1.0
+    return tuple(np.round(wrapped, 4))
+
+
+def _maps_onto_itself(rotated, points, labels, tol: float = 1e-3) -> bool:
+    """Whether ``rotated`` points land on ``points`` with the same labels."""
+    for point, label in zip(rotated, labels):
+        distances = np.linalg.norm(points - point, axis=1)
+        match = np.flatnonzero(distances < tol)
+        if not any(labels[index] == label for index in match):
+            return False
+    return True
