@@ -12,7 +12,7 @@ from typing import TYPE_CHECKING, Any, Dict, List, Mapping, Optional, Sequence, 
 
 import numpy as np
 from pymatgen.util.coord import lattice_points_in_supercell
-from pymatgen.core import Structure
+from pymatgen.core import Lattice, Structure
 
 from kmcpy.event.base import Event, EventLib
 from kmcpy.io.cif import load_labeled_structure_from_cif
@@ -28,6 +28,7 @@ from kmcpy.structure.neighbors import (
     prepare_cutoff_neighbor_lookup,
 )
 from kmcpy.structure.sites import (
+    PeriodicSiteLocator,
     structure_from_sites,
 )
 
@@ -716,7 +717,9 @@ class HopEvents:
         shape = np.asarray(lattice_structure.supercell_shape, dtype=int)
         scaled = np.asarray(active.frac_coords) * shape
         cells = np.mod(np.floor(scaled + 1e-6).astype(int), shape)
-        unit_keys = [tuple(np.round(np.mod(position - cell, 1.0), 4) % 1.0) for position, cell in zip(scaled, cells)]
+        # Sites at the same unit-cell position are the same unit-cell site.
+        unit_cell = Lattice(np.asarray(active.lattice.matrix) / shape[:, None])
+        unit_keys = PeriodicSiteLocator(unit_cell, scaled - cells).representatives().tolist()
         unit_ids = {key: number for number, key in enumerate(dict.fromkeys(unit_keys))}
         unit_of = np.asarray([unit_ids[key] for key in unit_keys])
         index_of = np.full((len(unit_ids), *shape), -1, dtype=int)

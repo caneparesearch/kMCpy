@@ -247,6 +247,32 @@ def test_hop_between_identical_sites_is_listed_once(licoo2):
 
 
 @pytest.mark.unit
+@pytest.mark.parametrize("x", [0.0, 0.0001, 0.00005, 0.49995])
+def test_hop_events_do_not_depend_on_how_positions_round(x):
+    # Li at 0.0001 in a 6x6x6 cell sits on a 1e-4 rounding boundary of the
+    # supercell coordinates; sites must still be found by distance.
+    cubic = Structure(Lattice.cubic(3.0), ["Li"], [[x, x, x]])
+    cubic.add_site_property("label", ["Li1"])
+    supercell = kmcpy.LatticeStructure(cubic, {"Li": ["Li", "X"]}).make_supercell(6, in_place=False)
+    events = kmcpy.HopEvents(cutoff=3.1, hop=("Li1", "Li1")).generate(supercell)
+    # Each Li has 6 nearest neighbors; each hop joins two of them.
+    assert len(events.events) == supercell.n_active_sites * 6 // 2
+
+
+@pytest.mark.unit
+def test_periodic_site_locator_matches_by_distance_across_the_boundary():
+    from kmcpy.structure.sites import PeriodicSiteLocator
+
+    lattice = Lattice.orthorhombic(18.0, 18.0, 18.0)
+    locator = PeriodicSiteLocator(lattice, [[0.99999, 0.5, 0.5], [0.25, 0.25, 0.25], [0.0, 0.5, 0.5]])
+    # 0.99999 and 0.0 are 1.8e-4 Angstrom apart through the boundary.
+    assert locator.matches([0.000005, 0.5, 0.5]) == [2, 0]
+    assert locator.find([-0.00004, 0.5, 0.5]) == 0
+    assert locator.find([0.25, 0.25, 0.26]) is None  # 0.18 Angstrom away
+    assert locator.representatives().tolist() == [0, 1, 0]
+
+
+@pytest.mark.unit
 def test_hop_events_reject_a_too_small_cell(lattice):
     with pytest.raises(ValueError, match="too small"):
         kmcpy.HopEvents(cutoff=4.0, hop=("Na1", "Na2")).generate(lattice)

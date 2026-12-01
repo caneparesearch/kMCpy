@@ -7,6 +7,7 @@ from kmcpy.structure.lattice_structure import LatticeStructure
 from kmcpy.structure.active_site_order import ActiveSiteOrder
 from kmcpy.structure.cluster import Cluster, ClusterMatcher
 from kmcpy.structure.species import species_label
+from kmcpy.structure.sites import PeriodicSiteLocator
 from kmcpy.structure.local_site_order import (
     EVENT_SITE_ORDER,
     LocalSiteOrder,
@@ -456,23 +457,17 @@ class LocalLatticeStructure(LatticeStructure):
             return cached[1]
         order = lattice_structure.active_site_order
         structure = order.full_structure()
-        keys = {_position_key(site.frac_coords): index for index, site in enumerate(structure)}
+        locator = PeriodicSiteLocator(structure.lattice, structure.frac_coords)
         active_of = [None] * len(structure)
         for active_index, original in enumerate(order.active_to_original):
             active_of[int(original)] = active_index
 
         def lookup(cell, cart):
-            return keys.get(_position_key(cell.lattice.get_fractional_coords(cart)))
+            return locator.find(cell.lattice.get_fractional_coords(cart))
 
         result = (structure, lookup, active_of)
         self._lookup_cache = (lattice_structure, result)
         return result
-
-
-def _position_key(frac_coords) -> tuple:
-    """Hashable key of a fractional position in the cell (wrapped, 1e-4 resolution)."""
-    wrapped = np.round(np.mod(np.asarray(frac_coords, dtype=float), 1.0), 4) % 1.0
-    return tuple(np.round(wrapped, 4))
 
 
 def _maps_onto_itself(rotated, points, labels, tol: float = 1e-3) -> bool:

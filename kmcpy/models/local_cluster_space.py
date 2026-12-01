@@ -14,6 +14,7 @@ import logging
 
 import numpy as np
 from pymatgen.core import Structure
+from scipy.spatial import cKDTree
 
 from kmcpy.models.lce_kernels import correlation, decorated_correlation, flatten_cluster_indices
 from kmcpy.structure.cluster import Cluster, Orbit
@@ -25,6 +26,7 @@ from kmcpy.structure.local_site_order import (
     ordered_site_signature,
 )
 from kmcpy.structure.species import species_label
+from kmcpy.structure.sites import SITE_MATCH_TOL
 
 logger = logging.getLogger(__name__)
 
@@ -485,7 +487,7 @@ class LocalClusterSpace:
         multicomponent sites line up.
         """
         offsets = np.asarray(self.local_env_structure.cart_coords)
-        keys = {tuple(np.round(offset, 3)): index for index, offset in enumerate(offsets)}
+        site_at = _local_site_lookup(offsets)
         rotations = [np.asarray(operation) for operation in operations]
         orbits = []
         seen = set()
@@ -494,10 +496,7 @@ class LocalClusterSpace:
                 continue
             members = {}
             for rotation in rotations:
-                image = tuple(
-                    keys[tuple(np.round(rotation @ offsets[index], 3))]
-                    for index in cluster.site_indices
-                )
+                image = tuple(site_at(rotation @ offsets[index]) for index in cluster.site_indices)
                 members.setdefault(tuple(sorted(image)), image)
             orbit = Orbit()
             for sorted_sites, image in members.items():
@@ -515,7 +514,7 @@ class LocalClusterSpace:
         if not self.hop_swaps:
             return None
         offsets = np.asarray(self.local_env_structure.cart_coords)
-        keys = {tuple(np.round(offset, 3)): index for index, offset in enumerate(offsets)}
+        site_at = _local_site_lookup(offsets)
         swap = np.asarray(self.hop_swaps[0])
         member_of = {}
         for orbit_index, orbit in enumerate(self.orbits):
@@ -525,7 +524,7 @@ class LocalClusterSpace:
         position_maps = []
         for orbit in self.orbits:
             sites = orbit.clusters[0].site_indices
-            image = [keys[tuple(np.round(swap @ offsets[index], 3))] for index in sites]
+            image = [site_at(swap @ offsets[index]) for index in sites]
             partner, member = member_of[tuple(sorted(image))]
             orbit_partner.append(partner)
             # Position k of the partner's clusters holds the image of position image.index(member[k]).
@@ -1102,3 +1101,16 @@ def _to_numba_cluster_basis_indices(cluster_basis_indices):
             for feature in cluster_basis_indices
         ]
     )
+
+
+def _local_site_lookup(offsets: np.ndarray):
+    """A function giving the index of the local site at a Cartesian offset (within ``SITE_MATCH_TOL``)."""
+    tree = cKDTree(offsets)
+
+    def site_at(offset) -> int:
+        distance, index = tree.query(offset, distance_upper_bound=SITE_MATCH_TOL)
+        if not np.isfinite(distance):
+            raise KeyError(f"No local site at offset {np.round(offset, 3).tolist()} Angstrom")
+        return int(index)
+
+    return site_at

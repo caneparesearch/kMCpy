@@ -358,6 +358,15 @@
 
 ### Fixed
 
+- Hop-centered event generation and hop-centered cluster spaces found sites
+  by rounding their coordinates (to 1e-4 fractional or 1e-3 Angstrom), so a
+  site whose coordinate fell on a rounding boundary was not found: for
+  example, a cubic Li lattice with Li at 0.0001 in a 6x6x6 cell failed with
+  "No symmetry operation of the crystal maps the reference hop onto the hop".
+  Sites are now matched by minimum-image distance within 0.01 Angstrom
+  (`kmcpy.structure.sites.PeriodicSiteLocator`). Generated events and models
+  are otherwise unchanged.
+
 - A model whose local environment did not match the events (for example a
   different cutoff, or the center site counted as a local site) crashed the
   kMC run with a segmentation fault. The simulation now checks this when it
