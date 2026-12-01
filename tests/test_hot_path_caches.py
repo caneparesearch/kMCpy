@@ -381,6 +381,27 @@ def test_propose_returns_python_scalars_from_the_rng_stream():
     first, second = reference.random(), reference.random()
     assert isinstance(event_index, int) and isinstance(dt, float)
     assert event_index == int(
-        np.searchsorted(prob_cum_list / prob_cum_list[-1], first, side="right")
+        np.searchsorted(prob_cum_list, first * prob_cum_list[-1], side="right")
     )
     assert dt == (-1.0 / prob_cum_list[-1]) * np.log(second)
+
+
+class _FixedDraws:
+    def __init__(self, *values):
+        self.values = list(values)
+
+    def random(self):
+        return self.values.pop(0)
+
+
+@pytest.mark.unit
+def test_propose_never_picks_an_event_with_zero_rate():
+    # Rates 1, 0, 2, 0, 0: the largest draw below 1 still picks event 2, and
+    # a draw on a boundary goes to the next event with a nonzero rate.
+    prob_cum_list = np.cumsum([1.0, 0.0, 2.0, 0.0, 0.0])
+    largest = np.nextafter(1.0, 0.0)
+    assert _propose(prob_cum_list, _FixedDraws(largest, 0.5))[0] == 2
+    assert _propose(prob_cum_list, _FixedDraws(1 / 3, 0.5))[0] == 2
+    assert _propose(prob_cum_list, _FixedDraws(0.0, 0.5))[0] == 0
+    with pytest.raises(RuntimeError, match="No event can happen"):
+        _propose(np.zeros(3), _FixedDraws(0.5, 0.5))

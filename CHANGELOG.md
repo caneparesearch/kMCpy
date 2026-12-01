@@ -4,6 +4,14 @@
 
 ### Performance
 
+- Picking the next event searches the cumulative rates with the random
+  number scaled to the total rate, instead of dividing every cumulative rate
+  by the total each step: about 7 us per pick whatever the number of events
+  (21 us for 5,000 events and 129 us for 50,000 before). The picks agree with
+  the old ones except where the two roundings differ, which did not happen
+  in 200,000 test draws; the seeded NASICON test run is unchanged. A total
+  rate of zero now stops the run with an error instead of picking from NaNs.
+
 - Event dependencies follow what an event actually changes: after a hop,
   only the events that use one of its two end sites get new rates (an event
   used to count as dependent if it shared any site). On a 4x4x4 NASICON cell

@@ -620,13 +620,18 @@ def _propose(prob_cum_list, rng)-> tuple[int, float]:
 
     Plain NumPy: passing a ``Generator`` into an ``njit`` function costs more
     than the sampling itself. The random stream is the same either way.
+    The random number is scaled to the total rate rather than the rates
+    normalized, so a step searches the cumulative rates without touching
+    all of them. ``rng.random()`` is below 1, so ``random_seed * total`` is
+    below ``total`` and the search lands on an event with a nonzero rate.
     """
     random_seed = rng.random()
     random_seed_2 = rng.random()
-    proposed_event_index = np.searchsorted(
-        prob_cum_list / prob_cum_list[-1], random_seed, side="right"
-    )
-    dt = (-1.0 / prob_cum_list[-1]) * np.log(random_seed_2)
+    total = prob_cum_list[-1]
+    if not total > 0:
+        raise RuntimeError(f"No event can happen: the total rate is {total} Hz")
+    proposed_event_index = np.searchsorted(prob_cum_list, random_seed * total, side="right")
+    dt = (-1.0 / total) * np.log(random_seed_2)
     return int(proposed_event_index), float(dt)
 
 
