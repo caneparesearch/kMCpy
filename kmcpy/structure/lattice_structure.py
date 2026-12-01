@@ -95,11 +95,8 @@ class LatticeStructure(ABC):
         except ValueError as e:
             raise ValueError(f'Basis type {basis_type} not supported. {e}')
 
-        try:
-            self.active_site_order = self.get_active_site_order()
-        except ValueError:
-            self.active_site_order = None
- 
+        self.active_site_order = self._active_site_order_or_none(self.supercell_shape)
+
     @classmethod
     def from_cif(
         cls,
@@ -156,14 +153,22 @@ class LatticeStructure(ABC):
                 basis_type=self.basis_type,
                 supercell_shape=supercell_shape,
             )
+        # Build the new order first, so a failure leaves this lattice unchanged.
+        active_site_order = self._active_site_order_or_none(supercell_shape)
         self.supercell_shape = supercell_shape
-        self.active_site_order = self.get_active_site_order()
+        self.active_site_order = active_site_order
         return self
+
+    def _active_site_order_or_none(self, supercell_shape) -> "ActiveSiteOrder | None":
+        """The active-site order of ``supercell_shape``, or ``None`` if no site can change."""
+        if not any(allowed and len(allowed) > 1 for allowed in self.allowed_species):
+            return None
+        return self.get_active_site_order(supercell_shape)
 
     @property
     def n_active_sites(self) -> int:
         """Number of sites whose occupation can change (in the supercell)."""
-        return self.active_site_order.active_site_count
+        return self.active_site_order.active_site_count if self.active_site_order is not None else 0
 
     @property
     def mobile_species(self) -> list[str]:

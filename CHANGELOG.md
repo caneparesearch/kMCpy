@@ -366,6 +366,11 @@
 
 ### Fixed
 
+- `LatticeStructure.make_supercell()` (in place) failed for a lattice without
+  variable sites, after it had already changed `supercell_shape`. It now
+  works like the constructor and `in_place=False` (no active-site order;
+  `n_active_sites` is 0), and a failure leaves the lattice unchanged.
+
 - Reading an NEB entry onto a model's local environment accepted the first
   symmetry rotation that did not raise. When every local site may be vacant,
   a rotation that does not fit the hop read empty positions as vacancies and

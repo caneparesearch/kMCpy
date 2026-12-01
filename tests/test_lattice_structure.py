@@ -52,6 +52,28 @@ def test_partial_occupancy_makes_every_site_of_the_species_vary():
 
 
 @pytest.mark.unit
+def test_lattice_without_variable_sites_makes_supercells_in_place(disordered, monkeypatch):
+    ordered = LatticeStructure(Structure(disordered.lattice, ["Li", "Si", "O"], disordered.frac_coords))
+    assert ordered.active_site_order is None and ordered.n_active_sites == 0
+
+    assert ordered.make_supercell(2) is ordered
+    assert ordered.supercell_shape == (2, 2, 2)
+    assert len(ordered.as_structure()) == 3 * 8
+
+    # A failure while building the new order leaves the lattice as it was.
+    lattice = LatticeStructure(disordered)
+    order = lattice.active_site_order
+
+    def fail(*args, **kwargs):
+        raise ValueError("boom")
+
+    monkeypatch.setattr(lattice, "get_active_site_order", fail)
+    with pytest.raises(ValueError, match="boom"):
+        lattice.make_supercell(2)
+    assert lattice.supercell_shape == (1, 1, 1) and lattice.active_site_order is order
+
+
+@pytest.mark.unit
 def test_site_mapping_lists_only_varying_species(disordered):
     ordered = Structure(disordered.lattice, ["Li", "Si", "O"], disordered.frac_coords)
     lattice = LatticeStructure(ordered, {"Li": ["Li", "X"]})
