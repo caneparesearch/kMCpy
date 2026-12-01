@@ -1,5 +1,7 @@
 """LatticeStructure as the disordered structure a simulation runs on."""
 
+import warnings
+
 import pytest
 from pymatgen.core import Lattice, Structure
 
@@ -25,6 +27,28 @@ def test_partial_occupancies_define_allowed_species(disordered):
     assert lattice.template_structure.is_ordered
     assert lattice.n_active_sites == 2
     assert lattice.mobile_species == ["Li"]
+
+
+@pytest.mark.unit
+def test_partial_occupancy_makes_every_site_of_the_species_vary():
+    mixed = Structure(
+        Lattice.cubic(5.0),
+        [{"Na": 1.0}, {"Na": 0.5}, "Cl"],
+        [[0, 0, 0], [0.5, 0.5, 0.5], [0.5, 0, 0]],
+    )
+
+    # site_mapping is per species, so the fully occupied Na site varies too; say so.
+    with pytest.warns(UserWarning, match=r"fully occupied template sites 0 \(Na\)"):
+        lattice = LatticeStructure(mixed)
+    assert lattice.site_mapping == {"Na": ["Na", "X"], "Cl": ["Cl"]}
+    assert lattice.n_active_sites == 2
+
+    # An explicit entry confirms it, and a rebuilt lattice does not warn again.
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        confirmed = LatticeStructure(mixed, {"Na": ["Na", "X"]})
+        LatticeStructure.from_dict(confirmed.as_dict()).make_supercell(2)
+    assert confirmed.n_active_sites == 2
 
 
 @pytest.mark.unit

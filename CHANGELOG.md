@@ -358,6 +358,13 @@
 
 ### Fixed
 
+- `LatticeStructure` built from partial occupancies makes every site of a
+  partially occupied species variable, including sites that are fully
+  occupied in the structure, because `site_mapping` is per species. The
+  docstring said ordered sites keep their species; it now describes this,
+  and kMCpy warns with the fully occupied sites it made variable unless
+  `site_mapping` lists the species.
+
 - `Occupation.random` with several species on the same sites (e.g.
   `{"Na": 0.5, "K": 0.25}` on Na/K/vacancy sites) let each entry overwrite
   the sites of the earlier ones, giving 75% Na and no vacancies. Each entry

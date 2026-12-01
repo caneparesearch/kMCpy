@@ -7,6 +7,7 @@ import numpy as np
 from kmcpy.structure.basis import BasisOccupation, get_basis
 from abc import ABC
 import logging
+import warnings
 from kmcpy.structure.species import (
     SiteMapping,
     is_vacancy_species,
@@ -44,7 +45,11 @@ class LatticeStructure(ABC):
             template_structure: Structure with every site that can be occupied.
                 Disordered sites (partial occupancies) define their possible
                 species; a site whose occupancies sum to less than 1 can also
-                be a vacancy ``"X"``. Ordered sites hold their species.
+                be a vacancy ``"X"``. The possibilities apply per species: if
+                any Na site is partially occupied, every Na site (including
+                fully occupied ones) may hold Na or a vacancy, and a warning
+                names the fully occupied sites this makes variable. Ordered
+                sites of other species hold their species.
             site_mapping: Optional ``{species: [allowed species]}`` for the
                 species whose sites vary, e.g. ``{"Na": ["Na", "X"]}``.
                 Entries override possibilities derived from partial
@@ -509,20 +514,24 @@ def _ordered_template_and_mapping(
 
     Disordered sites become their first species, and their species (plus a
     vacancy if the occupancies sum to less than 1) become the allowed states
-    of that species. ``site_mapping`` entries override those; species left
-    unmapped are fixed.
+    of that species, on every site of it. ``site_mapping`` entries override
+    those; species left unmapped are fixed.
     """
     structure = _with_site_labels(structure)
     derived: dict[str, list[str]] = {}
     if not structure.is_ordered:
         first_species = []
-        for site in structure:
+        ordered_sites: dict[str, list[str]] = {}
+        for index, site in enumerate(structure):
             species = list(site.species.items())
             labels = [species_label(specie) for specie, _ in species]
             if sum(amount for _, amount in species) < 1 - 1e-4:
                 labels.append("X")
-            allowed = derived.setdefault(labels[0], [])
-            allowed.extend(label for label in labels if label not in allowed)
+            if len(labels) == 1:
+                ordered_sites.setdefault(labels[0], []).append(f"{index} ({site.properties['label']})")
+            else:
+                allowed = derived.setdefault(labels[0], [])
+                allowed.extend(label for label in labels if label not in allowed)
             first_species.append(species[0][0])
         structure = Structure(
             structure.lattice,
@@ -537,6 +546,17 @@ def _ordered_template_and_mapping(
         mapping[species_label(normalize_species(key))] = [
             species_label(normalize_species(item)) for item in values
         ]
+    for label, allowed in derived.items():
+        if mapping[label] is allowed and ordered_sites.get(label):
+            warnings.warn(
+                f"{label} is partially occupied on some sites, so every {label} site may "
+                f"hold {allowed}, including the fully occupied template sites "
+                f"{', '.join(ordered_sites[label])}. "
+                f"Possible species apply per species; pass site_mapping={{{label!r}: "
+                f"{allowed!r}}} to confirm this.",
+                UserWarning,
+                stacklevel=3,
+            )
     for site in structure:
         label = species_label(site.specie)
         if not any(species_equivalent(site.specie, normalize_species(key)) for key in mapping):

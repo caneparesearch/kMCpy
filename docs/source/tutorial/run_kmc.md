@@ -41,7 +41,10 @@ The [`LatticeStructure`](../modules/lattice_structure.rst) is the part every
 component shares. It is the disordered structure: every site that can be
 occupied and the species it may hold. Partial occupancies in the CIF define
 these (`Na: 0.75` means Na or vacancy); `site_mapping` lists what may vary for
-fully occupied sites, and unlisted species are fixed. `make_supercell(...)` turns
+fully occupied sites, and unlisted species are fixed. Both work per species:
+if one Na site is partially occupied, every Na site may hold Na or a vacancy,
+and kMCpy warns when that includes sites the CIF lists as fully occupied
+(pass `site_mapping` for that species to confirm it). `make_supercell(...)` turns
 it into the simulated supercell, and from it comes the order of the active sites. Event
 files, models, and states are checked against it, so they cannot silently refer
 to a different cell.
