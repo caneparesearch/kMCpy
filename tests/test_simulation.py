@@ -111,6 +111,23 @@ def test_random_occupation_places_exact_fractions(supercell):
 
 
 @pytest.mark.unit
+def test_random_occupation_shares_multicomponent_sites_between_species():
+    from pymatgen.core import Lattice, Structure
+
+    cubic = Structure(Lattice.cubic(3.0), ["Na"], [[0, 0, 0]])
+    lattice = kmcpy.LatticeStructure(cubic, {"Na": ["Na", "K", "X"]}).make_supercell(4, in_place=False)
+
+    # Each species takes its own sites; the rest are vacancies, whatever the order.
+    for fractions in ({"Na": 0.5, "K": 0.25}, {"K": 0.25, "Na": 0.5}, {"Na": 0.5, "K": 0.25, "X": 0.25}):
+        assert Occupation.random(lattice, fractions, seed=1).counts() == {"Na": 32, "K": 16, "X": 16}
+    # Sites left over from rounding go to the listed species furthest below its target.
+    thirds = Occupation.random(lattice, {"Na": 1 / 3, "K": 1 / 3, "X": 1 / 3}, seed=1).counts()
+    assert sorted(thirds.values()) == [21, 21, 22]
+    with pytest.raises(ValueError, match="add up to more than 1"):
+        Occupation.random(lattice, {"Na": 0.75, "K": 0.5})
+
+
+@pytest.mark.unit
 def test_simulation_rejects_settings_owned_by_parts(supercell):
     parts = dict(events=kmcpy.HopEvents(), model=kmcpy.LocalBarrierModel.constant_barrier(1.0), state=[0] * 28)
     with pytest.raises(ValueError, match=r"event_file \(set via events=\)"):

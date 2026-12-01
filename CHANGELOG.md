@@ -358,6 +358,14 @@
 
 ### Fixed
 
+- `Occupation.random` with several species on the same sites (e.g.
+  `{"Na": 0.5, "K": 0.25}` on Na/K/vacancy sites) let each entry overwrite
+  the sites of the earlier ones, giving 75% Na and no vacancies. Each entry
+  now takes its own sites, the remaining sites get the first unlisted species
+  (here the vacancy), and fractions that add up to more than 1 raise an
+  error. Seeded occupations that list one species per kind of site are
+  unchanged.
+
 - Hop-centered event generation and hop-centered cluster spaces found sites
   by rounding their coordinates (to 1e-4 fractional or 1e-3 Angstrom), so a
   site whose coordinate fell on a rounding boundary was not found: for

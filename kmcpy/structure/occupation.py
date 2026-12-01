@@ -50,33 +50,53 @@ class Occupation:
         """Random occupation with given species fractions.
 
         Each ``species: fraction`` puts ``species`` on that fraction (rounded)
-        of the active sites that allow it, chosen at random; the other sites
-        of that kind get their first allowed species other than ``species``.
+        of the active sites that allow it, chosen at random among the sites
+        no earlier entry took. The remaining sites get their first allowed
+        species that is not listed (e.g. the vacancy when only ``"Na"`` and
+        ``"K"`` are given); sites whose allowed species are all listed (left
+        over from rounding) get the listed species furthest below its target.
         Sites not covered by any entry keep their first allowed species. Use
         ``"X"`` (or ``"Va"``) for vacancies.
 
         Example: ``Occupation.random(lattice, {"Na": 0.75, "P": 0.5}, seed=1)``
         fills 75% of the Na/vacancy sites with Na and half of the Si/P sites
-        with P.
+        with P; on Na/K/vacancy sites, ``{"Na": 0.5, "K": 0.25}`` gives 50% Na,
+        25% K and 25% vacancies.
         """
         allowed = lattice_structure.active_site_order.allowed_species_by_active_site
-        values = [0] * len(allowed)
         rng = np.random.default_rng(seed)
+        tokens = {}
         for species, fraction in fractions.items():
             if not 0.0 <= float(fraction) <= 1.0:
                 raise ValueError(f"Fraction for {species!r} must be between 0 and 1")
-            token = species_label(normalize_species(species))
+            tokens[species_label(normalize_species(species))] = (species, float(fraction))
+        values: list[int | None] = [None] * len(allowed)
+        shortfall = {}
+        for token, (species, fraction) in tokens.items():
             sites = [index for index, states in enumerate(allowed) if token in states]
             if not sites:
                 raise ValueError(f"No active site allows species {species!r}")
-            chosen = set(rng.choice(sites, size=round(float(fraction) * len(sites)), replace=False).tolist())
-            for index in sites:
-                states = allowed[index]
-                values[index] = (
-                    states.index(token)
-                    if index in chosen
-                    else next(state for state, label in enumerate(states) if label != token)
+            count = round(fraction * len(sites))
+            free = [index for index in sites if values[index] is None]
+            if count > len(free):
+                raise ValueError(
+                    f"Fraction for {species!r} needs {count} sites, but only {len(free)} of the "
+                    f"{len(sites)} sites allowing it are left; the fractions add up to more than 1"
                 )
+            for index in rng.choice(free, size=count, replace=False).tolist():
+                values[index] = allowed[index].index(token)
+            shortfall[token] = fraction * len(sites) - count
+        for index, value in enumerate(values):
+            if value is not None:
+                continue
+            states = allowed[index]
+            unlisted = [state for state, label in enumerate(states) if label not in tokens]
+            if unlisted:
+                values[index] = unlisted[0]
+            else:
+                token = max(states, key=lambda label: shortfall[label])
+                shortfall[token] -= 1
+                values[index] = states.index(token)
         return cls(lattice_structure, values)
 
     @classmethod
