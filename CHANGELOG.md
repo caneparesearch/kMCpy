@@ -4,6 +4,18 @@
 
 ### Performance
 
+- KMC runs whole stretches of steps in compiled code (numba) when the model
+  provides a rate kernel through the new `BaseModel.compiled_rates` hook
+  (`CompiledRates`); `CompositeLCEModel` does. A stretch ends at the end of a
+  pass or when the tracker or an attached property is due, so callbacks see
+  the same states as before. The steps use the same random-number stream and
+  arithmetic as the Python loop, and seeded results are identical: a 6x6x6
+  NASICON step takes 3.4 us instead of 39 us (98 us before the change below).
+  Models without a kernel, KMC subclasses that override the step methods,
+  and custom trackers keep the Python loop. The waiting time now uses
+  `math.log` in both loops, the same value as `np.log` except possibly in
+  the last bit on CPUs where NumPy uses its own vectorized `log`.
+
 - Steps are 2.5-3x faster, with identical seeded results (6x6x6 NASICON
   cell, 2,592 events): 98 -> 39 us per step with the LCE model and
   233 -> 75 us with a constant `LocalBarrierModel`.

@@ -32,6 +32,7 @@ API Reference Documentation
     site_energy.rst
     fitter.rst
     report.rst
+    compiled_steps.rst
     config.rst
     kmc.rst
     property.rst

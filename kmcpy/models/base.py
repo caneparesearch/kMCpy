@@ -3,6 +3,7 @@ Base model classes used across kMCpy.
 """
 from abc import ABC, abstractmethod
 import logging
+from typing import Callable, NamedTuple
 
 import numpy as np
 from monty.json import MSONable
@@ -15,6 +16,24 @@ logging.getLogger('pymatgen').setLevel(logging.WARNING)
 
 
 MODEL_FILETYPE = "kmcpy.model_file"
+
+
+class CompiledRates(NamedTuple):
+    """A model's rates as a numba kernel, for KMC steps run in compiled code.
+
+    ``kernel(rates, event_indices, occupations, *arguments)`` must be an
+    ``njit`` function that writes the rate in Hz of each event in
+    ``event_indices`` into ``rates``, giving the same values as
+    ``compute_probabilities``. ``occupations`` is the model's own ``int64``
+    copy of the active-site occupations: the compiled steps swap the hop end
+    sites in it as events happen, copy the result into the ``State``, and
+    then call ``steps_applied(state)`` so the model knows its copy is current.
+    """
+
+    kernel: Callable
+    arguments: tuple
+    occupations: np.ndarray
+    steps_applied: Callable
 SUPPORTED_MODEL_FILETYPES = frozenset({MODEL_FILETYPE})
 
 
@@ -106,6 +125,16 @@ class BaseModel(MSONable, ABC):
         Stateless models can ignore this hook. Stateful external adapters should
         update only the changed sites here so their internal state stays aligned
         with kMCpy's ``State``.
+        """
+        return None
+
+    def compiled_rates(self, *, events, runtime_config, simulation_state) -> "CompiledRates | None":
+        """Return this model's rates as a :class:`CompiledRates` kernel, or ``None``.
+
+        With a kernel, KMC runs whole stretches of steps in compiled code
+        instead of calling ``compute_probabilities`` and ``apply_event`` per
+        step; ``apply_event`` is then not called for those steps. Models
+        without one (the default) run step by step in Python.
         """
         return None
 

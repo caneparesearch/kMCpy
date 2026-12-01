@@ -1,0 +1,117 @@
+"""Compiled KMC steps must give the same results as the Python steps."""
+
+from pathlib import Path
+
+import numpy as np
+import pytest
+
+import kmcpy
+from kmcpy.simulator.compiled_steps import CompiledSteps
+from kmcpy.simulator.kmc import KMC
+from kmcpy.structure import Occupation
+
+FILES = Path(__file__).parent / "files"
+CIF = FILES / "EntryWithCollCode15546_Na4Zr2Si3O12_573K.cif"
+SITE_MAPPING = {"Na": ["Na", "X"], "Zr": "Zr", "Si": ["Si", "P"], "O": "O"}
+EVENTS = dict(cutoffs={("Na+", "Na+"): 4.0, ("Na+", "Si4+"): 4.0}, site="Na1")
+
+
+@pytest.fixture(scope="module")
+def lattice():
+    return kmcpy.LatticeStructure.from_cif(CIF, SITE_MAPPING, primitive=True).make_supercell((2, 2, 1))
+
+
+def _simulation(lattice, model=None, fractions=None, **settings):
+    simulation = kmcpy.Simulation(
+        lattice,
+        events=kmcpy.HopEvents(**EVENTS),
+        model=model or FILES / "input" / "model.json",
+        state=Occupation.random(lattice, fractions or {"Na": 0.75}, seed=2),
+        temperature=573,
+        attempt_frequency=5e12,
+        equilibration_passes=2,
+        kmc_passes=6,
+        random_seed=11,
+        **settings,
+    )
+    return simulation
+
+
+def _run(simulation, tmp_path, compiled, monkeypatch):
+    if not compiled:
+        monkeypatch.setattr(CompiledSteps, "for_kmc", classmethod(lambda cls, kmc: None))
+    kmc = simulation.build()
+    tracker = kmc.run(output_dir=tmp_path)
+    monkeypatch.undo()
+    return kmc, tracker
+
+
+@pytest.mark.integration
+def test_compiled_steps_match_python_steps(lattice, tmp_path, monkeypatch):
+    def record(simulation):
+        # Uneven step and time intervals make the compiled steps stop mid-pass.
+        simulation.attach(lambda state, step, time: list(state.occupations), interval=7, name="occ")
+        simulation.attach(lambda state, step, time: (step, time), time_interval=2e-10, name="clock")
+        return simulation
+
+    results = []
+    for compiled in (False, True):
+        kmc, tracker = _run(record(_simulation(lattice)), tmp_path / str(compiled), compiled, monkeypatch)
+        results.append((kmc, tracker))
+    (python_kmc, python_tracker), (compiled_kmc, compiled_tracker) = results
+
+    assert CompiledSteps.for_kmc(compiled_kmc) is not None
+    assert python_kmc.simulation_state.step == compiled_kmc.simulation_state.step
+    assert python_kmc.simulation_state.time == compiled_kmc.simulation_state.time
+    assert python_kmc.simulation_state.occupations == compiled_kmc.simulation_state.occupations
+    np.testing.assert_array_equal(python_kmc.prob_list, compiled_kmc.prob_list)
+    np.testing.assert_array_equal(python_kmc.prob_cum_list, compiled_kmc.prob_cum_list)
+    assert python_kmc.rng.random() == compiled_kmc.rng.random()
+    np.testing.assert_array_equal(python_tracker.displacement, compiled_tracker.displacement)
+    np.testing.assert_array_equal(python_tracker.hop_counter, compiled_tracker.hop_counter)
+    np.testing.assert_array_equal(
+        python_tracker.mobile_ion_specie_locations, compiled_tracker.mobile_ion_specie_locations
+    )
+    assert python_tracker.results == compiled_tracker.results
+    assert python_tracker.get_property_records() == compiled_tracker.get_property_records()
+    assert len(compiled_tracker.get_property_records("clock")) > 1
+
+
+@pytest.mark.integration
+def test_compiled_steps_raise_when_no_event_can_happen(lattice, tmp_path):
+    kmc = _simulation(lattice, fractions={"Na": 0.0}).build()
+    assert CompiledSteps.for_kmc(kmc) is not None
+    with pytest.raises(RuntimeError, match="No event can happen"):
+        kmc.run(output_dir=tmp_path)
+
+
+@pytest.mark.unit
+def test_python_steps_for_models_and_subclasses_without_a_kernel(lattice):
+    rules = _simulation(lattice, model=kmcpy.LocalBarrierModel.constant_barrier(300.0)).build()
+    assert CompiledSteps.for_kmc(rules) is None
+
+    class CountingKMC(KMC):
+        def update(self, event, dt=0.0, event_index=None):
+            super().update(event, dt=dt, event_index=event_index)
+
+    kmc = _simulation(lattice).build()
+    kmc.__class__ = CountingKMC
+    assert CompiledSteps.for_kmc(kmc) is None
+
+
+@pytest.mark.unit
+def test_python_steps_for_tracker_subclasses(lattice, tmp_path, monkeypatch):
+    import kmcpy.simulator.kmc as kmc_module
+    from kmcpy.simulator.tracker import Tracker
+
+    updates = []
+
+    class RecordingTracker(Tracker):
+        def update(self, event, dt):
+            updates.append(dt)
+            super().update(event, dt)
+
+    monkeypatch.setattr(kmc_module, "Tracker", RecordingTracker)
+    kmc = _simulation(lattice).build()
+    kmc.run(output_dir=tmp_path)
+    assert len(updates) == kmc.simulation_state.step - 2 * kmc._mobile_site_count_for_pass()

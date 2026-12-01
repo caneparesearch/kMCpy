@@ -85,6 +85,15 @@ so most models do not need it. Override it only for a batched implementation,
 and return exactly the same rates in Hz as the per-event method.
 `CompositeLCEModel` does this for plain `LocalClusterExpansion` submodels.
 
+For the largest speedup, a model can also return its rates as a numba kernel
+from `compiled_rates(events=..., runtime_config=..., simulation_state=...)`
+(see `kmcpy.models.base.CompiledRates`). KMC then runs whole stretches of
+steps in compiled code and only returns to Python at the end of a pass or
+when a property is due; `apply_event` is not called for those steps.
+`CompositeLCEModel` provides one, which makes its steps about 30x faster. Models
+without a kernel, including `LocalBarrierModel`, run step by step in Python
+with the same results.
+
 ## Serialization
 
 kMCpy follows Monty-style serialization:

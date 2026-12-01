@@ -377,6 +377,28 @@ class Tracker:
             return float("nan")
         return records[-1].value
 
+    def sampling_schedules(self) -> list[tuple[Optional[int], Optional[float], Optional[float]]]:
+        """``(interval, time_interval, last_trigger_time)`` of everything ``sample_properties`` checks.
+
+        Compiled KMC steps stop at the first step where one of these is due
+        (see ``should_trigger``), so this must follow ``sample_properties``.
+        """
+        schedules = [
+            (self._global_interval, self._global_time_interval, self._last_summary_trigger_time)
+        ]
+        for spec in self._properties.values():
+            if spec.enabled:
+                schedules.append(
+                    (
+                        spec.interval if spec.interval is not None else self._global_interval,
+                        spec.time_interval
+                        if spec.time_interval is not None
+                        else self._global_time_interval,
+                        spec.last_trigger_time,
+                    )
+                )
+        return schedules
+
     def sample_properties(self, step: int, sim_time: float) -> None:
         """Evaluate schedules and execute all attached property callbacks."""
         self._sample_transport_summary(step=step, sim_time=sim_time)

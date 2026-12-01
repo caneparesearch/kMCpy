@@ -5,14 +5,16 @@ particularly for modeling processes in materials such as ion diffusion. The KMC 
 initialization, event handling, rate calculations, and simulation loop for kMC workflows. It supports
 loading input data from various sources, updating system states, and tracking simulation results.
 """
+import math
+
 from pymatgen.core import Structure
-import numba as nb
 import numpy as np
 from kmcpy.simulator.tracker import (
     CallbackExecutionError,  # noqa: F401  re-exported for `from kmcpy.simulator.kmc import ...`
     Tracker,
 )
 from kmcpy.simulator.property import PropertyPlan
+from kmcpy.simulator.compiled_steps import CompiledSteps, cumulative_sum_from
 from kmcpy.callables import accepts_keyword, resolve_callable_reference
 from kmcpy.event import Event, EventLib
 from kmcpy.event.hop import INVALID_STATE, HopStateLookup
@@ -574,9 +576,15 @@ class KMC:
         logger.info("Initial rates and cumulative rates")
         logger.info("Starting Equilibrium ...")
         
+        # Models with a compiled rate kernel run their steps in compiled code;
+        # the Python steps below give the same results.
+        compiled_steps = CompiledSteps.for_kmc(self)
+        logger.info("Steps run in %s", "compiled code" if compiled_steps else "Python")
+
         # Equilibration phase
         for _ in np.arange(config.equilibration_passes):
-            for _ in np.arange(pass_length):
+            done = compiled_steps.run(pass_length) if compiled_steps else 0
+            for _ in range(pass_length - done):
                 event, dt, event_index = self._propose_event()
                 # Keep equilibration out of production time accounting.
                 self._update_after_proposal(event, dt=0.0, event_index=event_index)
@@ -600,7 +608,8 @@ class KMC:
 
         # Main KMC loop
         for current_pass in np.arange(config.kmc_passes):
-            for _ in np.arange(pass_length):
+            done = compiled_steps.run(pass_length, tracker) if compiled_steps else 0
+            for _ in range(pass_length - done):
                 event, dt, event_index = self._propose_event()
                 
                 tracker.update(event, dt)
@@ -616,20 +625,6 @@ class KMC:
 
         tracker.write_results(label=label, output_dir=output_dir)
         return tracker
-
-@nb.njit
-def cumulative_sum_from(values, cumulative, start):
-    """Recompute ``cumulative = np.cumsum(values)`` from index ``start`` on.
-
-    Entries before ``start`` are unchanged when only ``values[start:]``
-    changed. The sums are added in the same order as ``np.cumsum``, so the
-    result is identical to recomputing all of it.
-    """
-    total = cumulative[start - 1] if start > 0 else 0.0
-    for index in range(start, len(values)):
-        total += values[index]
-        cumulative[index] = total
-
 
 def sample_event(prob_cum_list, rng) -> tuple[int, float]:
     """Sample one event index and waiting time from cumulative rates.
@@ -647,7 +642,8 @@ def sample_event(prob_cum_list, rng) -> tuple[int, float]:
     if not total > 0:
         raise RuntimeError(f"No event can happen: the total rate is {total} Hz")
     proposed_event_index = np.searchsorted(prob_cum_list, random_seed * total, side="right")
-    dt = (-1.0 / total) * np.log(random_seed_2)
+    # math.log is the C library log that compiled steps use as well.
+    dt = (-1.0 / total) * math.log(random_seed_2)
     return int(proposed_event_index), float(dt)
 
 

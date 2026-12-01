@@ -1,5 +1,7 @@
 """Tests for caches used on the per-step KMC rate-update path."""
 
+import math
+
 import numpy as np
 import pytest
 
@@ -383,7 +385,7 @@ def test_sample_event_returns_python_scalars_from_the_rng_stream():
     assert event_index == int(
         np.searchsorted(prob_cum_list, first * prob_cum_list[-1], side="right")
     )
-    assert dt == (-1.0 / prob_cum_list[-1]) * np.log(second)
+    assert dt == (-1.0 / prob_cum_list[-1]) * math.log(second)
 
 
 class _FixedDraws:

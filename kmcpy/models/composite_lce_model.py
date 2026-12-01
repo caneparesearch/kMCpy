@@ -13,7 +13,7 @@ from typing import Any, Callable, Mapping, Optional, Sequence, TYPE_CHECKING
 import numpy as np
 
 from kmcpy.callables import accepts_keyword
-from kmcpy.models.base import BaseModel, MODEL_FILETYPE, require_model_type
+from kmcpy.models.base import BaseModel, CompiledRates, MODEL_FILETYPE, require_model_type
 from kmcpy.models.registry import model_class_for_payload
 from kmcpy.models.lce_kernels import LCEKernelInputs, composite_lce_rates
 from kmcpy.models.local_cluster_expansion import LocalClusterExpansion
@@ -483,6 +483,23 @@ class CompositeLCEModel(BaseModel):
             simulation_state=simulation_state,
         )
 
+    def compiled_rates(self, *, events, runtime_config, simulation_state) -> CompiledRates | None:
+        """The batched rate kernel, when ``compute_probabilities`` uses it (see ``BaseModel``)."""
+        evaluator = getattr(self, "_batch_evaluator", None)
+        if (
+            evaluator is None
+            or not evaluator.can_evaluate(self, events, simulation_state)
+            or type(self).compute_probabilities is not CompositeLCEModel.compute_probabilities
+            or type(self).apply_event is not CompositeLCEModel.apply_event
+            or any(
+                type(model).apply_event is not BaseModel.apply_event
+                for model in (self.kra_model, self.site_model)
+                if model is not None
+            )
+        ):
+            return None
+        return evaluator.compiled_rates(runtime_config, simulation_state)
+
     def compute_probability(
         self,
         event: Event,
@@ -908,22 +925,28 @@ class _LCEBatchRateEvaluator:
         self._inputs_key = (objects, runtime, arguments)
         return arguments
 
-    def compute(self, model, *, event_indices, runtime_config, simulation_state) -> np.ndarray:
+    def compiled_rates(self, runtime_config, simulation_state) -> CompiledRates:
         if simulation_state is not self.state or simulation_state.step != self.state_step:
             self._sync_occupations(simulation_state)
-        arguments = self._kernel_arguments(runtime_config)
-        rates = np.empty(len(event_indices), dtype=np.float64)
-        composite_lce_rates(
-            rates,
-            np.asarray(event_indices, dtype=np.int64),
-            self.occupations,
+        arguments = (
             self.from_sites,
             self.to_sites,
             self.hop_codes,
             self.env_offsets,
             self.env_sites,
-            *arguments,
+            *self._kernel_arguments(runtime_config),
         )
+        return CompiledRates(composite_lce_rates, arguments, self.occupations, self._steps_applied)
+
+    def _steps_applied(self, simulation_state) -> None:
+        """Compiled steps updated ``self.occupations`` along with ``simulation_state``."""
+        self.state = simulation_state
+        self.state_step = simulation_state.step
+
+    def compute(self, model, *, event_indices, runtime_config, simulation_state) -> np.ndarray:
+        kernel, arguments, occupations, _ = self.compiled_rates(runtime_config, simulation_state)
+        rates = np.empty(len(event_indices), dtype=np.float64)
+        kernel(rates, np.asarray(event_indices, dtype=np.int64), occupations, *arguments)
         return rates
 
 
