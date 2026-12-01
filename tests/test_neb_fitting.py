@@ -439,6 +439,16 @@ def test_hop_events_take_a_site(lattice):
 
     supercell = lattice.make_supercell((2, 1, 1), in_place=False)
     assert hop_target_labels(lattice, "Na1", 4.0) == ["Na2"]
+    assert lattice.template_structure[lattice.site_index("Na2")].properties["label"] == "Na2"
+    # Every way of naming a site by label reports an unknown label the same way.
+    for lookup in (
+        lambda: lattice.site_index("Na9"),
+        lambda: hop_target_labels(lattice, "Na9", 4.0),
+        lambda: LocalLatticeStructure.from_hop(lattice, ("Na9", "Na2"), 4.0),
+        lambda: CompositeLCEModel.build(lattice, site="Na9", cutoff=4.0),
+    ):
+        with pytest.raises(ValueError, match=r"No site labelled 'Na9'; labels: \[.*'Na1'"):
+            lookup()
     from_site = kmcpy.HopEvents(cutoff=4.0, site="Na1").generate(supercell)
     with pytest.warns(DeprecationWarning, match="use site=start"):
         old = kmcpy.HopEvents(cutoff=4.0, labels=("Na1", "Na2"))

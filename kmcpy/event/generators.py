@@ -799,13 +799,10 @@ def hop_target_labels(lattice_structure: LatticeStructure, site: str, cutoff: fl
     hold a vacancy (so a mobile ion can move there).
     """
     structure = lattice_structure.template_structure
-    starts = [index for index, other in enumerate(structure) if other.properties.get("label") == site]
-    if not starts:
-        labels = sorted({str(other.properties.get("label")) for other in structure})
-        raise ValueError(f"No site labelled {site!r}; labels: {labels}")
+    start = lattice_structure.site_index(site)
     targets = {
         structure[neighbor.index].properties.get("label")
-        for neighbor in structure.get_neighbors(structure[starts[0]], cutoff)
+        for neighbor in structure.get_neighbors(structure[start], cutoff)
         if any(
             species_label(specie) == "X"
             for specie in lattice_structure.allowed_species[neighbor.index] or []

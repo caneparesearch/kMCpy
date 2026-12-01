@@ -65,6 +65,12 @@
 
 ### Added
 
+- `LatticeStructure.site_index(label)` gives the template index of the first
+  site with a CIF label. `HopEvents(site=...)`, `HopEvents(hop=...)`,
+  `CompositeLCEModel.build(...)` and `endpoint_pairs` all look labels up
+  through it, so an unknown label gives the same error everywhere (with the
+  labels that exist).
+
 - `CompositeLCEModel.build(lattice, hop=("Na1", "Na2"), ...)` builds a
   hop-centered model: the sites within `cutoff` of either end, clusters
   grouped by the symmetry of the hop. `fit` reads NEB entries on the

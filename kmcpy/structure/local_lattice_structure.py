@@ -322,11 +322,7 @@ class LocalLatticeStructure(LatticeStructure):
         """
         start_label, end_label = hop
         template = lattice_structure.template_structure
-        starts = [index for index, site in enumerate(template) if site.properties.get("label") == start_label]
-        if not starts:
-            labels = sorted({str(site.properties.get("label")) for site in template})
-            raise ValueError(f"No site labelled {start_label!r}; labels: {labels}")
-        start_site = template[starts[0]]
+        start_site = template[lattice_structure.site_index(start_label)]
         ends = [
             neighbor
             for neighbor in template.get_neighbors(start_site, 2 * cutoff)

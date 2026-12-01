@@ -159,6 +159,14 @@ class LatticeStructure(ABC):
         self.active_site_order = active_site_order
         return self
 
+    def site_index(self, label: str) -> int:
+        """Template index of the first site with CIF label ``label`` (e.g. ``"Na1"``)."""
+        for index, site in enumerate(self.template_structure):
+            if site.properties.get("label") == label:
+                return index
+        labels = sorted({str(site.properties.get("label")) for site in self.template_structure})
+        raise ValueError(f"No site labelled {label!r}; labels: {labels}")
+
     def _active_site_order_or_none(self, supercell_shape) -> "ActiveSiteOrder | None":
         """The active-site order of ``supercell_shape``, or ``None`` if no site can change."""
         if not any(allowed and len(allowed) > 1 for allowed in self.allowed_species):

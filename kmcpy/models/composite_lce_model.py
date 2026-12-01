@@ -853,10 +853,11 @@ class _LCEBatchRateEvaluator:
 
 def _hop_active_sites(lattice_structure, center_label: str, target_labels) -> tuple[int, int]:
     """Active indices of the first ``center_label`` site and its nearest site with a ``target_labels`` label."""
+    lattice_structure.site_index(center_label)  # the label exists
     active = lattice_structure.active_site_order.active_structure()
     labels = [site.properties.get("label") for site in active]
     if center_label not in labels:
-        raise ValueError(f"No active site labelled {center_label!r} in this lattice")
+        raise ValueError(f"The {center_label!r} sites are fixed, so no hop starts there")
     start = labels.index(center_label)
     targets = [index for index, label in enumerate(labels) if label in target_labels and index != start]
     if not targets:

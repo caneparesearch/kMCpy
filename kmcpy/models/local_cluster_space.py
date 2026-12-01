@@ -1080,18 +1080,13 @@ class LocalClusterSpace:
 
 def center_site_index(lattice_structure, center) -> int:
     """Template site index of ``center`` (a CIF label, an index, or None for the first vacancy site)."""
-    structure = lattice_structure.template_structure
     if center is None:
         for index, allowed in enumerate(lattice_structure.allowed_species):
             if allowed and any(species_label(specie) == "X" for specie in allowed):
                 return index
         raise ValueError("No site can hold a vacancy; pass center=...")
     if isinstance(center, str):
-        for index, site in enumerate(structure):
-            if site.properties.get("label") == center:
-                return index
-        labels = sorted({str(site.properties.get("label")) for site in structure})
-        raise ValueError(f"No site labelled {center!r}; labels: {labels}")
+        return lattice_structure.site_index(center)
     return int(center)
 
 
