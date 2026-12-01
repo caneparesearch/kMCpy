@@ -250,6 +250,29 @@ things:
 
 So the full occupation conversion happens once, not every event.
 
+## Interaction Range
+
+After a hop, kMCpy updates only the rates of events that read one of the two
+changed sites. For an LCE barrier, an event reads its own sites and its local
+environment. An external energy change `E_after_hop - E_before_hop` reads every
+site that shares a cluster with one of the event's end sites, which can reach
+past the event cutoff. Tell kMCpy that range with `interaction_cutoff`
+(Angstrom), set to the largest cluster diameter of the external model:
+
+```python
+site_model = SiteEnergyModel(
+    runtime=smol_processor,
+    compute_fn=smol_delta,
+    interaction_cutoff=7.0,  # largest cluster diameter of the smol expansion
+    units="eV",
+)
+```
+
+An event's rate is then updated whenever a site within 7 Angstrom of either end
+site changes. Without `interaction_cutoff`, kMCpy updates an event only when its
+own sites or local environment change, and warns at the start of a run: if the
+external model reaches further, those rates go stale.
+
 ## Smol-Style Example
 
 For smol, keep the smol processor as the runtime object. The delta function
@@ -408,6 +431,8 @@ Before running a simulation, check:
 
 - `compute_fn` returns `E_after_hop - E_before_hop`, not an absolute energy.
 - `units` matches the model output.
+- `interaction_cutoff` is at least the largest cluster diameter of the
+  external model.
 - `site_mapping` covers every kMCpy active site.
 - `state_mapping` or `state_mapping_by_site` covers every state needed by the
   events.

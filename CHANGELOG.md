@@ -12,6 +12,10 @@
   built from a site-to-events table in linear time (they compared every
   pair of events) and are rebuilt when a run starts; models whose rates use
   sites beyond an event's own can widen them with `BaseModel.rate_sites`.
+  `SiteEnergyModel(interaction_cutoff=...)` (Angstrom) does that for external
+  site energies: an event's rate is updated when a site within the cutoff of
+  either end site changes. Without it, kMCpy warns that rates go stale if the
+  external model reaches beyond the event's local environment.
 
 - Event generation places each hop in the supercell by index arithmetic:
   the environment is matched once per unit-cell site, and every neighbour's

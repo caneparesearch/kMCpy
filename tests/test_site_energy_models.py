@@ -443,3 +443,57 @@ def test_string_initial_occupation_is_widened_for_mapped_labels(hop_event):
     state.apply_event(hop_event, dt=0.0)
     model.apply_event(event=hop_event, simulation_state=state)
     assert model.external_occupation.tolist() == ["Vacancy", "O", "Na"]
+
+
+def _chain_event_lib():
+    """Ten Na sites 1 Angstrom apart along a periodic 10 Angstrom axis."""
+    from kmcpy.event import EventLib
+
+    chain = Structure(
+        Lattice.orthorhombic(10.0, 20.0, 20.0),
+        ["Na"] * 10,
+        [[index / 10, 0.0, 0.0] for index in range(10)],
+    )
+    active_site_order = ActiveSiteOrder.from_structure_and_mapping(chain, {"Na": ["Na", "X"]})
+    event_lib = EventLib()
+    event_lib.add_event(Event(mobile_ion_indices=(0, 1), local_env_indices=()))
+    event_lib.add_event(Event(mobile_ion_indices=(3, 4), local_env_indices=()))
+    event_lib.set_index_metadata(active_site_order)
+    return event_lib
+
+
+@pytest.mark.unit
+def test_site_energy_model_interaction_cutoff_widens_rate_sites():
+    event_lib = _chain_event_lib()
+    model = SiteEnergyModel(compute_fn=lambda event: 0.0, interaction_cutoff=2.5)
+
+    rate_sites = model.rate_sites(event_lib)
+
+    # Sites within 2.5 Angstrom of either end site, across the periodic boundary.
+    assert rate_sites == [[0, 1, 2, 3, 8, 9], [1, 2, 3, 4, 5, 6]]
+    # The (3, 4) hop reads site 1, so it is updated after the (0, 1) hop.
+    event_lib.generate_event_dependencies(rate_sites)
+    assert event_lib.get_dependent_events(0) == [0, 1]
+    assert SiteEnergyModel.from_dict(model.as_dict()).interaction_cutoff == 2.5
+
+
+@pytest.mark.unit
+def test_site_energy_model_without_interaction_cutoff_warns_and_keeps_event_sites():
+    event_lib = _chain_event_lib()
+    composite = CompositeLCEModel(
+        kra_model=FixedLCE(200.0),
+        site_model=SiteEnergyModel(compute_fn=lambda event: 0.0),
+    )
+
+    with pytest.warns(UserWarning, match="interaction_cutoff"):
+        rate_sites = composite.rate_sites(event_lib)
+
+    assert rate_sites is None
+    event_lib.generate_event_dependencies(rate_sites)
+    assert event_lib.get_dependent_events(0) == [0]
+
+
+@pytest.mark.unit
+def test_site_energy_model_interaction_cutoff_must_be_positive():
+    with pytest.raises(ValueError, match="positive"):
+        SiteEnergyModel(compute_fn=lambda event: 0.0, interaction_cutoff=0.0)

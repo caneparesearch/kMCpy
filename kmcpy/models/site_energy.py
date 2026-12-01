@@ -6,8 +6,10 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 import logging
 from typing import Any, Optional
+import warnings
 
 import numpy as np
+from pymatgen.core import Lattice, Structure
 
 from kmcpy.callables import (
     call_with_supported_keywords,
@@ -80,6 +82,14 @@ class SiteEnergyModel(BaseModel):
 
     ``apply_fn`` is optional and is called before the cached external
     occupation is updated in place.
+
+    ``interaction_cutoff`` (Angstrom) tells kMCpy how far the external energy
+    reaches: an event's energy change uses the sites within that distance of
+    its two end sites, so its rate is updated when one of them changes. Set it
+    to the largest cluster diameter of the external model. Without it, kMCpy
+    assumes the energy change only uses the event's own sites and
+    ``local_env_indices``, and warns that rates go stale if the external model
+    reaches further.
     """
 
     MODEL_TYPE = "site_energy"
@@ -106,9 +116,15 @@ class SiteEnergyModel(BaseModel):
         active_site_order: ActiveSiteOrder | Mapping[str, Any] | None = None,
         active_site_order_hash: str | None = None,
         units: str = "eV",
+        interaction_cutoff: float | None = None,
         name: str = "SiteEnergyModel",
     ) -> None:
         super().__init__(name=name)
+        if interaction_cutoff is not None and not float(interaction_cutoff) > 0:
+            raise ValueError("SiteEnergyModel interaction_cutoff must be positive (Angstrom)")
+        self.interaction_cutoff = (
+            None if interaction_cutoff is None else float(interaction_cutoff)
+        )
         self.compute_fn = compute_fn
         self.compute_ref = _normalize_optional_ref(compute_ref)
         self.compute_kwargs = dict(compute_kwargs or {})
@@ -208,6 +224,63 @@ class SiteEnergyModel(BaseModel):
         )
         self._validate_event_mappings(event_lib, occupations)
         self._resolve_runtime()
+
+    def rate_sites(self, event_lib):
+        """Active sites each event's energy change uses (see ``BaseModel.rate_sites``).
+
+        With ``interaction_cutoff``: the event's own sites plus every active
+        site within the cutoff of either end site. Without it: ``None`` (the
+        event's own sites and ``local_env_indices``), with a warning.
+        """
+        if self.interaction_cutoff is None:
+            warnings.warn(
+                "SiteEnergyModel has no interaction_cutoff, so an event's rate is "
+                "only updated when its own sites or local environment change. If "
+                "the external energy model reaches beyond the event cutoff, rates "
+                "go stale; set interaction_cutoff (Angstrom) to its largest "
+                "cluster diameter.",
+                UserWarning,
+                stacklevel=2,
+            )
+            return None
+        neighbors = self._active_site_neighbors(event_lib)
+        return [
+            sorted(
+                {
+                    *(int(site) for site in event.mobile_ion_indices),
+                    *(int(site) for site in event.local_env_indices),
+                    *(
+                        neighbor
+                        for site in event.mobile_ion_indices
+                        for neighbor in neighbors[int(site)]
+                    ),
+                }
+            )
+            for event in event_lib.events
+        ]
+
+    def _active_site_neighbors(self, event_lib) -> list[set[int]]:
+        """Active sites within ``interaction_cutoff`` of each active site."""
+        order = self.active_site_order
+        if (order is None or not order.has_geometry) and getattr(
+            event_lib, "index_metadata", None
+        ) is not None:
+            order = ActiveSiteOrder.from_dict(event_lib.index_metadata)
+        if order is None or not order.has_geometry:
+            raise ValueError(
+                "SiteEnergyModel interaction_cutoff needs active-site positions; "
+                "pass active_site_order or use events generated with site_mapping."
+            )
+        active_sites = Structure(
+            Lattice(order.supercell_lattice),
+            ["H"] * order.active_site_count,
+            order.active_site_frac_coords,
+        )
+        centers, points, _, _ = active_sites.get_neighbor_list(self.interaction_cutoff)
+        neighbors = [set() for _ in range(order.active_site_count)]
+        for center, point in zip(centers.tolist(), points.tolist()):
+            neighbors[center].add(point)
+        return neighbors
 
     def _set_active_site_order(self, active_site_order) -> None:
         if active_site_order is None:
@@ -365,6 +438,7 @@ class SiteEnergyModel(BaseModel):
             "active_site_order_hash": self.active_site_order_hash,
             "external_site_order_hash": self.external_site_order_hash,
             "units": self.units,
+            "interaction_cutoff": self.interaction_cutoff,
         }
 
     @classmethod
@@ -389,6 +463,7 @@ class SiteEnergyModel(BaseModel):
             active_site_order=data.get("active_site_order"),
             active_site_order_hash=data.get("active_site_order_hash"),
             units=data.get("units", "eV"),
+            interaction_cutoff=data.get("interaction_cutoff"),
             name=data.get("name", "SiteEnergyModel"),
         )
         stored_external_hash = data.get("external_site_order_hash")
