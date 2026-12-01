@@ -198,6 +198,8 @@ class LocalClusterExpansion(BaseModel):
         "local_environment_signature",
         "local_environment_hash",
         "local_allowed_species",
+        "fixed_species",
+        "fixed_offsets",
         "symmetry_rotations",
         "reference_lattice",
         "hop",

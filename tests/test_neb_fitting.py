@@ -306,6 +306,51 @@ def test_built_model_runs_kmc_and_rejects_other_environments(lattice, model, ent
         kmcpy.Simulation(supercell, events=kmcpy.HopEvents(**NASICON_EVENTS), model=with_center, **run).build()
 
 
+@pytest.mark.integration
+def test_neb_reading_checks_fixed_atoms_to_place_the_environment():
+    from kmcpy.models.local_cluster_space import LocalClusterSpace
+
+    # P2_1/c: the four Li per cell see their environments turned by a screw
+    # axis or glide plane, and only the fixed O atoms tell which way. The
+    # local sites are all Li/vacancy, so a wrong rotation would read empty
+    # positions as vacancies without an error.
+    crystal = Structure.from_spacegroup(
+        "P2_1/c", Lattice.monoclinic(4.0, 4.5, 5.0, 100), ["Li", "O"], [[0.1, 0.2, 0.3], [0.35, 0.6, 0.1]]
+    )
+    lattice = kmcpy.LatticeStructure(crystal, {"Li": ["Li", "X"]})
+    model = CompositeLCEModel.build(lattice, site="Li", cutoff=3.5, cluster_cutoffs={2: 3.5, 3: 3.5})
+    kra = model.kra_model
+    assert set(map(tuple, kra.local_allowed_species)) == {("Li", "X")} and set(kra.fixed_species) == {"O"}
+    restored = LocalClusterSpace.from_dict(kra.cluster_space.as_dict())
+    assert restored.fixed_species == kra.fixed_species and restored.fixed_offsets == kra.fixed_offsets
+    kra.keci = np.random.default_rng(0).normal(size=kra.n_functions)
+    kra.empty_cluster = 0.0
+
+    supercell = lattice.make_supercell((3, 3, 3), in_place=False)
+    events = model.hop_events().generate(supercell)
+    kra.initialize_state(event_lib=events, active_site_order=supercell.active_site_order)
+    positions = supercell.active_site_order.active_structure()
+    rng = np.random.default_rng(1)
+    for event in events.events[::9]:
+        start, end = event.mobile_ion_indices
+        occupations = rng.integers(2, size=supercell.n_active_sites).tolist()
+        occupations[start], occupations[end] = 0, 1  # Li hops into a vacancy
+        initial = Occupation(supercell, occupations).as_structure()
+        moving = next(i for i, site in enumerate(initial) if site.distance(positions[start]) < 1e-6)
+        final = initial.copy()
+        final.replace(moving, initial[moving].species, coords=positions[end].frac_coords)
+        states, direction = kra.match_neb_entry(NEBEntry(initial, final, [0, 0.3, 0]))
+        assert direction == 1
+        read = float(np.dot(kra.keci, kra.correlations(states)))
+        assert read == pytest.approx(kra.compute(simulation_state=State(occupations), event=event), abs=1e-9)
+
+    # Without the O atoms nothing fixes the orientation: the entry is rejected.
+    initial.remove_species(["O"])
+    final.remove_species(["O"])
+    with pytest.raises(ValueError, match="no O atom"):
+        kra.match_neb_entry(NEBEntry(initial, final, [0, 0.3, 0]))
+
+
 @pytest.mark.unit
 def test_site_centered_endpoint_pairs_do_not_vary_the_hop_sites():
     cubic = Structure(Lattice.cubic(3.0), ["Li"], [[0, 0, 0]])

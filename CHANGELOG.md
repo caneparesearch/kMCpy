@@ -358,6 +358,15 @@
 
 ### Fixed
 
+- Reading an NEB entry onto a model's local environment accepted the first
+  symmetry rotation that did not raise. When every local site may be vacant,
+  a rotation that does not fit the hop read empty positions as vacancies and
+  ignored the atoms actually there, without an error: in a P2_1/c Li test
+  crystal, 279 of 648 hops were read wrong. Cluster spaces now record the
+  fixed atoms near the environment (`fixed_species`, `fixed_offsets`, saved
+  in model files), and a rotation is used only if they are found at their
+  rotated positions. Model files without them are read as before.
+
 - `CompositeLCEModel.endpoint_pairs` for a site-centered model varied the two
   hop sites along with the environment, although each pair then sets them
   (ion at the start, vacancy at the end), so every environment was listed

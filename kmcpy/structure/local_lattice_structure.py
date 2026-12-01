@@ -295,6 +295,10 @@ class LocalLatticeStructure(LatticeStructure):
             exclude_center_site=exclude_center_site,
         )
         local.symmetry_rotations = symmetry_rotations(lattice_structure.template_structure)
+        center_coords = local.center_site.coords
+        local.fixed_species, local.fixed_offsets = _fixed_atoms_near(
+            lattice_structure, [center_coords], cutoff, origin=center_coords
+        )
         return local
 
     @classmethod
@@ -362,16 +366,9 @@ class LocalLatticeStructure(LatticeStructure):
         # Fixed atoms near the hop: a rotation is only a symmetry of the hop if
         # it also maps these onto themselves (the variable sites alone can be
         # more symmetric than the crystal).
-        fixed = {}
-        for center in (start_coords, end_coords):
-            for neighbor in template.get_sites_in_sphere(center, cutoff):
-                allowed = lattice_structure.allowed_species[neighbor.index]
-                if allowed and len(allowed) > 1:
-                    continue
-                offset = neighbor.coords - midpoint
-                fixed[tuple(np.round(offset, 4))] = (species_label(neighbor.specie), offset)
-        local.fixed_species = [label for label, _ in fixed.values()]
-        local.fixed_offsets = [offset.tolist() for _, offset in fixed.values()]
+        local.fixed_species, local.fixed_offsets = _fixed_atoms_near(
+            lattice_structure, [start_coords, end_coords], cutoff, origin=midpoint
+        )
         local.hop_operations, local.hop_swaps = local._hop_symmetry(same_ends=start_label == end_label)
         return local
 
@@ -468,6 +465,27 @@ class LocalLatticeStructure(LatticeStructure):
         result = (structure, lookup, active_of)
         self._lookup_cache = (lattice_structure, result)
         return result
+
+
+def _fixed_atoms_near(lattice_structure, centers, cutoff, origin) -> tuple[list[str], list[list[float]]]:
+    """Fixed atoms within ``cutoff`` of any of ``centers``: their species and offsets from ``origin``.
+
+    Placing an environment with a crystal rotation is only right if these land
+    on atoms of the same species too; the variable sites alone can be more
+    symmetric than the crystal.
+    """
+    fixed = {}
+    for center in centers:
+        for neighbor in lattice_structure.template_structure.get_sites_in_sphere(center, cutoff):
+            allowed = lattice_structure.allowed_species[neighbor.index]
+            if allowed and len(allowed) > 1:
+                continue
+            # The same atom can be found from several centers; key it by site and image.
+            fixed[(neighbor.index, tuple(int(n) for n in neighbor.image))] = (
+                species_label(neighbor.specie),
+                (neighbor.coords - origin).tolist(),
+            )
+    return [label for label, _ in fixed.values()], [offset for _, offset in fixed.values()]
 
 
 def _maps_onto_itself(rotated, points, labels, tol: float = 1e-3) -> bool:

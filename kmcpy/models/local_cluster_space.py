@@ -56,7 +56,8 @@ class LocalClusterSpace:
     FIELDS = frozenset({
         "local_lattice_structure", "center_site", "local_env_structure", "basis",
         "local_site_order", "local_environment_signature", "local_environment_hash",
-        "local_allowed_species", "symmetry_rotations", "reference_lattice", "clusters",
+        "local_allowed_species", "fixed_species", "fixed_offsets", "symmetry_rotations",
+        "reference_lattice", "clusters",
         "orbits", "orbit_fingerprints", "basis_site_state_counts", "cluster_site_indices",
         "correlation_basis_indices", "site_basis_values", "correlation_feature_metadata",
         "correlation_fingerprints", "hop", "hop_vector", "hop_operations", "hop_swaps",
@@ -73,6 +74,11 @@ class LocalClusterSpace:
         self.local_environment_hash: str | None = None
         # Allowed species labels of each local site, in local-site order.
         self.local_allowed_species: list[list[str]] | None = None
+        # Fixed atoms near the environment (species, Cartesian offsets from its
+        # center): reading an NEB endpoint with a rotation requires them to be
+        # there too. ``None`` for model files written without them.
+        self.fixed_species: list[str] | None = None
+        self.fixed_offsets: list[list[float]] | None = None
         # Cartesian rotations of the crystal's symmetry (identity first), used
         # to read environments of symmetry-equivalent sites from NEB cells.
         self.symmetry_rotations: list[list[list[float]]] | None = None
@@ -251,7 +257,10 @@ class LocalClusterSpace:
         the orientation of the lattice the model was built on. Each local site
         takes the species of the atom within ``tol`` of it, or the vacancy
         state if there is none. Environments of symmetry-equivalent sites are
-        read through the crystal's symmetry rotations (identity first). Raises
+        read through the crystal's symmetry rotations (identity first); a
+        rotation is used only if the fixed atoms near the environment are
+        found at their rotated positions too, so an empty position is not
+        mistaken for a vacancy because of a wrong rotation or center. Raises
         ``ValueError`` if the structure does not fit the environment there.
         """
         if self.local_allowed_species is None or self.local_env_structure is None:
@@ -260,19 +269,30 @@ class LocalClusterSpace:
                 "sites (built with an older kMCpy). Rebuild it with "
                 "CompositeLCEModel.build(...) to fit NEB entries."
             )
-        offsets = np.asarray(self.local_env_structure.cart_coords, dtype=float)
         rotations = self.symmetry_rotations or [np.eye(3).tolist()]
         error = None
         for rotation in rotations:
             try:
                 return self._read_local_states(
-                    structure, np.asarray(center, dtype=float), offsets @ np.asarray(rotation).T, tol
+                    structure, np.asarray(center, dtype=float), np.asarray(rotation), tol
                 )
             except ValueError as problem:
                 error = error or problem
         raise error
 
-    def _read_local_states(self, structure, center, offsets, tol) -> np.ndarray:
+    def _read_local_states(self, structure, center, rotation, tol) -> np.ndarray:
+        """Local states read with the environment turned by ``rotation`` about ``center``."""
+        fixed_offsets = np.asarray(self.fixed_offsets or [], dtype=float).reshape(-1, 3)
+        for species, offset in zip(self.fixed_species or [], fixed_offsets @ rotation.T):
+            nearby = structure.get_sites_in_sphere(center + offset, tol)
+            found = species_label(min(nearby, key=lambda site: site.nn_distance).specie) if nearby else None
+            if found != species:
+                raise ValueError(
+                    f"no {species} atom within {tol} Angstrom of the fixed {species} at "
+                    f"{np.round(offset, 2).tolist()} from the center"
+                    + (f" (found {found})" if found else "")
+                )
+        offsets = np.asarray(self.local_env_structure.cart_coords, dtype=float) @ rotation.T
         values = []
         for index, (offset, allowed) in enumerate(zip(offsets, self.local_allowed_species)):
             nearby = structure.get_sites_in_sphere(center + offset, tol)
@@ -331,7 +351,6 @@ class LocalClusterSpace:
         path = entry.initial.lattice.get_cartesian_coords(delta)
         midpoint = start + path / 2
         hop_vector = np.asarray(self.hop_vector, dtype=float)
-        offsets = np.asarray(self.local_env_structure.cart_coords, dtype=float)
         rotations = [np.asarray(rotation) for rotation in self.symmetry_rotations or [np.eye(3).tolist()]]
         problems = []
         for direction in (1, -1):
@@ -340,7 +359,7 @@ class LocalClusterSpace:
                     continue
                 for structure in (entry.initial, entry.final):
                     try:
-                        return self._read_local_states(structure, midpoint, offsets @ rotation.T, NEB_SITE_TOLERANCE), direction
+                        return self._read_local_states(structure, midpoint, rotation, NEB_SITE_TOLERANCE), direction
                     except ValueError as error:
                         problems.append(str(error))
         if not problems:
@@ -802,6 +821,8 @@ class LocalClusterSpace:
             [species_label(specie) for specie in local_lattice_structure.allowed_species[int(index)]]
             for index in local_lattice_structure.site_indices
         ]
+        self.fixed_species = getattr(local_lattice_structure, "fixed_species", None)
+        self.fixed_offsets = getattr(local_lattice_structure, "fixed_offsets", None)
         self.symmetry_rotations = getattr(local_lattice_structure, "symmetry_rotations", None) or symmetry_rotations(
             local_lattice_structure.template_structure
         )
@@ -967,6 +988,8 @@ class LocalClusterSpace:
 
         if data.get("local_allowed_species") is not None:
             obj.local_allowed_species = [list(allowed) for allowed in data["local_allowed_species"]]
+        obj.fixed_species = data.get("fixed_species")
+        obj.fixed_offsets = data.get("fixed_offsets")
         obj.symmetry_rotations = data.get("symmetry_rotations")
         if data.get("hop") is not None:
             obj.hop = tuple(data["hop"])
@@ -1025,6 +1048,9 @@ class LocalClusterSpace:
             payload["local_environment_hash"] = self.local_environment_hash
         if self.local_allowed_species is not None:
             payload["local_allowed_species"] = self.local_allowed_species
+        if self.fixed_species is not None:
+            payload["fixed_species"] = list(self.fixed_species)
+            payload["fixed_offsets"] = [list(offset) for offset in self.fixed_offsets]
         if self.symmetry_rotations is not None:
             payload["symmetry_rotations"] = self.symmetry_rotations
         if self.hop is not None:

@@ -29,7 +29,12 @@ lattice; only the local environment around the hop matters.
   in_place=False), ...)` makes NEB endpoints in a larger cell with the right
   orientation and the same atom order in both endpoints.
 - **Symmetry**: environments of symmetry-equivalent sites are read through
-  the crystal's symmetry rotations.
+  the crystal's symmetry rotations. A rotation is used only if the fixed
+  atoms near the environment (e.g. the framework O, Zr, Co) are found at
+  their rotated positions too, so a wrong orientation or a hop of another
+  kind is rejected instead of being read as vacancies. Models saved before
+  kMCpy recorded these atoms are read without this check; rebuild them with
+  `CompositeLCEModel.build(...)` to get it.
 
 `model.kra_model.match_neb_entry(entry)` returns the local occupation and the
 direction for one entry, which helps when an entry is rejected.
