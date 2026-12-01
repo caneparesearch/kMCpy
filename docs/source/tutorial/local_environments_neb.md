@@ -25,7 +25,9 @@ for index, pair in enumerate(pairs):
 - The first argument is the cell of the NEB calculations: the unit cell or a
   supercell. Both endpoints have the same atom order.
 - `variable_species`: species to vary on the local sites; `species_counts`
-  (e.g. `{"Si": 2, "P": 1}`) fixes the composition.
+  (e.g. `{"Si": 2, "P": 1}`) fixes the composition. The two hop sites are set
+  by each pair (ion at the start, vacancy at the end), so they are neither
+  varied nor counted.
 - `max_results`: safety limit on the number of configurations.
 
 kMCpy prepares the ordered endpoints; it does not write VASP inputs or

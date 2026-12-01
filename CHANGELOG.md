@@ -358,6 +358,13 @@
 
 ### Fixed
 
+- `CompositeLCEModel.endpoint_pairs` for a site-centered model varied the two
+  hop sites along with the environment, although each pair then sets them
+  (ion at the start, vacancy at the end), so every environment was listed
+  once per hop-site combination (128 pairs, 32 distinct, for a cubic Li
+  cell). The hop sites are no longer varied, as for hop-centered models, and
+  `species_counts` counts the environment sites only.
+
 - `LatticeStructure` built from partial occupancies makes every site of a
   partially occupied species variable, including sites that are fully
   occupied in the structure, because `site_mapping` is per species. The

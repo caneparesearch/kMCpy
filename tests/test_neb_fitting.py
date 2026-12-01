@@ -306,6 +306,24 @@ def test_built_model_runs_kmc_and_rejects_other_environments(lattice, model, ent
         kmcpy.Simulation(supercell, events=kmcpy.HopEvents(**NASICON_EVENTS), model=with_center, **run).build()
 
 
+@pytest.mark.unit
+def test_site_centered_endpoint_pairs_do_not_vary_the_hop_sites():
+    cubic = Structure(Lattice.cubic(3.0), ["Li"], [[0, 0, 0]])
+    cubic.make_supercell(3)
+    cell = kmcpy.LatticeStructure(cubic, {"Li": ["Li", "X"]})
+    model = CompositeLCEModel.build(cell, site=None, cutoff=3.1, cluster_cutoffs={2: 3.1})
+
+    pairs = model.endpoint_pairs(cell, max_results=200)
+
+    hop = set(pairs[0].mobile_ion_indices)
+    variable = set(pairs[0].metadata["variable_site_indices"])
+    assert not hop & variable and len(variable) == 5  # 6 nearest neighbours minus the hop end
+    distinct = {tuple(int(value) for value in pair.initial_occupation) for pair in pairs}
+    assert len(pairs) == len(distinct) == 2 ** 5
+    # species_counts counts the environment only.
+    assert len(model.endpoint_pairs(cell, species_counts={"Li": 2, "X": 3})) == 10
+
+
 @pytest.mark.integration
 def test_model_records_its_hop_and_generates_matching_events(lattice, model, entries, tmp_path):
     assert model.environment == {"site": "Na1", "cutoff": 4.0}

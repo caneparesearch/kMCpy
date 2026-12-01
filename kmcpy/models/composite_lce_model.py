@@ -234,9 +234,12 @@ class CompositeLCEModel(BaseModel):
         ``lattice_structure`` is the lattice of the model or a supercell of it
         (``make_supercell``). The hop runs from the first site labelled like
         the model's site (or hop start) to its nearest neighbor it can hop
-        to. For a hop-centered model, the varied sites are those within the
-        cutoff of either end, and the cell must be large enough to hold the
-        hop environment without repeating a site.
+        to. The varied sites are the environment's sites that can hold more
+        than one species, without the two hop sites (each pair sets those):
+        for a site-centered model the sites within the cutoff of the start
+        site, for a hop-centered model those within the cutoff of either end
+        (the cell must then hold the hop environment without repeating a
+        site). ``species_counts`` therefore counts the environment only.
         ``enumerate_options`` go to ``LocalEnvironmentEnumerator.enumerate``,
         e.g. ``variable_species=["Si", "P"]``, ``species_counts=...``,
         ``max_results=20``.
@@ -252,21 +255,32 @@ class CompositeLCEModel(BaseModel):
             hop = _hop_active_sites(lattice_structure, start_label, [end_label])
             local = LocalLatticeStructure.from_hop(lattice_structure, (start_label, end_label), env["cutoff"])
             sites = local.sites_of(lattice_structure, *hop)
-            if "variable_site_indices" not in enumerate_options:
-                wanted = enumerate_options.get("variable_species")
-                wanted = None if wanted is None else {species_label(species) for species in wanted}
-                allowed = enumerator.active_lattice_structure.allowed_species
-                enumerate_options["variable_site_indices"] = [
-                    site for site in sites
-                    if allowed[site] and len(allowed[site]) > 1
-                    and (wanted is None or {species_label(species) for species in allowed[site]} & wanted)
-                ]
             # The sphere around the start site holds every site near either end.
             radius = env["cutoff"] + float(np.linalg.norm(local.hop_vector))
-            return enumerator.endpoint_pairs(hop, cutoff=radius, **enumerate_options)
-        targets = hop_target_labels(lattice_structure, env["site"], env["cutoff"])
-        hop = _hop_active_sites(lattice_structure, env["site"], targets)
-        return enumerator.endpoint_pairs(hop, cutoff=env["cutoff"], **enumerate_options)
+        else:
+            targets = hop_target_labels(lattice_structure, env["site"], env["cutoff"])
+            hop = _hop_active_sites(lattice_structure, env["site"], targets)
+            radius = env["cutoff"]
+            sites = [
+                site
+                for site in enumerator.local_site_indices(
+                    hop[0],
+                    radius,
+                    enumerate_options.get("local_site_order"),
+                    enumerate_options.get("exclude_center_site"),
+                )
+                if site not in hop
+            ]
+        if "variable_site_indices" not in enumerate_options:
+            wanted = enumerate_options.get("variable_species")
+            wanted = None if wanted is None else {species_label(species) for species in wanted}
+            allowed = enumerator.active_lattice_structure.allowed_species
+            enumerate_options["variable_site_indices"] = [
+                site for site in sites
+                if allowed[site] and len(allowed[site]) > 1
+                and (wanted is None or {species_label(species) for species in allowed[site]} & wanted)
+            ]
+        return enumerator.endpoint_pairs(hop, cutoff=radius, **enumerate_options)
 
     def fit(
         self,
