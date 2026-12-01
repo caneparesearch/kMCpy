@@ -42,7 +42,11 @@ class LocalEnvironmentEnumeration:
 
 @dataclass(frozen=True)
 class NEBEndpointPair:
-    """Initial and final structures for one mobile-ion hop."""
+    """Initial and final structures for one mobile-ion hop.
+
+    ``initial`` and ``final`` list the same atoms in the same order; only the
+    hopping ion's position differs.
+    """
 
     initial: Structure
     final: Structure
@@ -50,6 +54,64 @@ class NEBEndpointPair:
     final_occupation: BasisOccupation
     mobile_ion_indices: tuple[int, int]
     metadata: dict[str, Any] = field(default_factory=dict)
+
+    def midpoint_structure(self) -> Structure:
+        """The initial structure with the hopping ion halfway along its (minimum-image) hop.
+
+        Two pairs describe the same NEB calculation exactly when their
+        midpoint structures are related by symmetry; a hop and its reverse
+        have the same midpoint.
+        """
+        start = self.initial.frac_coords
+        step = self.final.frac_coords - start
+        moved = np.flatnonzero(np.abs(step).max(axis=1) > 1e-8)
+        if len(moved) != 1:
+            raise ValueError(f"Expected one hopping atom, found {len(moved)}")
+        ion = int(moved[0])
+        hop = step[ion] - np.round(step[ion])
+        midpoint = self.initial.copy()
+        midpoint.replace(ion, midpoint[ion].species, coords=start[ion] + 0.5 * hop)
+        return midpoint
+
+
+# Tolerances for recognizing endpoint pairs as equivalent. The structures are
+# exact lattice configurations, so tight ones only allow true symmetry
+# equivalence (stol is in units of (volume per atom)^(1/3)).
+EQUIVALENT_PAIR_TOLERANCES = dict(ltol=0.01, stol=0.01, angle_tol=0.5)
+
+
+def merge_equivalent_endpoint_pairs(pairs: Sequence[NEBEndpointPair]) -> list[NEBEndpointPair]:
+    """Keep one of each group of symmetry-equivalent endpoint pairs.
+
+    Pairs are equivalent when their :meth:`~NEBEndpointPair.midpoint_structure`
+    match (with ``atommatch``), so the kept pairs are distinct NEB
+    calculations. The first pair of each group is kept, in the original
+    order, with ``metadata["equivalent_pairs"]`` set to the group size.
+    Needs the ``atommatch`` package (``pip install "kmcpy[atommatch]"``).
+    """
+    try:
+        import atommatch
+    except ImportError as exc:
+        raise ImportError(
+            'Merging equivalent endpoint pairs needs atommatch: pip install "kmcpy[atommatch]"'
+        ) from exc
+    if not pairs:
+        return []
+    raw = []
+    for pair in pairs:
+        midpoint = pair.midpoint_structure()
+        raw.append(
+            (midpoint.lattice.matrix, midpoint.frac_coords, [site.specie.Z for site in midpoint])
+        )
+    labels = atommatch.Matcher(**EQUIVALENT_PAIR_TOLERANCES).group_labels(raw)
+    groups: dict[int, list[int]] = {}
+    for index, label in enumerate(labels):
+        groups.setdefault(label, []).append(index)
+    merged = []
+    for members in sorted(groups.values()):
+        first = pairs[members[0]]
+        merged.append(replace(first, metadata={**first.metadata, "equivalent_pairs": len(members)}))
+    return merged
 
 
 class LocalEnvironmentEnumerator:
@@ -198,12 +260,16 @@ class LocalEnvironmentEnumerator:
         mobile_ion_indices: Any | Sequence[int],
         cutoff: float,
         center=None,
+        unique: bool = False,
         **enumerate_kwargs: Any,
     ) -> list[NEBEndpointPair]:
         """Enumerate environments and build one endpoint pair per environment.
 
         ``center`` defaults to the hop's first site; ``enumerate_kwargs`` are
-        passed to :meth:`enumerate`.
+        passed to :meth:`enumerate`. With ``unique=True``, pairs that are the
+        same NEB calculation by symmetry are merged (see
+        :func:`merge_equivalent_endpoint_pairs`; needs ``atommatch``).
+        ``max_results`` limits the enumeration, before pairs are merged.
         """
         resolved_mobile_ion_indices = _mobile_ion_indices(mobile_ion_indices)
         if center is None:
@@ -224,6 +290,8 @@ class LocalEnvironmentEnumerator:
                 "enumeration": dict(environment.metadata),
             }
             endpoint_pairs.append(replace(pair, metadata=metadata))
+        if unique:
+            return merge_equivalent_endpoint_pairs(endpoint_pairs)
         return endpoint_pairs
 
     def local_site_indices(

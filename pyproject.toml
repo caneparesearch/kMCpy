@@ -54,6 +54,7 @@ Documentation = "https://kmcpy.readthedocs.io/"
 dev = [
     "pytest>=9.0", 
     "pytest-cov>=7.0", 
+    "atommatch>=0.1",
 ]
 doc = [
     "sphinx>=7.0",
@@ -63,6 +64,10 @@ doc = [
 ]
 gui = [
     "gooey"
+]
+# Merge symmetry-equivalent NEB endpoint pairs (endpoint_pairs(unique=True)).
+atommatch = [
+    "atommatch>=0.1",
 ]
 # Configuration for setuptools
 [tool.setuptools]

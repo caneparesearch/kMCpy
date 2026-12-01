@@ -228,7 +228,7 @@ class CompositeLCEModel(BaseModel):
             return HopEvents(cutoff=env["cutoff"], hop=tuple(env["hop"]))
         return HopEvents(cutoff=env["cutoff"], site=env["site"])
 
-    def endpoint_pairs(self, lattice_structure, **enumerate_options):
+    def endpoint_pairs(self, lattice_structure, unique: bool = False, **enumerate_options):
         """NEB endpoint pairs for this model's hop, in ``lattice_structure``.
 
         ``lattice_structure`` is the lattice of the model or a supercell of it
@@ -242,7 +242,9 @@ class CompositeLCEModel(BaseModel):
         site). ``species_counts`` therefore counts the environment only.
         ``enumerate_options`` go to ``LocalEnvironmentEnumerator.enumerate``,
         e.g. ``variable_species=["Si", "P"]``, ``species_counts=...``,
-        ``max_results=20``.
+        ``max_results=20``. With ``unique=True`` pairs that are the same NEB
+        calculation by symmetry are merged into one, whose
+        ``metadata["equivalent_pairs"]`` counts them (needs ``atommatch``).
         """
         from kmcpy.structure.local_environment_enumerator import LocalEnvironmentEnumerator
 
@@ -280,7 +282,7 @@ class CompositeLCEModel(BaseModel):
                 if allowed[site] and len(allowed[site]) > 1
                 and (wanted is None or {species_label(species) for species in allowed[site]} & wanted)
             ]
-        return enumerator.endpoint_pairs(hop, cutoff=radius, **enumerate_options)
+        return enumerator.endpoint_pairs(hop, cutoff=radius, unique=unique, **enumerate_options)
 
     def fit(
         self,

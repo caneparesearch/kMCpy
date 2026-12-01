@@ -38,6 +38,22 @@ wheels = [
 ]
 
 [[package]]
+name = "atommatch"
+version = "0.1.0"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "numpy" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/cb/8f/61b287119ca4728241f8e21291a7d0e7c91964ff84c3cf0b3e27dc7e1b54/atommatch-0.1.0.tar.gz", hash = "sha256:1f0466dc9a63afd6b2449daccf871e82c8e23a7863579cfb593f40a050d8ff7d", size = 101057, upload-time = "2026-12-01T19:43:07.506Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/d9/2c/28944186caa553b28ddcbbc3788491e1555e1e72a4cef6278c145964f964/atommatch-0.1.0-cp39-abi3-manylinux2014_aarch64.manylinux_2_17_aarch64.whl", hash = "sha256:c40a6dbe0d279d2852f323f43654a554cee032819d298bf039a6d6d923abbd26", size = 787656, upload-time = "2026-12-01T19:42:58.231Z" },
+    { url = "https://files.pythonhosted.org/packages/ba/48/618e01a79abe785d4fe590d471a2542d8ded009260d2512fc81ef338380a/atommatch-0.1.0-cp39-abi3-manylinux2014_x86_64.manylinux_2_17_x86_64.whl", hash = "sha256:db5ac062271288277eaf8479dc64cba3c40d8da458804ae94ddcd93af0e76b43", size = 814036, upload-time = "2026-12-01T19:42:59.791Z" },
+    { url = "https://files.pythonhosted.org/packages/86/0c/3c7224975e0c8cc73dc661af24f878fa81afccea53e2ed1e955521c4872d/atommatch-0.1.0-cp39-abi3-musllinux_1_2_aarch64.whl", hash = "sha256:3d0988623e2a00a97e31e3c3e05cbdf28c56a5c881b0eb025ce92722082f25f7", size = 966395, upload-time = "2026-12-01T19:43:03.492Z" },
+    { url = "https://files.pythonhosted.org/packages/e4/4e/2e79281781a6ce2bd4bbd0dc38528c425a11ca45cc374a450bd8b6f7dff9/atommatch-0.1.0-cp39-abi3-musllinux_1_2_x86_64.whl", hash = "sha256:7af0ffbb161724cf811a3f8ef064595713e1e18d8b42f0978927a3719d8f8102", size = 1034835, upload-time = "2026-12-01T19:43:04.986Z" },
+    { url = "https://files.pythonhosted.org/packages/30/cf/48c147808a188cb8ffd369abe46f4147555c2cbb8ae4d696f0532d95773a/atommatch-0.1.0-cp39-abi3-win_amd64.whl", hash = "sha256:72f4ee8a1b34f37d4706e848464484ab9ed0b727bf45567a707cd7c877da15bf", size = 666179, upload-time = "2026-12-01T19:43:06.197Z" },
+]
+
+[[package]]
 name = "babel"
 version = "2.18.0"
 source = { registry = "https://pypi.org/simple" }
@@ -604,7 +620,11 @@ dependencies = [
 ]
 
 [package.optional-dependencies]
+atommatch = [
+    { name = "atommatch" },
+]
 dev = [
+    { name = "atommatch" },
     { name = "pytest" },
     { name = "pytest-cov" },
 ]
@@ -622,6 +642,8 @@ gui = [
 
 [package.metadata]
 requires-dist = [
+    { name = "atommatch", marker = "extra == 'atommatch'", specifier = ">=0.1" },
+    { name = "atommatch", marker = "extra == 'dev'", specifier = ">=0.1" },
     { name = "furo", marker = "extra == 'doc'" },
     { name = "gooey", marker = "extra == 'gui'" },
     { name = "monty", specifier = ">=2025.3.3" },
@@ -639,7 +661,7 @@ requires-dist = [
     { name = "sphinx", marker = "extra == 'doc'", specifier = ">=7.0" },
     { name = "sphinx-autodoc-typehints", marker = "extra == 'doc'" },
 ]
-provides-extras = ["dev", "doc", "gui"]
+provides-extras = ["dev", "doc", "gui", "atommatch"]
 
 [[package]]
 name = "llvmlite"

@@ -29,6 +29,12 @@ for index, pair in enumerate(pairs):
   by each pair (ion at the start, vacancy at the end), so they are neither
   varied nor counted.
 - `max_results`: safety limit on the number of configurations.
+- `unique=True`: keep one pair of each set that is the same NEB calculation
+  by symmetry, with `pair.metadata["equivalent_pairs"]` counting the set.
+  High-symmetry hops repeat a lot: for Li hops in a 4x4x1 LiCoO2 cell, 256
+  configurations are 84 distinct calculations. This needs the optional
+  `atommatch` package (`pip install "kmcpy[atommatch]"`); `max_results`
+  applies before pairs are merged.
 
 kMCpy prepares the ordered endpoints; it does not write VASP inputs or
 interpolate images. You can also build NEB cells yourself: only the local

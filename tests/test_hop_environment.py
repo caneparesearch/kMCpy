@@ -406,3 +406,15 @@ def test_neb_entry_of_another_hop_is_rejected(lattice):
     final.translate_sites([0], [0.05, 0, 0])  # a short move that is no Na1-Na2 hop
     with pytest.raises(ValueError, match="not a Na1-Na2 hop"):
         model.kra_model.match_neb_entry(kmcpy.NEBEntry(structure, final, [0, 0.3, 0]))
+
+
+@pytest.mark.integration
+def test_unique_endpoint_pairs_for_identical_site_hops(licoo2):
+    pytest.importorskip("atommatch")
+    label = licoo2.template_structure[0].properties["label"]
+    model = kmcpy.CompositeLCEModel.build(licoo2, hop=(label, label), cutoff=4.0, cluster_cutoffs={2: 6.0, 3: 4.0})
+    cell = licoo2.make_supercell((4, 4, 1), in_place=False)
+    unique = model.endpoint_pairs(cell, unique=True, max_results=1000)
+    # 256 environments, 84 distinct by symmetry (pymatgen finds the same groups).
+    assert len(unique) == 84
+    assert sum(pair.metadata["equivalent_pairs"] for pair in unique) == 256

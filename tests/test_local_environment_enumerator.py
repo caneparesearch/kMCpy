@@ -229,3 +229,56 @@ def test_enumerations_record_their_local_sites():
     )
     assert enumerator.local_site_indices(0, 2.5) == results[0].local_site_indices
 
+
+
+def _cubic_li_pairs(**options):
+    import kmcpy
+
+    cubic = Structure(Lattice.cubic(3.0), ["Li"], [[0, 0, 0]])
+    cubic.make_supercell(3)
+    cell = kmcpy.LatticeStructure(cubic, {"Li": ["Li", "X"]})
+    model = kmcpy.CompositeLCEModel.build(cell, site=None, cutoff=3.1, cluster_cutoffs={2: 3.1})
+    return model.endpoint_pairs(cell, max_results=200, **options)
+
+
+def test_midpoint_structure_puts_the_hopping_ion_halfway():
+    pair = _cubic_li_pairs()[0]
+    midpoint = pair.midpoint_structure()
+    moved = [i for i in range(len(midpoint)) if not np.allclose(midpoint[i].frac_coords, pair.initial[i].frac_coords)]
+    assert len(moved) == 1
+    ion = moved[0]
+    # Halfway between start and end, across the periodic boundary if needed.
+    start, end = pair.initial[ion], pair.final[ion]
+    assert midpoint[ion].distance(start) == pytest.approx(start.distance(end) / 2)
+    assert midpoint[ion].distance(end) == pytest.approx(start.distance(end) / 2)
+
+
+def test_unique_endpoint_pairs_merge_symmetry_equivalent_hops():
+    pytest.importorskip("atommatch")
+    from pymatgen.analysis.structure_matcher import StructureMatcher
+
+    from kmcpy.structure.local_environment_enumerator import EQUIVALENT_PAIR_TOLERANCES
+
+    pairs = _cubic_li_pairs()
+    unique = _cubic_li_pairs(unique=True)
+    # Five varied neighbors (2**5 pairs); the four around the hop axis are
+    # related by its 4-fold rotation and mirrors.
+    assert len(pairs) == 32 and len(unique) == 12
+    assert sum(pair.metadata["equivalent_pairs"] for pair in unique) == 32
+
+    matcher = StructureMatcher(**EQUIVALENT_PAIR_TOLERANCES, primitive_cell=False, scale=False)
+    expected = matcher.group_structures([pair.midpoint_structure() for pair in pairs])
+    assert sorted(len(group) for group in expected) == sorted(
+        pair.metadata["equivalent_pairs"] for pair in unique
+    )
+    # The first pair of each group is kept, in order.
+    kept = [pair.metadata["local_environment_index"] for pair in unique]
+    assert kept == sorted(kept) and kept[0] == 0
+
+
+def test_unique_endpoint_pairs_need_atommatch(monkeypatch):
+    import sys
+
+    monkeypatch.setitem(sys.modules, "atommatch", None)
+    with pytest.raises(ImportError, match=r"kmcpy\[atommatch\]"):
+        _cubic_li_pairs(unique=True)
