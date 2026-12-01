@@ -249,7 +249,11 @@ class LocalEnvironmentEnumerator:
             center_site,
             center_index,
         )
-        return tuple(int(site_info[2]) for site_info in local_env_sites)
+        indices = tuple(int(site_info[2]) for site_info in local_env_sites)
+        if order.exclude_center_site and center_index is not None:
+            # In this cell a periodic image of the center is the center site itself.
+            indices = tuple(index for index in indices if index != center_index)
+        return indices
 
     def _base_occupation(
         self,

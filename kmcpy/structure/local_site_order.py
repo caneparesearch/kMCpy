@@ -45,8 +45,10 @@ class LocalSiteOrder(MSONable):
     - whether a site matching the supplied center is removed from the vector.
 
     If the center is an active-site index, ``exclude_center_site=True`` removes
-    that exact site. If the center is a fractional coordinate, it removes a real
-    site only when one lies within ``center_match_tolerance`` of that coordinate.
+    that exact site, but not its periodic images: an image one cell away is
+    another site of the simulated supercell. If the center is a fractional
+    coordinate, it removes a real site only when one lies within
+    ``center_match_tolerance`` of that coordinate.
     """
 
     name: str
@@ -158,10 +160,8 @@ class LocalSiteOrder(MSONable):
         return self.sort_local_env_sites(local_env_sites)
 
     def _is_center_site(self, site_info, center_site, center_index) -> bool:
-        site, site_index = site_info[0], site_info[2]
-        if center_index is not None and int(site_index) == int(center_index):
-            return True
-        return np.linalg.norm(site.coords - center_site.coords) <= self.center_match_tolerance
+        """Whether a site is the center itself (by position, so periodic images are kept)."""
+        return np.linalg.norm(site_info[0].coords - center_site.coords) <= self.center_match_tolerance
 
     def _sort_key(self, site: Any) -> tuple[Any, ...]:
         values: list[Any] = []

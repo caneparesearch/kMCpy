@@ -12,6 +12,17 @@ from pymatgen.core import Structure
 
 _DATA_DIR = Path(__file__).resolve().parent
 
+#: Sites up to this far (Angstrom) beyond a cutoff still count as within it.
+#: It matches pymatgen's sphere searches (``get_sites_in_sphere``,
+#: ``get_neighbors``), so a site exactly at the cutoff (e.g. a periodic image
+#: one cell length away) is in every local environment or in none.
+CUTOFF_TOL = 1e-8
+
+
+def within_cutoff(distance: float, cutoff: float) -> bool:
+    """Whether a site at ``distance`` is inside a local environment of radius ``cutoff``."""
+    return distance <= cutoff + CUTOFF_TOL
+
 
 def prepare_cutoff_neighbor_lookup(
     cutoff_dict: dict[tuple[str, str], float] | None,
@@ -67,7 +78,7 @@ def get_cutoff_neighbor_info(
             neighbor.species_string,
             0.0,
         )
-        if distance < cutoff:
+        if within_cutoff(distance, cutoff):
             info = _neighbor_base_info(structure, neighbor)
             _copy_kmc_site_metadata(structure, neighbor, info)
             neighbor_info.append(info)
@@ -136,6 +147,8 @@ def prepare_range_cutoff_neighbor_lookup_from_preset(preset: str) -> dict[str, A
 
 
 __all__ = [
+    "CUTOFF_TOL",
+    "within_cutoff",
     "get_cutoff_neighbor_info",
     "get_range_cutoff_neighbor_info",
     "prepare_cutoff_neighbor_lookup",

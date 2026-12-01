@@ -6,6 +6,7 @@ from typing import List, Dict, Any
 from kmcpy.structure.lattice_structure import LatticeStructure
 from kmcpy.structure.active_site_order import ActiveSiteOrder
 from kmcpy.structure.cluster import Cluster, ClusterMatcher
+from kmcpy.structure.neighbors import within_cutoff
 from kmcpy.structure.species import species_label
 from kmcpy.structure.sites import PeriodicSiteLocator
 from kmcpy.structure.local_site_order import (
@@ -122,6 +123,10 @@ class LocalLatticeStructure(LatticeStructure):
         self.site_indices = [site[2] for site in local_env_sites]
         
         local_env_structure_sites = [site[0] for site in local_env_sites]
+        if not local_env_structure_sites:
+            raise ValueError(
+                f"No active site within {cutoff} Angstrom of the center; use a larger cutoff."
+            )
 
         local_env_structure = Molecule.from_sites(local_env_structure_sites)
         local_env_structure.translate_sites(np.arange(0, len(local_env_structure), 1).tolist(), -1 * self.center_site.coords)
@@ -348,7 +353,7 @@ class LocalLatticeStructure(LatticeStructure):
             coords = offset + midpoint
             to_start = np.linalg.norm(coords - start_coords)
             to_end = np.linalg.norm(coords - end_coords)
-            if min(to_start, to_end) < 1e-3 or min(to_start, to_end) > cutoff:
+            if min(to_start, to_end) < 1e-3 or not within_cutoff(min(to_start, to_end), cutoff):
                 continue
             kept.append(position)
         local.structure = Molecule.from_sites([local.structure[position] for position in kept])

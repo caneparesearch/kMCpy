@@ -260,6 +260,27 @@ def test_hop_events_do_not_depend_on_how_positions_round(x):
 
 
 @pytest.mark.unit
+def test_site_environment_keeps_center_images_and_sites_at_the_cutoff(licoo2):
+    # Simple cubic Li (a = 3 Angstrom): the six neighbours are periodic images
+    # of the one Li site, exactly at the 3 Angstrom cutoff. The model (built on
+    # the unit cell) and the events (in a supercell) must both list them.
+    cubic = Structure(Lattice.cubic(3.0), ["Li"], [[0, 0, 0]])
+    lattice = kmcpy.LatticeStructure(cubic, {"Li": ["Li", "X"]})
+    model = kmcpy.CompositeLCEModel.build(lattice, site=None, cutoff=3.0, cluster_cutoffs={2: 3.0})
+    assert len(model.kra_model.local_env_structure) == 6
+    supercell = lattice.make_supercell(4, in_place=False)
+    events = model.hop_events().generate(supercell)
+    assert {len(event.local_env_indices) for event in events.events} == {6}
+    model.kra_model.cluster_space.check_events(events, supercell.active_site_order)
+
+    # LiCoO2 has one Li per cell, so its six in-plane Li neighbours are images too.
+    li = kmcpy.CompositeLCEModel.build(licoo2, site=None, cutoff=3.0, cluster_cutoffs={2: 3.0})
+    assert len(li.kra_model.local_env_structure) == 6
+    with pytest.raises(ValueError, match="No active site within 2.0 Angstrom"):
+        kmcpy.CompositeLCEModel.build(licoo2, site=None, cutoff=2.0)
+
+
+@pytest.mark.unit
 def test_periodic_site_locator_matches_by_distance_across_the_boundary():
     from kmcpy.structure.sites import PeriodicSiteLocator
 

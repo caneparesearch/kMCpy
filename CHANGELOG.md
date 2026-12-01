@@ -372,6 +372,22 @@
 
 ### Fixed
 
+- A site-centered model and its events could list different local sites, so
+  the simulation stopped with "Event 0 has 16 local sites but the model
+  expects 14", or the model could not be built at all. Two rules differed:
+  - The model left out periodic images of the center site (in the unit cell
+    they have the center's index), but in the simulated supercell they are
+    other sites. The model now removes only the center itself. In LiCoO2,
+    where the six in-plane Li neighbours are images of the one Li site, a
+    site-centered model could not be built before ("You need at least 1 site
+    to make a Molecule").
+  - Events left out sites exactly at the cutoff, which the model and
+    hop-centered environments included. Every local environment now includes
+    them (`kmcpy.structure.neighbors.within_cutoff`, matching pymatgen's
+    sphere search).
+  NASICON events and models are unchanged. An empty local environment now
+  says "No active site within ... of the center; use a larger cutoff".
+
 - `LatticeStructure.make_supercell()` (in place) failed for a lattice without
   variable sites, after it had already changed `supercell_shape`. It now
   works like the constructor and `in_place=False` (no active-site order;
