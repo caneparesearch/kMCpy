@@ -17,86 +17,16 @@ import numba as nb
 import numpy as np
 
 from kmcpy.event.hop import DEFAULT_HOP_STATE_CODES
-from kmcpy.models.base import BaseModel, CompiledRates
+from kmcpy.models.base import CompiledRates
+from kmcpy.simulator.rate_sums import cumulative_sum_from, select_from_rate_tree, update_rate_tree
+from kmcpy.simulator.tracker import Tracker
 
 if TYPE_CHECKING:
     from kmcpy.simulator.kmc import KMC
-    from kmcpy.simulator.tracker import Tracker
 
 STATUS_DONE = 0
 STATUS_NO_RATE = 1
 STATUS_UNTRACKED_ION = 2
-
-
-@nb.njit
-def cumulative_sum_from(values, cumulative, start):
-    """Recompute ``cumulative = np.cumsum(values)`` from index ``start`` on.
-
-    Entries before ``start`` are unchanged when only ``values[start:]``
-    changed. The sums are added in the same order as ``np.cumsum``, so the
-    result is identical to recomputing all of it.
-    """
-    total = cumulative[start - 1] if start > 0 else 0.0
-    for index in range(start, len(values)):
-        total += values[index]
-        cumulative[index] = total
-
-
-@nb.njit
-def build_rate_tree(rates):
-    """Return a binary tree of partial sums of ``rates``.
-
-    Leaves ``tree[size + i]`` hold the rates (``size`` is the smallest power
-    of two not below ``len(rates)``, extra leaves are 0), every node holds
-    the sum of its two children, and ``tree[1]`` is the total. A changed rate
-    then updates one path to the root instead of all later cumulative sums.
-    """
-    size = 1
-    while size < len(rates):
-        size *= 2
-    tree = np.zeros(2 * size, dtype=np.float64)
-    for index in range(len(rates)):
-        tree[size + index] = rates[index]
-    for node in range(size - 1, 0, -1):
-        tree[node] = tree[2 * node] + tree[2 * node + 1]
-    return tree
-
-
-@nb.njit
-def update_rate_tree(tree, rates, indices):
-    """Copy ``rates[indices]`` into the leaves of ``tree`` and recompute their ancestors.
-
-    Each node is recomputed from its children, so the tree depends only on
-    the current rates, not on the order of earlier updates.
-    """
-    size = len(tree) // 2
-    for index in indices:
-        tree[size + index] = rates[index]
-    for index in indices:
-        node = (size + index) // 2
-        while node >= 1:
-            tree[node] = tree[2 * node] + tree[2 * node + 1]
-            node //= 2
-
-
-@nb.njit
-def select_from_rate_tree(tree, target):
-    """Index of the event whose share of the summed rates contains ``target``.
-
-    Walks down from the root, never into a subtree whose rates are all zero,
-    so an event with zero rate is never picked even when rounding puts
-    ``target`` on a boundary.
-    """
-    size = len(tree) // 2
-    node = 1
-    while node < size:
-        left = tree[2 * node]
-        if tree[2 * node + 1] == 0.0 or (target < left and left > 0.0):
-            node = 2 * node
-        else:
-            target -= left
-            node = 2 * node + 1
-    return node - size
 
 
 @nb.njit
@@ -246,18 +176,10 @@ class CompiledSteps:
     def for_kmc(cls, kmc: "KMC") -> "CompiledSteps | None":
         """Compiled steps for ``kmc``, or ``None`` when its steps must run in Python.
 
-        That is the case when the model has no compiled kernel, when an event
-        does not have exactly two end sites, or when a subclass changes how
-        KMC steps work.
+        That is the case when the model has no compiled kernel or an event
+        does not have exactly two end sites. ``KMC`` itself checks that its
+        step methods are not replaced.
         """
-        from kmcpy.simulator.kmc import KMC
-
-        kmc_type = type(kmc)
-        if any(
-            getattr(kmc_type, name) is not getattr(KMC, name)
-            for name in ("propose", "update", "_propose_event", "_update_after_proposal", "_apply_model_event")
-        ):
-            return None
         events = kmc.event_lib.events
         if not events or any(len(event.mobile_ion_indices) != 2 for event in events):
             return None
@@ -267,10 +189,7 @@ class CompiledSteps:
 
     @staticmethod
     def _rate_kernel(kmc: "KMC") -> CompiledRates | None:
-        compiled_rates = getattr(getattr(kmc, "model", None), "compiled_rates", None)
-        if getattr(compiled_rates, "__func__", BaseModel.compiled_rates) is BaseModel.compiled_rates:
-            return None
-        return compiled_rates(
+        return kmc.model.compiled_rates(
             events=kmc.event_lib.events,
             runtime_config=kmc.config.runtime_config,
             simulation_state=kmc.simulation_state,
@@ -281,8 +200,8 @@ class CompiledSteps:
         if self._hop_displacement is None or self._hop_displacement[0] is not tracker:
             values = np.empty((len(self.from_sites), 2, 3), dtype=np.float64)
             for index, event in enumerate(self.kmc.event_lib.events):
-                values[index, 0] = tracker._wrapped_hop_displacement(event, 1)
-                values[index, 1] = tracker._wrapped_hop_displacement(event, -1)
+                values[index, 0] = tracker.hop_displacement(event, 1)
+                values[index, 1] = tracker.hop_displacement(event, -1)
             self._hop_displacement = (tracker, values)
         return self._hop_displacement[1]
 
@@ -296,8 +215,6 @@ class CompiledSteps:
         in Python (the model stopped offering a kernel, or the tracker is not
         a plain ``Tracker``).
         """
-        from kmcpy.simulator.tracker import Tracker
-
         if tracker is not None and type(tracker) is not Tracker:
             return 0  # the compiled steps update a Tracker's arrays directly
         kmc = self.kmc
@@ -340,8 +257,8 @@ class CompiledSteps:
                 kmc.rng,
                 occupations,
                 kmc.prob_list,
-                kmc.prob_cum_list if kmc.prob_cum_list is not None else empty_float,
-                kmc.rate_tree if kmc.rate_tree is not None else empty_float,
+                kmc.rate_sums.cumulative,
+                kmc.rate_sums.tree,
                 self.dependency_offsets,
                 self.dependencies,
                 self.first_dependency,
@@ -358,8 +275,6 @@ class CompiledSteps:
             )
             self._write_back(state, occupations, executed[:done], time, step)
             compiled.steps_applied(state)
-            if tracker is not None:
-                tracker._ion_at_site = None  # locations changed in place
             done_total += done
             if status == STATUS_NO_RATE:
                 raise RuntimeError(f"No event can happen: the total rate is {total} Hz")

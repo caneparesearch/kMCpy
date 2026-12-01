@@ -6,13 +6,14 @@ scientific quantity you need.
 
 ## What kMC Needs
 
-The simulator needs a rate model with:
+The simulator needs a subclass of `kmcpy.models.BaseModel` with:
 
 ```python
 compute_probability(event=event, runtime_config=runtime_config, simulation_state=state)
 ```
 
-The method should return an event rate in Hz. It can use the current
+`BaseModel` supplies default versions of the optional hooks below, which kMC
+calls on every model. The method should return an event rate in Hz. It can use the current
 occupations from `simulation_state.occupations` and the event endpoints from
 `event.mobile_ion_indices`.
 

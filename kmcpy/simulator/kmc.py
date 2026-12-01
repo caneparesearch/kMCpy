@@ -5,23 +5,17 @@ particularly for modeling processes in materials such as ion diffusion. The KMC 
 initialization, event handling, rate calculations, and simulation loop for kMC workflows. It supports
 loading input data from various sources, updating system states, and tracking simulation results.
 """
-import math
-
 from pymatgen.core import Structure
 import numpy as np
+from kmcpy.models.base import BaseModel
 from kmcpy.simulator.tracker import (
     CallbackExecutionError,  # noqa: F401  re-exported for `from kmcpy.simulator.kmc import ...`
     Tracker,
 )
 from kmcpy.simulator.property import PropertyPlan
-from kmcpy.simulator.compiled_steps import (
-    CompiledSteps,
-    build_rate_tree,
-    cumulative_sum_from,
-    select_from_rate_tree,
-    update_rate_tree,
-)
-from kmcpy.callables import accepts_keyword, resolve_callable_reference
+from kmcpy.simulator.compiled_steps import CompiledSteps
+from kmcpy.simulator.rate_sums import RateSums
+from kmcpy.callables import resolve_callable_reference
 from kmcpy.event import Event, EventLib
 from kmcpy.event.hop import INVALID_STATE, HopStateLookup
 import logging
@@ -31,7 +25,6 @@ from typing import TYPE_CHECKING, Any, Callable, Optional
 if TYPE_CHECKING:
     from kmcpy.simulator.config import Configuration
     from kmcpy.simulator.state import State
-    from kmcpy.models.base import BaseModel
 
 logger = logging.getLogger(__name__) 
 logging.getLogger('numba').setLevel(logging.WARNING)
@@ -72,7 +65,18 @@ class KMC:
         logger.info(get_logo())
         logger.info("Initializing kMC calculations ...")
 
-        self._ensure_property_state()
+        if not isinstance(model, BaseModel):
+            raise TypeError(
+                f"model must be a kmcpy BaseModel, not {type(model).__name__}; "
+                "subclass BaseModel to get its default hooks"
+            )
+
+        # Properties to record; attach() and friends edit this plan, and the
+        # tracker of a running simulation (_active_tracker) follows it.
+        self.property_plan = PropertyPlan()
+        self._active_tracker: Optional[Tracker] = None
+        # Random numbers for picking events; seeded by run().
+        self.rng: np.random.Generator | None = None
         
         # Store configuration
         self.config = config
@@ -101,14 +105,18 @@ class KMC:
         else:
             raise ValueError("State must be provided for clean architecture")
 
-        self._initialize_model_state()
+        # Let stateful models build their caches once.
+        self.model.initialize_state(
+            simulation_state=self.simulation_state,
+            event_lib=self.event_lib,
+            structure=self.structure,
+            config=self.config,
+            active_site_order=self.active_site_order,
+        )
 
         # Events whose rates change after each event: those using its end
         # sites (plus any sites the model's rates use beyond the events' own).
-        rate_sites = getattr(self.model, "rate_sites", None)
-        self.event_lib.generate_event_dependencies(
-            rate_sites(self.event_lib) if callable(rate_sites) else None
-        )
+        self.event_lib.generate_event_dependencies(self.model.rate_sites(self.event_lib))
 
         # Calculate initial event rates from runtime configuration and state.
         logger.info("Initializing event rates...")
@@ -123,14 +131,8 @@ class KMC:
                 simulation_state=self.simulation_state
             )
         
-        # Rates are summed either in a tree of partial sums (rate_tree) or as
-        # a running total (prob_cum_list, which reproduces kMCpy 0.3 runs).
-        self.rate_tree = None
-        self.prob_cum_list = None
-        if self.config.runtime_config.rate_sum == "tree":
-            self.rate_tree = build_rate_tree(self.prob_list)
-        else:
-            self.prob_cum_list = np.cumsum(self.prob_list)
+        # Sums of the rates, for picking events (see RateSums).
+        self.rate_sums = RateSums(self.prob_list, self.config.runtime_config.rate_sum)
         
         logger.info(f"Event dependency matrix with {len(self.event_lib)} events")
         logger.info(f"Hopping rates: {self.prob_list}")
@@ -144,49 +146,17 @@ class KMC:
 
         logger.info("kMC initialization complete!")
 
-    def _initialize_model_state(self) -> None:
-        """Let stateful models initialize external occupancy/cache state once."""
-        initialize_state = getattr(self.model, "initialize_state", None)
-        if callable(initialize_state):
-            kwargs = {
-                "simulation_state": self.simulation_state,
-                "event_lib": self.event_lib,
-                "structure": self.structure,
-                "config": self.config,
-            }
-            if self.active_site_order is not None and accepts_keyword(
-                initialize_state,
-                "active_site_order",
-            ):
-                kwargs["active_site_order"] = self.active_site_order
-            initialize_state(**kwargs)
-
-    def _apply_model_event(self, event: Event) -> None:
-        """Let stateful models commit an accepted event after State updates."""
-        apply_event = getattr(self.model, "apply_event", None)
-        if callable(apply_event):
-            apply_event(event=event, simulation_state=self.simulation_state)
-
-    def _ensure_property_state(self) -> None:
-        """Initialize the KMC property plan if missing."""
-        if not hasattr(self, "property_plan"):
-            self.property_plan = PropertyPlan()
-        if not hasattr(self, "_active_tracker"):
-            self._active_tracker: Optional[Tracker] = None
-
     def _configure_properties_from_runtime_config(self, runtime_config: Any) -> None:
         """Apply runtime property controls from configuration."""
-        self._ensure_property_state()
-
-        interval = getattr(runtime_config, "property_sampling_interval", None)
-        time_interval = getattr(runtime_config, "property_sampling_time_interval", None)
+        interval = runtime_config.property_sampling_interval
+        time_interval = runtime_config.property_sampling_time_interval
         if interval is not None or time_interval is not None:
             self.set_property_frequency(interval=interval, time_interval=time_interval)
 
-        for property_name, enabled in getattr(runtime_config, "builtin_property_enabled", {}).items():
+        for property_name, enabled in runtime_config.builtin_property_enabled.items():
             self.set_property_enabled(property_name, bool(enabled))
 
-        for callback_spec in getattr(runtime_config, "property_callbacks", []):
+        for callback_spec in runtime_config.property_callbacks:
             callback_ref = callback_spec["callable"]
             callback_func = resolve_callable_reference(callback_ref)
             self.attach(
@@ -278,8 +248,7 @@ class KMC:
         try:
             logger.info("Rates:")
             logger.info(self.prob_list)
-            logger.info("Cumulative rate fractions:")
-            logger.info(self.prob_cum_list / sum(self.prob_list))
+            logger.info("Total rate: %s Hz", self.rate_sums.total)
         except Exception:
             pass
 
@@ -295,7 +264,6 @@ class KMC:
             interval: Global event-step interval.
             time_interval: Global simulation-time interval.
         """
-        self._ensure_property_state()
         self.property_plan.set_frequency(
             interval=interval,
             time_interval=time_interval,
@@ -333,7 +301,6 @@ class KMC:
         Returns:
             str: The callback name used for registration.
         """
-        self._ensure_property_state()
         callback_name = self.property_plan.attach(
             func,
             interval=interval,
@@ -361,7 +328,6 @@ class KMC:
 
     def detach(self, name: str) -> None:
         """Detach a previously attached custom property callback."""
-        self._ensure_property_state()
         self.property_plan.detach(name)
 
         if self._active_tracker is not None:
@@ -369,24 +335,20 @@ class KMC:
 
     def clear_attachments(self) -> None:
         """Remove all attached custom property callbacks."""
-        self._ensure_property_state()
         self.property_plan.clear_attachments()
         if self._active_tracker is not None:
             self._active_tracker.clear_attachments()
 
     def list_attachments(self) -> list[str]:
         """Return names of currently attached custom property callbacks."""
-        self._ensure_property_state()
         return self.property_plan.list_attachments()
 
     def list_property_calculations(self) -> dict[str, list[str]]:
         """Return enabled/disabled built-ins and currently attached callbacks."""
-        self._ensure_property_state()
         return self.property_plan.list_property_calculations()
 
     def set_property_enabled(self, name: str, enabled: bool) -> None:
         """Enable or disable a built-in summary field or attached callback."""
-        self._ensure_property_state()
         self.property_plan.set_property_enabled(name, bool(enabled))
 
         if self._active_tracker is not None:
@@ -394,32 +356,22 @@ class KMC:
 
     def _configure_tracker_properties(self, tracker: Tracker, pass_length: int) -> None:
         """Apply the KMC property plan to a tracker instance."""
-        self._ensure_property_state()
         tracker.apply_property_plan(
             self.property_plan,
             default_interval=max(pass_length, 1),
         )
 
-    def propose(
-        self,
-        events: list,
-    ) -> tuple[Event, float, int]:
-        """Propose a new event to be updated by update().
+    def propose(self, events: list) -> tuple[Event, float, int]:
+        """Pick the next event in proportion to its rate.
 
         Args:
-            events (list): List of events.
+            events (list): The event library's events.
 
         Returns:
-            tuple[Event, float, int]: The chosen event, the time for this event to occur, and the event index.
+            tuple[Event, float, int]: The event, its waiting time in s, and its index.
         """
-        rate_tree = getattr(self, "rate_tree", None)
-        if rate_tree is not None:
-            proposed_event_index, dt = sample_event_from_tree(rate_tree, self.rng)
-        else:
-            proposed_event_index, dt = sample_event(prob_cum_list=self.prob_cum_list, rng=self.rng)
-        event = events[proposed_event_index]
-        return event, dt, proposed_event_index
-    
+        event_index, dt = self.rate_sums.pick(self.rng)
+        return events[event_index], dt, event_index
 
     def update(
         self,
@@ -427,76 +379,39 @@ class KMC:
         dt: float = 0.0,
         event_index: int | None = None,
     ) -> None:
-        """
-        Updates the system state and event rates after an event occurs.
-        
-        This method delegates state management to State, following clean
-        architecture principles with single responsibility and separation of concerns.
-        
-        This method performs the following steps:
-        1. Delegates occupation updates to State.apply_event()
-        2. Automatically finds the event index in the event library
-        3. Identifies all events that need rate updates using EventLib
-        4. Recalculates rates for affected events
-        5. Updates the cumulative rate list for event selection
+        """Apply an event: update the state and the rates of the events it affects.
+
+        The ``State`` swaps the hop's end sites and advances time by ``dt``,
+        the model commits the event (``apply_event``), and the events that
+        depend on it get new rates.
 
         Args:
-            event: The event object that has just occurred.
-            dt (float, optional): Time increment for this event. Used for state tracking.
-            event_index: Index of ``event`` in ``self.event_lib``. If omitted,
-                the index is resolved by equality for direct/backward-compatible
-                calls.
-            
-        Side Effects:
-            Modifies occupation state and rate lists via State delegation.
+            event: The event that happened.
+            dt: Its waiting time in s (0 during equilibration).
+            event_index: Index of ``event`` in ``self.event_lib``; looked up
+                when omitted.
         """
         self.simulation_state.apply_event(event, dt)
+        # Keep model-side state, such as external CE occupancy caches,
+        # aligned with the accepted event before future rates use it.
+        self.model.apply_event(event=event, simulation_state=self.simulation_state)
 
-        # Keep optional model-side state, such as external CE occupancy caches,
-        # aligned with the accepted KMC event before future rates use it.
-        self._apply_model_event(event)
-        
         if event_index is None:
             event_index = self.event_lib.events.index(event)
-        
-        # Use EventLib to get dependent events
-        events_to_be_updated = self.event_lib.get_dependent_events(event_index)
-        
-        # Update rates for dependent events using configured model.
-        events = self.event_lib.events
-        runtime_config = self.config.runtime_config
-        simulation_state = self.simulation_state
-        compute_probabilities = getattr(self.model, "compute_probabilities", None)
-        if compute_probabilities is not None:
-            if events_to_be_updated:
-                self.prob_list[events_to_be_updated] = compute_probabilities(
-                    events=events,
-                    event_indices=events_to_be_updated,
-                    runtime_config=runtime_config,
-                    simulation_state=simulation_state,
-                )
-        else:
-            compute_probability = self.model.compute_probability
-            for e_index in events_to_be_updated:
-                self.prob_list[e_index] = compute_probability(
-                    event=events[e_index],
-                    runtime_config=runtime_config,
-                    simulation_state=simulation_state,
-                )
-        if len(events_to_be_updated):
-            rate_tree = getattr(self, "rate_tree", None)
-            if rate_tree is not None:
-                update_rate_tree(
-                    rate_tree, self.prob_list, np.asarray(events_to_be_updated, dtype=np.int64)
-                )
-            else:
-                cumulative_sum_from(self.prob_list, self.prob_cum_list, min(events_to_be_updated))
+        updated = np.asarray(self.event_lib.get_dependent_events(event_index), dtype=np.int64)
+        if len(updated):
+            self.prob_list[updated] = self.model.compute_probabilities(
+                events=self.event_lib.events,
+                event_indices=updated,
+                runtime_config=self.config.runtime_config,
+                simulation_state=self.simulation_state,
+            )
+            self.rate_sums.update(self.prob_list, updated)
 
     def _mobile_site_count_for_pass(self) -> int:
         """Return the number of active sites that can host the mobile species."""
-        lookup = getattr(self, "hop_state_lookup", None)
-        if lookup is not None:
-            mobile_states = lookup.mobile_state_by_site
+        if self.hop_state_lookup is not None:
+            mobile_states = self.hop_state_lookup.mobile_state_by_site
             return int(np.count_nonzero(mobile_states != INVALID_STATE))
 
         return len([
@@ -505,42 +420,41 @@ class KMC:
             if self.config.mobile_ion_specie in el.symbol
         ])
 
-    def _propose_event(self) -> tuple[Event, float, int | None]:
-        """Return a proposed event, dt, and optional event-library index."""
-        proposal = self.propose(self.event_lib.events)
-        if len(proposal) == 3:
-            event, dt, event_index = proposal
-            return event, dt, int(event_index)
-        event, dt = proposal
-        return event, dt, None
+    def _compiled_steps(self) -> CompiledSteps | None:
+        """Compiled steps for this run, or ``None`` to run every step in Python.
 
-    def _update_after_proposal(
-        self,
-        event: Event,
-        dt: float,
-        event_index: int | None,
-    ) -> None:
-        """Update KMC state using the proposed event index when supported."""
-        if event_index is not None and self._update_accepts_event_index():
-            self.update(event, dt=dt, event_index=event_index)
-        else:
-            self.update(event, dt=dt)
-
-    def _update_accepts_event_index(self) -> bool:
-        """Return whether ``self.update`` takes ``event_index``, cached per function.
-
-        Subclasses and tests may override ``update`` with the older
-        ``update(event, dt)`` signature. The signature inspection is cached
-        because this check runs on every KMC step.
+        Steps run in Python when the model has no compiled kernel, or when
+        ``propose`` or ``update`` is replaced (by a subclass or on the
+        instance), since the compiled steps do their work themselves.
         """
-        update = self.update
-        update_function = getattr(update, "__func__", update)
-        cache = getattr(self, "_update_signature_cache", None)
-        if cache is not None and cache[0] is update_function:
-            return cache[1]
-        accepts = accepts_keyword(update, "event_index")
-        self._update_signature_cache = (update_function, accepts)
-        return accepts
+        for name in ("propose", "update"):
+            if getattr(type(self), name) is not getattr(KMC, name) or name in vars(self):
+                return None
+        return CompiledSteps.for_kmc(self)
+
+    def _run_steps(
+        self,
+        n_steps: int,
+        compiled_steps: CompiledSteps | None,
+        tracker: Tracker | None = None,
+    ) -> None:
+        """Run ``n_steps`` steps, in compiled code where possible.
+
+        Without a tracker these are equilibration steps: time does not
+        advance and nothing is recorded.
+        """
+        done = compiled_steps.run(n_steps, tracker) if compiled_steps is not None else 0
+        events = self.event_lib.events
+        state = self.simulation_state
+        for _ in range(n_steps - done):
+            event, dt, event_index = self.propose(events)
+            if tracker is None:
+                self.update(event, dt=0.0, event_index=event_index)
+                continue
+            tracker.update(event, dt)
+            # KMC is the single owner of mutable simulation state updates.
+            self.update(event, dt=dt, event_index=event_index)
+            tracker.sample_properties(step=int(state.step), sim_time=float(state.time))
 
     def run(self, label: str = None, output_dir=None) -> Tracker:
         """Run KMC simulation using this instance's Configuration object.
@@ -574,11 +488,8 @@ class KMC:
         if label is None:
             label = config.name
         
-        # Initialize random number generator
-        if config.random_seed is not None:
-            self.rng = np.random.default_rng(seed=config.random_seed)
-        else:
-            self.rng = np.random.default_rng()
+        # Initialize random number generator (unseeded when random_seed is None)
+        self.rng = np.random.default_rng(seed=config.random_seed)
 
         logger.info(
             "Runtime config: v = %s T = %s",
@@ -598,29 +509,24 @@ class KMC:
         logger.info("Starting Equilibrium ...")
         
         # Models with a compiled rate kernel run their steps in compiled code;
-        # the Python steps below give the same results.
-        compiled_steps = CompiledSteps.for_kmc(self)
+        # Python steps give the same results.
+        compiled_steps = self._compiled_steps()
         logger.info("Steps run in %s", "compiled code" if compiled_steps else "Python")
 
         # Equilibration phase
-        for _ in np.arange(config.equilibration_passes):
-            done = compiled_steps.run(pass_length) if compiled_steps else 0
-            for _ in range(pass_length - done):
-                event, dt, event_index = self._propose_event()
-                # Keep equilibration out of production time accounting.
-                self._update_after_proposal(event, dt=0.0, event_index=event_index)
+        for _ in range(config.equilibration_passes):
+            self._run_steps(pass_length, compiled_steps)
 
         logger.info("Start running kMC ...")
 
         # Create Tracker using clean State architecture
-        self._ensure_property_state()
         tracker = Tracker(
             config=config,
             structure=self.structure,
             initial_state=self.simulation_state,
             property_plan=self.property_plan,
             default_property_interval=max(pass_length, 1),
-            hop_state_lookup=getattr(self, "hop_state_lookup", None),
+            hop_state_lookup=self.hop_state_lookup,
         )
         self._active_tracker = tracker
         logger.info("Using clean State architecture")
@@ -628,57 +534,13 @@ class KMC:
         logger.info("Tracker summaries are reported as dynamic property tables per pass.")
 
         # Main KMC loop
-        for current_pass in np.arange(config.kmc_passes):
-            done = compiled_steps.run(pass_length, tracker) if compiled_steps else 0
-            for _ in range(pass_length - done):
-                event, dt, event_index = self._propose_event()
-                
-                tracker.update(event, dt)
-                # KMC is the single owner of mutable simulation state updates.
-                self._update_after_proposal(event, dt=dt, event_index=event_index)
-                tracker.sample_properties(
-                    step=int(self.simulation_state.step),
-                    sim_time=float(self.simulation_state.time),
-                )
-            
+        for current_pass in range(config.kmc_passes):
+            self._run_steps(pass_length, compiled_steps, tracker)
             tracker.update_current_pass(current_pass)
             tracker.show_current_info()
 
         tracker.write_results(label=label, output_dir=output_dir)
         return tracker
-
-def sample_event(prob_cum_list, rng) -> tuple[int, float]:
-    """Sample one event index and waiting time from cumulative rates.
-
-    Plain NumPy: passing a ``Generator`` into an ``njit`` function costs more
-    than the sampling itself. The random stream is the same either way.
-    The random number is scaled to the total rate rather than the rates
-    normalized, so a step searches the cumulative rates without touching
-    all of them. ``rng.random()`` is below 1, so ``random_seed * total`` is
-    below ``total`` and the search lands on an event with a nonzero rate.
-    """
-    random_seed = rng.random()
-    random_seed_2 = rng.random()
-    total = prob_cum_list[-1]
-    if not total > 0:
-        raise RuntimeError(f"No event can happen: the total rate is {total} Hz")
-    proposed_event_index = np.searchsorted(prob_cum_list, random_seed * total, side="right")
-    # math.log is the C library log that compiled steps use as well.
-    dt = (-1.0 / total) * math.log(random_seed_2)
-    return int(proposed_event_index), float(dt)
-
-
-def sample_event_from_tree(rate_tree, rng) -> tuple[int, float]:
-    """``sample_event`` for rates summed in a tree (see ``build_rate_tree``)."""
-    random_seed = rng.random()
-    random_seed_2 = rng.random()
-    total = rate_tree[1]
-    if not total > 0:
-        raise RuntimeError(f"No event can happen: the total rate is {total} Hz")
-    proposed_event_index = select_from_rate_tree(rate_tree, random_seed * total)
-    dt = (-1.0 / total) * math.log(random_seed_2)
-    return int(proposed_event_index), float(dt)
-
 
 def run(config: "Configuration", label: str | None = None) -> "Tracker":
     """Run a KMC simulation from a ``Configuration`` in one call.

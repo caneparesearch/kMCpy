@@ -36,6 +36,7 @@ API Reference Documentation
     config.rst
     kmc.rst
     property.rst
+    rate_sums.rst
     results.rst
     simulation.rst
     state.rst

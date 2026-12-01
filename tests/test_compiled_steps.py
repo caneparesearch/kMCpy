@@ -6,12 +6,8 @@ import numpy as np
 import pytest
 
 import kmcpy
-from kmcpy.simulator.compiled_steps import (
-    CompiledSteps,
-    build_rate_tree,
-    select_from_rate_tree,
-    update_rate_tree,
-)
+from kmcpy.simulator.compiled_steps import CompiledSteps
+from kmcpy.simulator.rate_sums import build_rate_tree, select_from_rate_tree, update_rate_tree
 from kmcpy.simulator.config import RuntimeConfig
 from kmcpy.simulator.kmc import KMC
 from kmcpy.structure import Occupation
@@ -73,12 +69,9 @@ def test_compiled_steps_match_python_steps(lattice, tmp_path, monkeypatch, rate_
     assert python_kmc.simulation_state.time == compiled_kmc.simulation_state.time
     assert python_kmc.simulation_state.occupations == compiled_kmc.simulation_state.occupations
     np.testing.assert_array_equal(python_kmc.prob_list, compiled_kmc.prob_list)
-    assert (compiled_kmc.rate_tree is not None) == (rate_sum == "tree")
-    for name in ("prob_cum_list", "rate_tree"):
-        python_sums, compiled_sums = getattr(python_kmc, name), getattr(compiled_kmc, name)
-        assert (python_sums is None) == (compiled_sums is None)
-        if python_sums is not None:
-            np.testing.assert_array_equal(python_sums, compiled_sums)
+    assert compiled_kmc.rate_sums.mode == rate_sum
+    np.testing.assert_array_equal(python_kmc.rate_sums.tree, compiled_kmc.rate_sums.tree)
+    np.testing.assert_array_equal(python_kmc.rate_sums.cumulative, compiled_kmc.rate_sums.cumulative)
     assert python_kmc.rng.random() == compiled_kmc.rng.random()
     np.testing.assert_array_equal(python_tracker.displacement, compiled_tracker.displacement)
     np.testing.assert_array_equal(python_tracker.hop_counter, compiled_tracker.hop_counter)
@@ -101,15 +94,31 @@ def test_compiled_steps_raise_when_no_event_can_happen(lattice, tmp_path):
 @pytest.mark.unit
 def test_python_steps_for_models_and_subclasses_without_a_kernel(lattice):
     rules = _simulation(lattice, model=kmcpy.LocalBarrierModel.constant_barrier(300.0)).build()
-    assert CompiledSteps.for_kmc(rules) is None
+    assert rules._compiled_steps() is None
+
+    kmc = _simulation(lattice).build()
+    assert kmc._compiled_steps() is not None
 
     class CountingKMC(KMC):
         def update(self, event, dt=0.0, event_index=None):
             super().update(event, dt=dt, event_index=event_index)
 
-    kmc = _simulation(lattice).build()
     kmc.__class__ = CountingKMC
-    assert CompiledSteps.for_kmc(kmc) is None
+    assert kmc._compiled_steps() is None
+
+    patched = _simulation(lattice).build()
+    patched.update = lambda event, dt=0.0, event_index=None: KMC.update(patched, event, dt, event_index)
+    assert patched._compiled_steps() is None
+
+
+@pytest.mark.unit
+def test_kmc_needs_a_base_model(lattice):
+    class DuckModel:
+        def compute_probability(self, event, runtime_config, simulation_state):
+            return 1.0
+
+    with pytest.raises(TypeError, match="BaseModel"):
+        _simulation(lattice, model=DuckModel()).build()
 
 
 @pytest.mark.unit

@@ -21,10 +21,8 @@ from monty.json import MSONable
 from monty.serialization import dumpfn
 from kmcpy.io.files import load_raw_data
 from kmcpy.simulator.property import BUILTIN_PROPERTY_FIELDS, validate_schedule
+from kmcpy.simulator.rate_sums import RATE_SUM_MODES
 from kmcpy.units import UNIT_CONVENTIONS
-
-# RuntimeConfig.rate_sum values.
-RATE_SUM_MODES = ("tree", "sequential")
 
 LOADER_FIELD_NAMES = {
     "structure_file",

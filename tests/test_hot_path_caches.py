@@ -191,7 +191,7 @@ def test_site_energy_rejects_unused_compute_kwargs_on_every_call():
 
 from kmcpy.models.composite_lce_model import CompositeLCEModel
 from kmcpy.simulator.config import RuntimeConfig
-from kmcpy.simulator.kmc import sample_event
+from kmcpy.simulator.rate_sums import RateSums
 
 RUNTIME_CONFIG = RuntimeConfig(temperature=300.0, attempt_frequency=1e13)
 BATCH_EVENTS = [
@@ -375,17 +375,17 @@ def test_batched_rates_match_scalar_rates_for_nasicon_model(tmp_path, monkeypatc
 
 
 @pytest.mark.unit
-def test_sample_event_returns_python_scalars_from_the_rng_stream():
-    prob_cum_list = np.cumsum([1.0, 2.0, 3.0])
-    event_index, dt = sample_event(prob_cum_list, np.random.default_rng(3))
+@pytest.mark.parametrize("mode", ["tree", "sequential"])
+def test_rate_sums_pick_returns_python_scalars_from_the_rng_stream(mode):
+    rates = np.array([1.0, 2.0, 3.0])
+    event_index, dt = RateSums(rates, mode).pick(np.random.default_rng(3))
 
     reference = np.random.default_rng(3)
     first, second = reference.random(), reference.random()
     assert isinstance(event_index, int) and isinstance(dt, float)
-    assert event_index == int(
-        np.searchsorted(prob_cum_list, first * prob_cum_list[-1], side="right")
-    )
-    assert dt == (-1.0 / prob_cum_list[-1]) * math.log(second)
+    cumulative = np.cumsum(rates)
+    assert event_index == int(np.searchsorted(cumulative, first * cumulative[-1], side="right"))
+    assert dt == (-1.0 / cumulative[-1]) * math.log(second)
 
 
 class _FixedDraws:
@@ -397,16 +397,30 @@ class _FixedDraws:
 
 
 @pytest.mark.unit
-def test_sample_event_never_picks_an_event_with_zero_rate():
+@pytest.mark.parametrize("mode", ["tree", "sequential"])
+def test_rate_sums_never_pick_an_event_with_zero_rate(mode):
     # Rates 1, 0, 2, 0, 0: the largest draw below 1 still picks event 2, and
     # a draw on a boundary goes to the next event with a nonzero rate.
-    prob_cum_list = np.cumsum([1.0, 0.0, 2.0, 0.0, 0.0])
+    sums = RateSums(np.array([1.0, 0.0, 2.0, 0.0, 0.0]), mode)
     largest = np.nextafter(1.0, 0.0)
-    assert sample_event(prob_cum_list, _FixedDraws(largest, 0.5))[0] == 2
-    assert sample_event(prob_cum_list, _FixedDraws(1 / 3, 0.5))[0] == 2
-    assert sample_event(prob_cum_list, _FixedDraws(0.0, 0.5))[0] == 0
+    assert sums.pick(_FixedDraws(largest, 0.5))[0] == 2
+    assert sums.pick(_FixedDraws(1 / 3, 0.5))[0] == 2
+    assert sums.pick(_FixedDraws(0.0, 0.5))[0] == 0
     with pytest.raises(RuntimeError, match="No event can happen"):
-        sample_event(np.zeros(3), _FixedDraws(0.5, 0.5))
+        RateSums(np.zeros(3), mode).pick(_FixedDraws(0.5, 0.5))
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("mode", ["tree", "sequential"])
+def test_rate_sums_follow_updated_rates(mode):
+    rates = np.array([1.0, 2.0, 3.0, 4.0, 5.0])
+    sums = RateSums(rates, mode)
+    rates[[1, 3]] = [0.0, 10.0]
+    sums.update(rates, np.array([3, 1], dtype=np.int64))
+    assert sums.total == 19.0
+    # Rates 1, 0, 3, 10, 5: event 2 covers [1, 4) of the total.
+    assert sums.pick(_FixedDraws(3.5 / 19.0, 0.5))[0] == 2
+    assert sums.pick(_FixedDraws(4.5 / 19.0, 0.5))[0] == 3
 
 
 @pytest.mark.unit
@@ -449,7 +463,7 @@ def test_stored_rates_reset_when_parameters_or_conditions_change():
 
 @pytest.mark.unit
 def test_cumulative_sum_from_matches_full_cumsum():
-    from kmcpy.simulator.kmc import cumulative_sum_from
+    from kmcpy.simulator.rate_sums import cumulative_sum_from
 
     rng = np.random.default_rng(0)
     values = rng.random(50) * 10.0 ** rng.integers(-20, 13, 50)

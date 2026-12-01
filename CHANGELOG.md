@@ -283,6 +283,16 @@
 
 ### Changed
 
+- One step path in `KMC`: `propose()` always returns `(event, dt,
+  event_index)`, the run loop always passes `event_index` to `update()`, and
+  the model hooks (`initialize_state`, `rate_sites`, `apply_event`,
+  `compute_probabilities`, `compiled_rates`) are called directly. So `KMC`
+  needs a `BaseModel` subclass (it raises `TypeError` otherwise), and
+  subclasses that override `propose` or `update` must use these signatures;
+  the compatibility shims for the old ones are gone. The rate sums live in
+  `KMC.rate_sums` (`kmcpy.simulator.rate_sums.RateSums`, with `pick` and
+  `update`), replacing `prob_cum_list` and `kmcpy.simulator.kmc.sample_event`.
+
 - `LocalClusterSpace` (`kmcpy.models`) is the basis set of a local cluster
   expansion: the sites around a hop and the clusters and cluster functions on
   them, built with `LocalClusterSpace.from_lattice_structure(lattice,

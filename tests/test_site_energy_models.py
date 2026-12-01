@@ -3,10 +3,12 @@ import pytest
 from pymatgen.core import Lattice, Structure
 
 from kmcpy.event import Event
+from kmcpy.models.base import BaseModel
 from kmcpy.models.composite_lce_model import CompositeLCEModel
 from kmcpy.models.local_cluster_expansion import LocalClusterExpansion
 from kmcpy.models.site_energy import SiteEnergyModel
 from kmcpy.simulator.kmc import KMC
+from kmcpy.simulator.rate_sums import RateSums
 from kmcpy.simulator.config import RuntimeConfig
 from kmcpy.simulator.state import State
 from kmcpy.structure.active_site_order import ActiveSiteOrder
@@ -45,8 +47,9 @@ class StatefulSiteDifferenceModel(FixedSiteDifferenceModel):
         self.applied_occupations.append(list(simulation_state.occupations))
 
 
-class HookedProbabilityModel:
+class HookedProbabilityModel(BaseModel):
     def __init__(self):
+        super().__init__()
         self.applied_occupations = []
 
     def compute_probability(self, event, runtime_config, simulation_state):
@@ -54,6 +57,13 @@ class HookedProbabilityModel:
 
     def apply_event(self, *, event, simulation_state):
         self.applied_occupations.append(list(simulation_state.occupations))
+
+    def as_dict(self):
+        return {}
+
+    @classmethod
+    def from_dict(cls, data):
+        return cls()
 
 
 class MinimalEventLib:
@@ -244,7 +254,7 @@ def test_kmc_update_commits_model_hook_after_state_update(hop_event):
     kmc.event_lib = MinimalEventLib(hop_event)
     kmc.config = type("Config", (), {"runtime_config": RuntimeConfig()})()
     kmc.prob_list = np.array([1.0])
-    kmc.prob_cum_list = np.array([1.0])
+    kmc.rate_sums = RateSums(kmc.prob_list)
 
     KMC.update(kmc, hop_event, dt=0.1)
 

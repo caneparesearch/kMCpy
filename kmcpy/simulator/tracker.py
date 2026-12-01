@@ -95,6 +95,9 @@ class Tracker:
         self.structure = structure
         self.state = initial_state
         self.hop_state_lookup = hop_state_lookup
+        # Fractional coordinates and hop displacements, cached per structure.
+        self._frac_coords_cache: tuple | None = None
+        self._hop_displacement_cache: dict = {}
 
         self._initialize_mobile_ion_tracking(initial_state.occupations)
 
@@ -474,7 +477,7 @@ class Tracker:
         )
 
         mobile_ion_index = self._record_mobile_ion_hop(event, direction)
-        displacement = self._wrapped_hop_displacement(event, direction)
+        displacement = self.hop_displacement(event, direction)
         self.displacement[mobile_ion_index] += displacement
         self.hop_counter[mobile_ion_index] += 1
 
@@ -509,7 +512,7 @@ class Tracker:
         Each hop looks up the ion on its source site; a dict avoids scanning
         all ion locations every step.
         """
-        ion_at_site = getattr(self, "_ion_at_site", None)
+        ion_at_site = self._ion_at_site
         if ion_at_site is None:
             ion_at_site = {}
             for ion, site in enumerate(self.mobile_ion_specie_locations.tolist()):
@@ -517,7 +520,7 @@ class Tracker:
             self._ion_at_site = ion_at_site
         return ion_at_site
 
-    def _wrapped_hop_displacement(self, event, direction: int) -> np.ndarray:
+    def hop_displacement(self, event, direction: int) -> np.ndarray:
         """Return the minimum-image Cartesian displacement for one accepted hop.
 
         The displacement depends only on the hop and its direction, so it is
@@ -546,7 +549,7 @@ class Tracker:
         rebuilt when ``structure`` is replaced.
         """
         structure = self.structure
-        cache = getattr(self, "_frac_coords_cache", None)
+        cache = self._frac_coords_cache
         if cache is None or cache[0] is not structure:
             cache = (structure, np.asarray(self.frac_coords))
             self._frac_coords_cache = cache

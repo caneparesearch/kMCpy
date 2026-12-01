@@ -171,6 +171,9 @@ def test_kmc_run_routes_dt_to_kmc_update(monkeypatch):
     monkeypatch.setattr(kmc_module, "Tracker", FakeTracker)
 
     kmc = KMC.__new__(KMC)
+    kmc.property_plan = PropertyPlan()
+    kmc._active_tracker = None
+    kmc.hop_state_lookup = None
     kmc.structure = _DummyStructure(["Li", "Li", "O"])
     kmc.event_lib = types.SimpleNamespace(events=[types.SimpleNamespace(mobile_ion_indices=(0, 1))])
     kmc.simulation_state = State(occupations=[0, 1, 1], time=0.0, step=0)
@@ -188,11 +191,11 @@ def test_kmc_run_routes_dt_to_kmc_update(monkeypatch):
     proposed_dts = iter([0.01, 0.02, 0.11, 0.12, 0.21, 0.22])
 
     def fake_propose(events):
-        return events[0], next(proposed_dts)
+        return events[0], next(proposed_dts), 0
 
     update_dt_calls = []
 
-    def fake_update(event, dt=0.0):
+    def fake_update(event, dt=0.0, event_index=None):
         update_dt_calls.append(dt)
         kmc.simulation_state.time += dt
         kmc.simulation_state.step += 1
@@ -350,7 +353,8 @@ def test_tracker_write_results_includes_custom_records(tmp_path):
 @pytest.mark.unit
 def test_kmc_attachment_management():
     kmc = KMC.__new__(KMC)
-    kmc._ensure_property_state()
+    kmc.property_plan = PropertyPlan()
+    kmc._active_tracker = None
 
     def custom_prop(state, step, sim_time):
         return step + sim_time
@@ -385,7 +389,8 @@ def test_kmc_attachment_management():
 @pytest.mark.unit
 def test_kmc_runtime_property_config_application():
     kmc = KMC.__new__(KMC)
-    kmc._ensure_property_state()
+    kmc.property_plan = PropertyPlan()
+    kmc._active_tracker = None
 
     runtime_config = types.SimpleNamespace(
         property_sampling_interval=7,
