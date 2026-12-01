@@ -48,6 +48,17 @@ class LCEKernelInputs(NamedTuple):
 EMPTY_SITE_BASIS_VALUES = np.zeros((1, 1, 1), dtype=np.float64)
 
 
+def typed_nested_indices(nested):
+    """``[feature][cluster][index]`` integers as nested ``numba.typed.List`` objects.
+
+    The form stored in ``LocalClusterSpace.cluster_site_indices`` and
+    ``correlation_basis_indices``.
+    """
+    from numba.typed import List
+
+    return List([List([List([int(index) for index in cluster]) for cluster in group]) for group in nested])
+
+
 def flatten_cluster_indices(cluster_site_indices, cluster_basis_indices=None):
     """Flatten nested ``[orbit][cluster][site]`` indices into CSR-style arrays.
 

@@ -8,9 +8,9 @@ from kmcpy.models.lce_kernels import (
     correlation,
     decorated_correlation,
     flatten_cluster_indices,
+    typed_nested_indices,
 )
 from kmcpy.models.local_cluster_expansion import LocalClusterExpansion
-from kmcpy.models.local_cluster_space import _to_numba_cluster_site_indices
 from kmcpy.models.site_energy import SiteEnergyModel
 from kmcpy.simulator.state import State
 
@@ -105,7 +105,7 @@ def test_flat_decorated_kernel_matches_nested_reference():
 
 def _plain_lce():
     model = LocalClusterExpansion()
-    model.cluster_site_indices = _to_numba_cluster_site_indices([[[0]], [[1]]])
+    model.cluster_site_indices = typed_nested_indices([[[0]], [[1]]])
     model.keci = [1.0, 10.0]
     model.empty_cluster = 0.5
     return model
@@ -126,7 +126,7 @@ def test_lce_compute_uses_reassigned_parameters_and_clusters():
     model.keci[1] = 4.0
     assert model.compute(simulation_state=state, event=event) == pytest.approx(6.5)
 
-    model.cluster_site_indices = _to_numba_cluster_site_indices([[[0, 1]], [[1]]])
+    model.cluster_site_indices = typed_nested_indices([[[0, 1]], [[1]]])
     state.occupations[2] = -1
     # Local occupations are [1, -1]: corr = [1 * -1, -1], keci = [2, 4].
     assert model.compute(simulation_state=state, event=event) == pytest.approx(-5.5)
@@ -189,7 +189,7 @@ def test_site_energy_rejects_unused_compute_kwargs_on_every_call():
 
 from kmcpy.models.composite_lce_model import CompositeLCEModel
 from kmcpy.simulator.config import RuntimeConfig
-from kmcpy.simulator.kmc import _propose
+from kmcpy.simulator.kmc import sample_event
 
 RUNTIME_CONFIG = RuntimeConfig(temperature=300.0, attempt_frequency=1e13)
 BATCH_EVENTS = [
@@ -203,7 +203,7 @@ BATCH_EVENTS = [
 
 def _lce(keci, empty_cluster):
     model = LocalClusterExpansion()
-    model.cluster_site_indices = _to_numba_cluster_site_indices(
+    model.cluster_site_indices = typed_nested_indices(
         [[[0]], [[1]], [[0, 1]]]
     )
     model.keci = list(keci)
@@ -295,7 +295,7 @@ def test_batched_composite_rates_fall_back_for_custom_submodels():
 
     state = State(occupations=[0, 1, 0, 1])
     site_model = OffsetLCE()
-    site_model.cluster_site_indices = _to_numba_cluster_site_indices([[[0]]])
+    site_model.cluster_site_indices = typed_nested_indices([[[0]]])
     site_model.keci = [1.0]
     site_model.empty_cluster = 0.0
     model = _initialized_composite(site_model, state)
@@ -373,9 +373,9 @@ def test_batched_rates_match_scalar_rates_for_nasicon_model(tmp_path, monkeypatc
 
 
 @pytest.mark.unit
-def test_propose_returns_python_scalars_from_the_rng_stream():
+def test_sample_event_returns_python_scalars_from_the_rng_stream():
     prob_cum_list = np.cumsum([1.0, 2.0, 3.0])
-    event_index, dt = _propose(prob_cum_list, np.random.default_rng(3))
+    event_index, dt = sample_event(prob_cum_list, np.random.default_rng(3))
 
     reference = np.random.default_rng(3)
     first, second = reference.random(), reference.random()
@@ -395,13 +395,13 @@ class _FixedDraws:
 
 
 @pytest.mark.unit
-def test_propose_never_picks_an_event_with_zero_rate():
+def test_sample_event_never_picks_an_event_with_zero_rate():
     # Rates 1, 0, 2, 0, 0: the largest draw below 1 still picks event 2, and
     # a draw on a boundary goes to the next event with a nonzero rate.
     prob_cum_list = np.cumsum([1.0, 0.0, 2.0, 0.0, 0.0])
     largest = np.nextafter(1.0, 0.0)
-    assert _propose(prob_cum_list, _FixedDraws(largest, 0.5))[0] == 2
-    assert _propose(prob_cum_list, _FixedDraws(1 / 3, 0.5))[0] == 2
-    assert _propose(prob_cum_list, _FixedDraws(0.0, 0.5))[0] == 0
+    assert sample_event(prob_cum_list, _FixedDraws(largest, 0.5))[0] == 2
+    assert sample_event(prob_cum_list, _FixedDraws(1 / 3, 0.5))[0] == 2
+    assert sample_event(prob_cum_list, _FixedDraws(0.0, 0.5))[0] == 0
     with pytest.raises(RuntimeError, match="No event can happen"):
-        _propose(np.zeros(3), _FixedDraws(0.5, 0.5))
+        sample_event(np.zeros(3), _FixedDraws(0.5, 0.5))

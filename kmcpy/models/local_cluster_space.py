@@ -16,7 +16,12 @@ import numpy as np
 from pymatgen.core import Structure
 from scipy.spatial import cKDTree
 
-from kmcpy.models.lce_kernels import correlation, decorated_correlation, flatten_cluster_indices
+from kmcpy.models.lce_kernels import (
+    correlation,
+    decorated_correlation,
+    flatten_cluster_indices,
+    typed_nested_indices,
+)
 from kmcpy.structure.cluster import Cluster, Orbit
 from kmcpy.structure.local_lattice_structure import LocalLatticeStructure, symmetry_rotations
 from kmcpy.structure.local_site_order import (
@@ -629,7 +634,7 @@ class LocalClusterSpace:
         ]
 
         if not getattr(self.basis, "uses_state_indices", False):
-            self.cluster_site_indices = _to_numba_cluster_site_indices(
+            self.cluster_site_indices = typed_nested_indices(
                 [
                     [cluster.site_indices for cluster in orbit.clusters]
                     for orbit in self.orbits
@@ -684,8 +689,8 @@ class LocalClusterSpace:
                     self._decorated_feature_fingerprint(orbit, metadata)
                 )
 
-        self.cluster_site_indices = _to_numba_cluster_site_indices(cluster_site_indices)
-        self.correlation_basis_indices = _to_numba_cluster_basis_indices(
+        self.cluster_site_indices = typed_nested_indices(cluster_site_indices)
+        self.correlation_basis_indices = typed_nested_indices(
             cluster_basis_indices
         )
         self.correlation_feature_metadata = feature_metadata
@@ -958,11 +963,11 @@ class LocalClusterSpace:
             obj.local_env_structure = structure_class.from_dict(structure_data)
 
         if "cluster_site_indices" in data:
-            obj.cluster_site_indices = _to_numba_cluster_site_indices(
+            obj.cluster_site_indices = typed_nested_indices(
                 data["cluster_site_indices"]
             )
         if data.get("correlation_basis_indices") is not None:
-            obj.correlation_basis_indices = _to_numba_cluster_basis_indices(
+            obj.correlation_basis_indices = typed_nested_indices(
                 data["correlation_basis_indices"]
             )
         if data.get("site_basis_values") is not None:
@@ -1103,30 +1108,6 @@ def _distance_matrix(points) -> np.ndarray:
     """Pairwise distances of the center (origin) and ``points``."""
     points = np.vstack([np.zeros(3), np.asarray(points, dtype=float)])
     return np.linalg.norm(points[:, None, :] - points[None, :, :], axis=-1)
-
-
-def _to_numba_cluster_site_indices(cluster_site_indices):
-    """Convert nested cluster site indices into numba typed lists."""
-    from numba.typed import List
-
-    return List(
-        [
-            List([List([int(site_idx) for site_idx in cluster]) for cluster in orbit])
-            for orbit in cluster_site_indices
-        ]
-    )
-
-
-def _to_numba_cluster_basis_indices(cluster_basis_indices):
-    """Convert nested cluster basis-function indices into numba typed lists."""
-    from numba.typed import List
-
-    return List(
-        [
-            List([List([int(basis_idx) for basis_idx in cluster]) for cluster in feature])
-            for feature in cluster_basis_indices
-        ]
-    )
 
 
 def _local_site_lookup(offsets: np.ndarray):

@@ -398,7 +398,7 @@ class KMC:
         Returns:
             tuple[Event, float, int]: The chosen event, the time for this event to occur, and the event index.
         """
-        proposed_event_index, dt = _propose(prob_cum_list=self.prob_cum_list, rng=self.rng)
+        proposed_event_index, dt = sample_event(prob_cum_list=self.prob_cum_list, rng=self.rng)
         event = events[proposed_event_index]
         return event, dt, proposed_event_index
     
@@ -615,7 +615,7 @@ class KMC:
         tracker.write_results(label=label, output_dir=output_dir)
         return tracker
 
-def _propose(prob_cum_list, rng)-> tuple[int, float]:
+def sample_event(prob_cum_list, rng) -> tuple[int, float]:
     """Sample one event index and waiting time from cumulative rates.
 
     Plain NumPy: passing a ``Generator`` into an ``njit`` function costs more
