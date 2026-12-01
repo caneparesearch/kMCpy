@@ -138,7 +138,7 @@ class LocalClusterExpansion(BaseModel):
 
         Args:
             correlation_matrix: ``(n_samples, n_features)`` correlation vectors
-                of this model, e.g. ``NEBDataLoader.get_correlation_matrix()``.
+                of this model, one row per sample (see :meth:`correlations`).
             targets: Target values in meV (E_KRA or site-energy differences).
             alpha: Lasso regularization strength.
             weights: Optional per-sample weights (default 1).

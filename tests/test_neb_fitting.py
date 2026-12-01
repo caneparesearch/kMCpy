@@ -449,13 +449,6 @@ def test_hop_events_take_a_site(lattice):
     ):
         with pytest.raises(ValueError, match=r"No site labelled 'Na9'; labels: \[.*'Na1'"):
             lookup()
-    from_site = kmcpy.HopEvents(cutoff=4.0, site="Na1").generate(supercell)
-    with pytest.warns(DeprecationWarning, match="use site=start"):
-        old = kmcpy.HopEvents(cutoff=4.0, labels=("Na1", "Na2"))
-    from_labels = old.generate(supercell)
-    assert [(e.mobile_ion_indices, e.local_env_indices) for e in from_site.events] == [
-        (e.mobile_ion_indices, e.local_env_indices) for e in from_labels.events
-    ]
     with pytest.raises(ValueError, match="one of site= or hop="):
         kmcpy.HopEvents(site="Na1", hop=("Na1", "Na2"))
     with pytest.raises(ValueError, match="No site labelled 'Na9'"):

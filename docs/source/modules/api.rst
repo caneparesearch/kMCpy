@@ -18,7 +18,6 @@ API Reference Documentation
     cif.rst
     files.rst
     neb.rst
-    data.rst
     entry.rst
     models_base.rst
     composite_lce_model.rst

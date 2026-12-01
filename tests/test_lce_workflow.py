@@ -4,10 +4,8 @@ from pathlib import Path
 
 import numpy as np
 import pytest
-from pymatgen.core import Lattice, Structure
 
 import kmcpy
-from kmcpy.io.neb import NEBDataLoader
 from kmcpy.models.local_cluster_expansion import LocalClusterExpansion
 from kmcpy.structure.local_environment_enumerator import (
     LocalEnvironmentEnumerator,
@@ -53,40 +51,6 @@ def test_fit_data_matches_file_based_fit(tmp_path):
     np.testing.assert_array_equal(predicted, predicted_files)
     np.testing.assert_array_equal(targets, np.loadtxt(files["ekra_fname"]))
     assert model.has_parameters() and model.keci == list(in_memory.keci)
-
-
-@pytest.mark.unit
-def test_neb_loader_fit_attaches_parameters():
-    structure = Structure(
-        Lattice.cubic(10.0),
-        ["Na", "Na", "Na", "Cl"],
-        [[0, 0, 0], [1, 0, 0], [0, 1, 0], [2, 0, 0]],
-        coords_are_cartesian=True,
-    )
-    local_lattice = LocalLatticeStructure(
-        template_structure=structure,
-        center=[0, 0, 0],
-        cutoff=1.5,
-        site_mapping={"Na": ["Na", "X"], "Cl": ["Cl"]},
-    )
-    model = LocalClusterExpansion()
-    model.build(local_lattice, cutoff_cluster=[2.0, 0.0, 0.0])
-
-    loader = NEBDataLoader(model=model)
-    # Sites 1 and 2 are symmetry-equivalent, so they share a barrier.
-    for removed, barrier in (([], 300.0), ([1], 330.0), ([2], 330.0), ([1, 2], 360.0)):
-        variant = structure.copy()
-        variant.remove_sites(removed)
-        loader.add_structure(variant, barrier)
-
-    parameters, predicted, targets = loader.fit(alpha=1e-6)
-
-    assert model.has_parameters()
-    np.testing.assert_allclose(predicted, targets, atol=1.0)
-    np.testing.assert_allclose(
-        loader.get_correlation_matrix() @ np.array(model.keci) + model.empty_cluster,
-        predicted,
-    )
 
 
 @pytest.mark.unit

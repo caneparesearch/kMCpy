@@ -2,8 +2,8 @@
 
 The tutorial pages [Local Environments And NEB Data](../tutorial/local_environments_neb.md)
 and [Fit A Local Cluster Expansion](../tutorial/lce_fitting.md) cover the
-workflow. This page collects details and the migration from the older
-`NEBDataLoader` route.
+workflow. This page collects details and the migration from `NEBDataLoader`,
+which was removed in 0.4.0.
 
 ## Matching Rules
 
@@ -57,7 +57,7 @@ the allowed species of their local sites); rebuild them with
 ## Migrating From NEBDataLoader
 
 `NEBDataLoader` held one target value per structure and needed a separate
-loader and fit for the KRA and site parts. It still works but is deprecated.
+loader and fit for the KRA and site parts. It was removed in 0.4.0.
 
 | Before | Now |
 |---|---|

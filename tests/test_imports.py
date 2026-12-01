@@ -41,17 +41,25 @@ def test_top_level_names():
     assert kmcpy.simulator.Tracker.__name__ == "Tracker"
 
 
-def test_moved_names_still_work_with_a_warning():
-    import kmcpy
-    from kmcpy.simulator import Configuration
-    from kmcpy.units import UNIT_CONVENTIONS
+def test_names_removed_in_0_4_are_gone():
+    import importlib
 
-    with pytest.warns(DeprecationWarning, match="kmcpy.Configuration moved to kmcpy.simulator.Configuration"):
-        assert kmcpy.Configuration is Configuration
-    with pytest.warns(DeprecationWarning, match="moved to kmcpy.units"):
-        assert kmcpy.UNIT_CONVENTIONS is UNIT_CONVENTIONS
-    with pytest.raises(AttributeError):
-        kmcpy.not_a_name
+    import kmcpy
+    import kmcpy.event
+    import kmcpy.structure
+    import kmcpy.structure.basis
+
+    for module, name in (
+        (kmcpy, "Configuration"),
+        (kmcpy, "UNIT_CONVENTIONS"),
+        (kmcpy.event, "HopStateLookup"),
+        (kmcpy.structure, "enumerate_local_environments"),
+        (kmcpy.structure.basis, "Occupation"),
+    ):
+        assert not hasattr(module, name), name
+    for old_module in ("kmcpy.api", "kmcpy.simulation", "kmcpy.io.neb.data"):
+        with pytest.raises(ModuleNotFoundError):
+            importlib.import_module(old_module)
 
 def test_simulation_config_classes():
     """Test that configuration classes can be imported and instantiated."""

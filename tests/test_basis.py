@@ -287,12 +287,6 @@ class TestOccupation:
         assert occ.values == [1, 1, 1]
         assert occ.count_occupied() == 3
     
-    def test_old_name_is_a_deprecated_alias(self):
-        import kmcpy.structure.basis as basis
-
-        with pytest.warns(DeprecationWarning, match="renamed BasisOccupation"):
-            assert basis.Occupation is BasisOccupation
-
     def test_numpy_array_input(self):
         """Test initialization with numpy arrays."""
         arr = np.array([0, 1, 0])

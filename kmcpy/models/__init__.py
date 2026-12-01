@@ -29,19 +29,3 @@ __all__ = [
     "ExternalSiteMapping",
     "CompositeLCEModel",
 ]
-
-
-def __getattr__(name):
-    if name == "LCEFitter":
-        import warnings
-
-        warnings.warn(
-            "kmcpy.models.LCEFitter moved to kmcpy.models.fitting.fitter.LCEFitter; "
-            "fit models with their fit methods.",
-            DeprecationWarning,
-            stacklevel=2,
-        )
-        from .fitting.fitter import LCEFitter
-
-        return LCEFitter
-    raise AttributeError(f"module 'kmcpy.models' has no attribute {name!r}")

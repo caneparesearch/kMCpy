@@ -222,20 +222,10 @@ def test_neb_endpoint_pair_rejects_invalid_hops():
         LocalEnvironmentEnumerator(chemical_model).endpoint_pair(chemical_occupation, (0, 1))
 
 
-def test_module_functions_are_deprecated_wrappers():
-    from kmcpy.structure.local_environment_enumerator import enumerate_local_environments
-
-    model = _chemical_lattice_model()
-    enumerator = LocalEnvironmentEnumerator(model)
-    kwargs = dict(center=0, cutoff=2.5, variable_species=["Si", "P"], variable_site_indices=[1, 2])
-
-    from_object = enumerator.enumerate(**kwargs)
-    with pytest.warns(DeprecationWarning, match="use LocalEnvironmentEnumerator"):
-        from_function = enumerate_local_environments(model, **kwargs)
-
-    assert [result.label for result in from_object] == [result.label for result in from_function]
-    assert [result.full_occupation.data.tolist() for result in from_object] == [
-        result.full_occupation.data.tolist() for result in from_function
-    ]
-    assert enumerator.local_site_indices(0, 2.5) == from_object[0].local_site_indices
+def test_enumerations_record_their_local_sites():
+    enumerator = LocalEnvironmentEnumerator(_chemical_lattice_model())
+    results = enumerator.enumerate(
+        center=0, cutoff=2.5, variable_species=["Si", "P"], variable_site_indices=[1, 2]
+    )
+    assert enumerator.local_site_indices(0, 2.5) == results[0].local_site_indices
 

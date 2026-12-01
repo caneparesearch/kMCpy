@@ -1,14 +1,11 @@
 """Enumerate local site states and NEB endpoints.
 
 :class:`LocalEnvironmentEnumerator` holds the active-site view of one
-``LatticeStructure`` and implements the enumeration steps. The module-level
-functions ``enumerate_local_environments``, ``generate_neb_endpoint_pair``, and
-``enumerate_neb_endpoint_pairs`` are deprecated wrappers around it.
+``LatticeStructure`` and implements the enumeration steps.
 """
 
 from __future__ import annotations
 
-import warnings
 from collections import Counter
 from dataclasses import dataclass, field, replace
 from itertools import product
@@ -536,113 +533,6 @@ class LocalEnvironmentEnumerator:
         if not allowed:
             raise ValueError(f"No allowed species defined for site {site_index}")
         return allowed[0]
-
-
-def enumerate_local_environments(
-    lattice_structure: LatticeStructure,
-    center,
-    cutoff: float,
-    species_counts: Mapping[Any, int] | None = None,
-    variable_species: Sequence[Any] | None = None,
-    variable_site_indices: Sequence[int] | None = None,
-    local_site_order=None,
-    exclude_center_site=None,
-    base_structure: Structure | None = None,
-    transformation: Any | None = None,
-    return_ranked_list: bool | int = True,
-    max_results: int = 10000,
-    tol: float = 0.1,
-    angle_tol: float = 5,
-) -> list[LocalEnvironmentEnumeration]:
-    """Enumerate local site assignments from a lattice model.
-
-    The default path is a deterministic Cartesian product over allowed species
-    on selected local sites. If ``transformation`` is provided, it is called as a
-    pymatgen transformation object and its ordered structures are normalized into
-    the same result type.
-    """
-    warnings.warn(
-        "enumerate_local_environments is deprecated; use LocalEnvironmentEnumerator(lattice_structure).enumerate(...).",
-        DeprecationWarning,
-        stacklevel=2,
-    )
-    if max_results < 1:
-        raise ValueError("max_results must be at least 1")
-    return LocalEnvironmentEnumerator(lattice_structure).enumerate(
-        center=center,
-        cutoff=cutoff,
-        species_counts=species_counts,
-        variable_species=variable_species,
-        variable_site_indices=variable_site_indices,
-        local_site_order=local_site_order,
-        exclude_center_site=exclude_center_site,
-        base_structure=base_structure,
-        transformation=transformation,
-        return_ranked_list=return_ranked_list,
-        max_results=max_results,
-        tol=tol,
-        angle_tol=angle_tol,
-    )
-
-
-def generate_neb_endpoint_pair(
-    lattice_structure: LatticeStructure,
-    local_environment_enumeration: LocalEnvironmentEnumeration | BasisOccupation | Sequence[int],
-    mobile_ion_indices: Any | Sequence[int],
-) -> NEBEndpointPair:
-    """Generate ordered initial and final endpoint structures for one hop."""
-    warnings.warn(
-        "generate_neb_endpoint_pair is deprecated; use LocalEnvironmentEnumerator(lattice_structure).endpoint_pair(...).",
-        DeprecationWarning,
-        stacklevel=2,
-    )
-    return LocalEnvironmentEnumerator(lattice_structure).endpoint_pair(
-        local_environment_enumeration, mobile_ion_indices
-    )
-
-
-def enumerate_neb_endpoint_pairs(
-    lattice_structure: LatticeStructure,
-    mobile_ion_indices: Any | Sequence[int],
-    cutoff: float,
-    center=None,
-    species_counts: Mapping[Any, int] | None = None,
-    variable_species: Sequence[Any] | None = None,
-    variable_site_indices: Sequence[int] | None = None,
-    local_site_order=None,
-    exclude_center_site=None,
-    base_structure: Structure | None = None,
-    transformation: Any | None = None,
-    return_ranked_list: bool | int = True,
-    max_results: int = 10000,
-    tol: float = 0.1,
-    angle_tol: float = 5,
-) -> list[NEBEndpointPair]:
-    """Enumerate local environments and build NEB endpoint pairs for one hop."""
-    warnings.warn(
-        "enumerate_neb_endpoint_pairs is deprecated; use LocalEnvironmentEnumerator(lattice_structure).endpoint_pairs(...).",
-        DeprecationWarning,
-        stacklevel=2,
-    )
-    resolved_mobile_ion_indices = _mobile_ion_indices(mobile_ion_indices)
-    if max_results < 1:
-        raise ValueError("max_results must be at least 1")
-    return LocalEnvironmentEnumerator(lattice_structure).endpoint_pairs(
-        resolved_mobile_ion_indices,
-        cutoff=cutoff,
-        center=center,
-        species_counts=species_counts,
-        variable_species=variable_species,
-        variable_site_indices=variable_site_indices,
-        local_site_order=local_site_order,
-        exclude_center_site=exclude_center_site,
-        base_structure=base_structure,
-        transformation=transformation,
-        return_ranked_list=return_ranked_list,
-        max_results=max_results,
-        tol=tol,
-        angle_tol=angle_tol,
-    )
 
 
 def _partial_species_entry(choices: Sequence[Any]) -> dict[Any, float]:

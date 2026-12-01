@@ -4,8 +4,8 @@ import sys
 
 api_doc_path = "docs/source/modules/"
 excluded_packages = {"gui_wrapper"}
-# Deprecated alias modules that only re-export names documented elsewhere.
-excluded_modules = {("kmcpy", "api"), ("kmcpy", "simulation")}
+# Modules to leave out of the API reference, as (package, module) pairs.
+excluded_modules = set()
 special_rst_stems = {}
 
 

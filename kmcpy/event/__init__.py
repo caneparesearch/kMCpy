@@ -10,20 +10,3 @@ from .generators import EventGenerator, HopEvents
 from .hop import event_direction
 
 __all__ = ["Event", "EventLib", "EventGenerator", "HopEvents", "event_direction"]
-
-_MOVED = {"HopStateLookup", "INVALID_STATE", "endpoint_direction_from_codes"}
-
-
-def __getattr__(name):
-    if name in _MOVED:
-        import warnings
-
-        from . import hop
-
-        warnings.warn(
-            f"kmcpy.event.{name} is internal; import it from kmcpy.event.hop.",
-            DeprecationWarning,
-            stacklevel=2,
-        )
-        return getattr(hop, name)
-    raise AttributeError(f"module 'kmcpy.event' has no attribute {name!r}")

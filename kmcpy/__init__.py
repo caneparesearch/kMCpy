@@ -16,9 +16,7 @@ and fitting), ``kmcpy.simulator`` (the kMC engine, ``Configuration``, ``State``,
 ``Tracker``), ``kmcpy.io`` (files and NEB data), and ``kmcpy.units``.
 """
 
-import importlib
 import logging
-import warnings
 
 from ._version import __version__
 from .io.neb.entry import NEBEntry
@@ -42,38 +40,3 @@ __all__ = [
 ]
 
 logging.getLogger(__name__).addHandler(logging.NullHandler())
-
-# Names that used to be at the top level, and where they live now.
-_MOVED = {
-    "run": "kmcpy.simulator",
-    "KMC": "kmcpy.simulator",
-    "Configuration": "kmcpy.simulator",
-    "SystemConfig": "kmcpy.simulator",
-    "RuntimeConfig": "kmcpy.simulator",
-    "State": "kmcpy.simulator",
-    "Tracker": "kmcpy.simulator",
-    "Event": "kmcpy.event",
-    "EventLib": "kmcpy.event",
-    "EventGenerator": "kmcpy.event",
-    "LocalClusterExpansion": "kmcpy.models",
-    "SiteEnergyModel": "kmcpy.models",
-    "MappedOccupationChange": "kmcpy.models",
-    "register_event_source": "kmcpy.simulator.simulation",
-    "register_state_builder": "kmcpy.simulator.simulation",
-    "UNIT_CONVENTIONS": "kmcpy.units",
-    "TRANSPORT_PROPERTY_UNITS": "kmcpy.units",
-    "unit_for": "kmcpy.units",
-    "get_logo": "kmcpy.logo",
-}
-
-
-def __getattr__(name):
-    if name in _MOVED:
-        module = _MOVED[name]
-        warnings.warn(
-            f"kmcpy.{name} moved to {module}.{name}; import it from there.",
-            DeprecationWarning,
-            stacklevel=2,
-        )
-        return getattr(importlib.import_module(module), name)
-    raise AttributeError(f"module 'kmcpy' has no attribute {name!r}")

@@ -395,6 +395,21 @@
 
 ### Removed
 
+- The 0.3 compatibility shims:
+  - `kmcpy.api` and `kmcpy.simulation`: import from `kmcpy.simulator` and
+    `kmcpy.simulator.simulation` (`HopEvents` from `kmcpy.event`).
+  - Old names at the top level (`kmcpy.KMC`, `kmcpy.Configuration`,
+    `kmcpy.State`, `kmcpy.Event`, `kmcpy.UNIT_CONVENTIONS`, ...) and the names
+    no longer exported from `kmcpy.event`, `kmcpy.models` (`LCEFitter`), and
+    `kmcpy.structure`; import them from the modules the 0.3 warnings named.
+    `kmcpy.structure.basis.Occupation` is `BasisOccupation`.
+  - `NEBDataLoader` and `NEBDataEntry` (`kmcpy.io.neb.data`): fit with
+    `model.fit(entries)` on `NEBEntry` objects (see NEB fitting details).
+  - `enumerate_local_environments`, `generate_neb_endpoint_pair`, and
+    `enumerate_neb_endpoint_pairs`: use the `LocalEnvironmentEnumerator`
+    methods of the same purpose.
+  - `HopEvents(labels=(start, target))`: use `HopEvents(site=start)`.
+
 - The `exclude_species` parameters of `LocalLatticeStructure`,
   `LocalClusterExpansion.get_occ_corr_from_structure`/`get_corr_from_structure`,
   `NEBEntry`/`NEBDataLoader`, and the local-environment enumeration functions.

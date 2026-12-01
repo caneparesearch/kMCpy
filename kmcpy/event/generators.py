@@ -646,8 +646,6 @@ class HopEvents:
             per hop of that kind, with the sites within ``cutoff`` of either
             end listed in the same order for every hop (see
             :meth:`LocalLatticeStructure.sites_of`).
-        labels: Deprecated: ``labels=(start, target)`` is ``site=start``
-            restricted to ``target`` sites.
         By default every site of the mobile species can hop.
         mobile_species: Mobile species; inferred from the site mapping by default.
         rtol, atol: Tolerances for matching local environments.
@@ -660,21 +658,11 @@ class HopEvents:
         cutoffs: Mapping[tuple[str, str], float] | None = None,
         site: str | None = None,
         hop: Sequence[str] | None = None,
-        labels: Sequence[str] | None = None,
         mobile_species: Sequence[str] | None = None,
         rtol: float = 0.01,
         atol: float = 0.01,
     ) -> None:
-        if labels is not None:
-            import warnings
-
-            warnings.warn(
-                "HopEvents(labels=(start, target)) is deprecated; use site=start "
-                "(the targets are found from the lattice).",
-                DeprecationWarning,
-                stacklevel=2,
-            )
-        if sum(value is not None for value in (site, hop, labels)) > 1:
+        if site is not None and hop is not None:
             raise ValueError("Give one of site= or hop=")
         if hop is not None and len(hop) != 2:
             raise ValueError(f"hop must be two site labels (start, end); got {hop!r}")
@@ -682,7 +670,6 @@ class HopEvents:
         self.cutoffs = dict(cutoffs) if cutoffs is not None else None
         self.site = site
         self.hop = tuple(hop) if hop is not None else None
-        self.labels = tuple(labels) if labels is not None else None
         self.mobile_species = list(mobile_species) if mobile_species is not None else None
         self.rtol = rtol
         self.atol = atol
@@ -769,7 +756,7 @@ class HopEvents:
     def generate(self, lattice_structure: LatticeStructure) -> EventLib:
         if self.hop is not None:
             return self._hop_centered_events(lattice_structure)
-        identifiers = self.labels
+        identifiers = None
         if self.site is not None:
             radius = max(self.cutoffs.values()) if self.cutoffs else self.cutoff
             targets = hop_target_labels(lattice_structure, self.site, radius)

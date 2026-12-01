@@ -619,17 +619,3 @@ class BasisOccupation:
         # Use occupied_value from basis object
         data = np.full(n_sites, basis_obj.occupied_value, dtype=type(basis_obj.occupied_value))
         return cls(data, basis=basis_obj, validate=False)
-
-
-def __getattr__(name):
-    if name == "Occupation":
-        import warnings
-
-        warnings.warn(
-            "kmcpy.structure.basis.Occupation was renamed BasisOccupation; "
-            "kmcpy.structure.Occupation is the occupation of a lattice.",
-            DeprecationWarning,
-            stacklevel=2,
-        )
-        return BasisOccupation
-    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
