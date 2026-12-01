@@ -43,6 +43,63 @@ def cumulative_sum_from(values, cumulative, start):
 
 
 @nb.njit
+def build_rate_tree(rates):
+    """Return a binary tree of partial sums of ``rates``.
+
+    Leaves ``tree[size + i]`` hold the rates (``size`` is the smallest power
+    of two not below ``len(rates)``, extra leaves are 0), every node holds
+    the sum of its two children, and ``tree[1]`` is the total. A changed rate
+    then updates one path to the root instead of all later cumulative sums.
+    """
+    size = 1
+    while size < len(rates):
+        size *= 2
+    tree = np.zeros(2 * size, dtype=np.float64)
+    for index in range(len(rates)):
+        tree[size + index] = rates[index]
+    for node in range(size - 1, 0, -1):
+        tree[node] = tree[2 * node] + tree[2 * node + 1]
+    return tree
+
+
+@nb.njit
+def update_rate_tree(tree, rates, indices):
+    """Copy ``rates[indices]`` into the leaves of ``tree`` and recompute their ancestors.
+
+    Each node is recomputed from its children, so the tree depends only on
+    the current rates, not on the order of earlier updates.
+    """
+    size = len(tree) // 2
+    for index in indices:
+        tree[size + index] = rates[index]
+    for index in indices:
+        node = (size + index) // 2
+        while node >= 1:
+            tree[node] = tree[2 * node] + tree[2 * node + 1]
+            node //= 2
+
+
+@nb.njit
+def select_from_rate_tree(tree, target):
+    """Index of the event whose share of the summed rates contains ``target``.
+
+    Walks down from the root, never into a subtree whose rates are all zero,
+    so an event with zero rate is never picked even when rounding puts
+    ``target`` on a boundary.
+    """
+    size = len(tree) // 2
+    node = 1
+    while node < size:
+        left = tree[2 * node]
+        if tree[2 * node + 1] == 0.0 or (target < left and left > 0.0):
+            node = 2 * node
+        else:
+            target -= left
+            node = 2 * node + 1
+    return node - size
+
+
+@nb.njit
 def _sampling_due(step, time, step_intervals, time_intervals, last_times, has_last_time):
     """``should_trigger`` for any of the tracker's schedules."""
     for interval in step_intervals:
@@ -65,6 +122,7 @@ def run_steps(
     occupations,
     rates,
     cumulative_rates,
+    rate_tree,
     dependency_offsets,
     dependencies,
     first_dependency,
@@ -93,15 +151,20 @@ def run_steps(
     With ``track`` the steps are production steps: the tracker arrays are
     updated, time advances, and the run stops after the first step at which
     a sampling schedule is due. Otherwise (equilibration) time advances by 0.
-    The index of each event is written to ``executed``.
+    The index of each event is written to ``executed``. Rates are summed in
+    ``rate_tree`` when it is not empty, else in ``cumulative_rates``.
     """
+    use_tree = len(rate_tree) > 0
     done = 0
     while done < max_steps:
-        total = cumulative_rates[-1]
+        total = rate_tree[1] if use_tree else cumulative_rates[-1]
         if not total > 0:
             return STATUS_NO_RATE, done, time, step, total
         draw = rng.random()
-        event = np.searchsorted(cumulative_rates, draw * total, side="right")
+        if use_tree:
+            event = select_from_rate_tree(rate_tree, draw * total)
+        else:
+            event = np.searchsorted(cumulative_rates, draw * total, side="right")
         dt = (-1.0 / total) * math.log(rng.random())
 
         from_site = from_sites[event]
@@ -146,7 +209,10 @@ def run_steps(
             rate_kernel(new_rates, updated, occupations, *rate_arguments)
             for position in range(stop - start):
                 rates[updated[position]] = new_rates[position]
-            cumulative_sum_from(rates, cumulative_rates, first_dependency[event])
+            if use_tree:
+                update_rate_tree(rate_tree, rates, updated)
+            else:
+                cumulative_sum_from(rates, cumulative_rates, first_dependency[event])
 
         if track and _sampling_due(
             step, time, step_intervals, time_intervals, last_times, has_last_time
@@ -274,7 +340,8 @@ class CompiledSteps:
                 kmc.rng,
                 occupations,
                 kmc.prob_list,
-                kmc.prob_cum_list,
+                kmc.prob_cum_list if kmc.prob_cum_list is not None else empty_float,
+                kmc.rate_tree if kmc.rate_tree is not None else empty_float,
                 self.dependency_offsets,
                 self.dependencies,
                 self.first_dependency,

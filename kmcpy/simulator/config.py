@@ -23,6 +23,9 @@ from kmcpy.io.files import load_raw_data
 from kmcpy.simulator.property import BUILTIN_PROPERTY_FIELDS, validate_schedule
 from kmcpy.units import UNIT_CONVENTIONS
 
+# RuntimeConfig.rate_sum values.
+RATE_SUM_MODES = ("tree", "sequential")
+
 LOADER_FIELD_NAMES = {
     "structure_file",
     "model_file",
@@ -178,6 +181,10 @@ class RuntimeConfig:
     equilibration_passes: int = 1000
     kmc_passes: int = 10000
     random_seed: Optional[int] = None
+    # How rates are summed to pick events: "tree" (partial sums, fast for
+    # large cells) or "sequential" (running total; reproduces seeded runs
+    # of kMCpy 0.3 and earlier).
+    rate_sum: str = "tree"
     
     # Simulation identification
     name: str = "DefaultSimulation"
@@ -201,6 +208,9 @@ class RuntimeConfig:
         
         if self.kmc_passes <= 0:
             raise ValueError("KMC passes must be positive")
+
+        if self.rate_sum not in RATE_SUM_MODES:
+            raise ValueError(f"rate_sum must be one of {list(RATE_SUM_MODES)}, not {self.rate_sum!r}")
 
         validate_schedule(
             interval=self.property_sampling_interval,

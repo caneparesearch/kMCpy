@@ -6,7 +6,13 @@ import numpy as np
 import pytest
 
 import kmcpy
-from kmcpy.simulator.compiled_steps import CompiledSteps
+from kmcpy.simulator.compiled_steps import (
+    CompiledSteps,
+    build_rate_tree,
+    select_from_rate_tree,
+    update_rate_tree,
+)
+from kmcpy.simulator.config import RuntimeConfig
 from kmcpy.simulator.kmc import KMC
 from kmcpy.structure import Occupation
 
@@ -47,7 +53,8 @@ def _run(simulation, tmp_path, compiled, monkeypatch):
 
 
 @pytest.mark.integration
-def test_compiled_steps_match_python_steps(lattice, tmp_path, monkeypatch):
+@pytest.mark.parametrize("rate_sum", ["tree", "sequential"])
+def test_compiled_steps_match_python_steps(lattice, tmp_path, monkeypatch, rate_sum):
     def record(simulation):
         # Uneven step and time intervals make the compiled steps stop mid-pass.
         simulation.attach(lambda state, step, time: list(state.occupations), interval=7, name="occ")
@@ -56,7 +63,8 @@ def test_compiled_steps_match_python_steps(lattice, tmp_path, monkeypatch):
 
     results = []
     for compiled in (False, True):
-        kmc, tracker = _run(record(_simulation(lattice)), tmp_path / str(compiled), compiled, monkeypatch)
+        simulation = record(_simulation(lattice, rate_sum=rate_sum))
+        kmc, tracker = _run(simulation, tmp_path / str(compiled), compiled, monkeypatch)
         results.append((kmc, tracker))
     (python_kmc, python_tracker), (compiled_kmc, compiled_tracker) = results
 
@@ -65,7 +73,12 @@ def test_compiled_steps_match_python_steps(lattice, tmp_path, monkeypatch):
     assert python_kmc.simulation_state.time == compiled_kmc.simulation_state.time
     assert python_kmc.simulation_state.occupations == compiled_kmc.simulation_state.occupations
     np.testing.assert_array_equal(python_kmc.prob_list, compiled_kmc.prob_list)
-    np.testing.assert_array_equal(python_kmc.prob_cum_list, compiled_kmc.prob_cum_list)
+    assert (compiled_kmc.rate_tree is not None) == (rate_sum == "tree")
+    for name in ("prob_cum_list", "rate_tree"):
+        python_sums, compiled_sums = getattr(python_kmc, name), getattr(compiled_kmc, name)
+        assert (python_sums is None) == (compiled_sums is None)
+        if python_sums is not None:
+            np.testing.assert_array_equal(python_sums, compiled_sums)
     assert python_kmc.rng.random() == compiled_kmc.rng.random()
     np.testing.assert_array_equal(python_tracker.displacement, compiled_tracker.displacement)
     np.testing.assert_array_equal(python_tracker.hop_counter, compiled_tracker.hop_counter)
@@ -115,3 +128,37 @@ def test_python_steps_for_tracker_subclasses(lattice, tmp_path, monkeypatch):
     kmc = _simulation(lattice).build()
     kmc.run(output_dir=tmp_path)
     assert len(updates) == kmc.simulation_state.step - 2 * kmc._mobile_site_count_for_pass()
+
+
+@pytest.mark.unit
+def test_rate_tree_updates_match_a_rebuilt_tree():
+    rng = np.random.default_rng(4)
+    rates = rng.random(37) * 10.0 ** rng.integers(-5, 13, 37)
+    rates[::5] = 0.0
+    tree = build_rate_tree(rates)
+    assert len(tree) == 2 * 64 and tree[1] == tree[2] + tree[3]
+    for _ in range(200):
+        changed = rng.choice(37, size=rng.integers(1, 8), replace=False).astype(np.int64)
+        rates[changed] = rng.random(len(changed)) * 10.0 ** rng.integers(-5, 13, len(changed))
+        rates[changed[::3]] = 0.0
+        update_rate_tree(tree, rates, changed)
+    np.testing.assert_array_equal(tree, build_rate_tree(rates))
+
+
+@pytest.mark.unit
+def test_rate_tree_picks_by_share_and_never_a_zero_rate():
+    rates = np.array([1.0, 0.0, 2.0, 0.0, 0.0])
+    tree = build_rate_tree(rates)
+    picks = {target: select_from_rate_tree(tree, target) for target in (0.0, 0.5, 1.0, 2.5, 3.0, 5.0)}
+    # Shares: event 0 covers [0, 1), event 2 covers [1, 3); boundaries and
+    # targets past the total still land on an event with a nonzero rate.
+    assert picks == {0.0: 0, 0.5: 0, 1.0: 2, 2.5: 2, 3.0: 2, 5.0: 2}
+    assert select_from_rate_tree(build_rate_tree(np.array([0.0, 0.0, 0.0, 4.0])), 0.0) == 3
+    assert select_from_rate_tree(build_rate_tree(np.array([7.0])), 3.0) == 0
+
+
+@pytest.mark.unit
+def test_rate_sum_must_be_a_known_mode():
+    assert RuntimeConfig().rate_sum == "tree"
+    with pytest.raises(ValueError, match="rate_sum"):
+        RuntimeConfig(rate_sum="pairwise")

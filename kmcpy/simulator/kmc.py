@@ -14,7 +14,13 @@ from kmcpy.simulator.tracker import (
     Tracker,
 )
 from kmcpy.simulator.property import PropertyPlan
-from kmcpy.simulator.compiled_steps import CompiledSteps, cumulative_sum_from
+from kmcpy.simulator.compiled_steps import (
+    CompiledSteps,
+    build_rate_tree,
+    cumulative_sum_from,
+    select_from_rate_tree,
+    update_rate_tree,
+)
 from kmcpy.callables import accepts_keyword, resolve_callable_reference
 from kmcpy.event import Event, EventLib
 from kmcpy.event.hop import INVALID_STATE, HopStateLookup
@@ -117,12 +123,17 @@ class KMC:
                 simulation_state=self.simulation_state
             )
         
-        self.prob_cum_list = np.empty(len(self.event_lib), dtype=np.float64)
-        np.cumsum(self.prob_list, out=self.prob_cum_list)
+        # Rates are summed either in a tree of partial sums (rate_tree) or as
+        # a running total (prob_cum_list, which reproduces kMCpy 0.3 runs).
+        self.rate_tree = None
+        self.prob_cum_list = None
+        if self.config.runtime_config.rate_sum == "tree":
+            self.rate_tree = build_rate_tree(self.prob_list)
+        else:
+            self.prob_cum_list = np.cumsum(self.prob_list)
         
         logger.info(f"Event dependency matrix with {len(self.event_lib)} events")
         logger.info(f"Hopping rates: {self.prob_list}")
-        logger.info(f"Cumulative sum of hopping rates: {self.prob_cum_list}")
         
         # Display dependency matrix statistics
         stats = self.event_lib.get_dependency_statistics()
@@ -401,7 +412,11 @@ class KMC:
         Returns:
             tuple[Event, float, int]: The chosen event, the time for this event to occur, and the event index.
         """
-        proposed_event_index, dt = sample_event(prob_cum_list=self.prob_cum_list, rng=self.rng)
+        rate_tree = getattr(self, "rate_tree", None)
+        if rate_tree is not None:
+            proposed_event_index, dt = sample_event_from_tree(rate_tree, self.rng)
+        else:
+            proposed_event_index, dt = sample_event(prob_cum_list=self.prob_cum_list, rng=self.rng)
         event = events[proposed_event_index]
         return event, dt, proposed_event_index
     
@@ -469,7 +484,13 @@ class KMC:
                     simulation_state=simulation_state,
                 )
         if len(events_to_be_updated):
-            cumulative_sum_from(self.prob_list, self.prob_cum_list, min(events_to_be_updated))
+            rate_tree = getattr(self, "rate_tree", None)
+            if rate_tree is not None:
+                update_rate_tree(
+                    rate_tree, self.prob_list, np.asarray(events_to_be_updated, dtype=np.int64)
+                )
+            else:
+                cumulative_sum_from(self.prob_list, self.prob_cum_list, min(events_to_be_updated))
 
     def _mobile_site_count_for_pass(self) -> int:
         """Return the number of active sites that can host the mobile species."""
@@ -643,6 +664,18 @@ def sample_event(prob_cum_list, rng) -> tuple[int, float]:
         raise RuntimeError(f"No event can happen: the total rate is {total} Hz")
     proposed_event_index = np.searchsorted(prob_cum_list, random_seed * total, side="right")
     # math.log is the C library log that compiled steps use as well.
+    dt = (-1.0 / total) * math.log(random_seed_2)
+    return int(proposed_event_index), float(dt)
+
+
+def sample_event_from_tree(rate_tree, rng) -> tuple[int, float]:
+    """``sample_event`` for rates summed in a tree (see ``build_rate_tree``)."""
+    random_seed = rng.random()
+    random_seed_2 = rng.random()
+    total = rate_tree[1]
+    if not total > 0:
+        raise RuntimeError(f"No event can happen: the total rate is {total} Hz")
+    proposed_event_index = select_from_rate_tree(rate_tree, random_seed * total)
     dt = (-1.0 / total) * math.log(random_seed_2)
     return int(proposed_event_index), float(dt)
 

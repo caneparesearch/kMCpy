@@ -4,6 +4,17 @@
 
 ### Performance
 
+- Rates are summed in a tree of partial sums by default (new runtime field
+  `rate_sum: tree`), so updating them after a step costs log(events) instead
+  of re-adding every rate after the first changed one. With the compiled
+  steps below, a NASICON step takes 2.1 us on a 6x6x6 cell (2,592 events)
+  and 3.7 us on a 10x10x10 cell (12,000 events), down from 98 us and 149 us
+  in 0.3. Events are picked with the same probabilities, but the sums round
+  differently, so **a seed gives a different trajectory than in 0.3**; set
+  `rate_sum: sequential` (or `run_kmc --rate_sum sequential`) to reproduce
+  seeded runs of 0.3 and earlier exactly. An event with zero rate is still
+  never picked.
+
 - KMC runs whole stretches of steps in compiled code (numba) when the model
   provides a rate kernel through the new `BaseModel.compiled_rates` hook
   (`CompiledRates`); `CompositeLCEModel` does. A stretch ends at the end of a

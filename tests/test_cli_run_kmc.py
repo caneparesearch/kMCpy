@@ -121,3 +121,30 @@ def test_run_kmc_cli_rejects_removed_legacy_flags(monkeypatch):
         run_kmc_module.main()
 
     assert exc_info.value.code == 2
+
+
+@pytest.mark.unit
+def test_run_kmc_rate_sum_flag_reaches_the_configuration(monkeypatch):
+    seen = {}
+
+    class DummyKMC:
+        @classmethod
+        def from_config(cls, config):
+            seen["rate_sum"] = config.rate_sum
+            return cls()
+
+        def run(self, **kwargs):
+            return None
+
+    monkeypatch.setattr(run_kmc_module, "KMC", DummyKMC)
+    args = run_kmc_module.build_parser().parse_args(
+        [
+            "--structure_file", "fake_structure.cif",
+            "--model_file", "fake_model.json",
+            "--event_file", "fake_events.json",
+            "--initial_occupations", "[0, 1]",
+            "--rate_sum", "sequential",
+        ]
+    )
+    run_kmc_module.run_kmc(args)
+    assert seen == {"rate_sum": "sequential"}

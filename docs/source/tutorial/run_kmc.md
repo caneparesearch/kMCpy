@@ -146,6 +146,11 @@ The important `Configuration` fields are:
   the event library and model.
 - `temperature`, `attempt_frequency`: rate-model runtime conditions.
 - `equilibration_passes`, `kmc_passes`, `random_seed`: simulation controls.
+- `rate_sum`: how rates are summed to pick events. The default `tree` keeps
+  partial sums in a tree, so a step costs about the same in large cells.
+  `sequential` keeps a running total and reproduces seeded runs of kMCpy 0.3
+  and earlier exactly; the two pick events with the same probabilities but
+  round differently, so the same seed gives different trajectories.
 - `mobile_ion_specie`, `mobile_ion_charge`, `elementary_hop_distance`,
   `dimension`: transport-output metadata.
 

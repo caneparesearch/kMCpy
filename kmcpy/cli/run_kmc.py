@@ -195,6 +195,12 @@ def configure_parser(parser: argparse.ArgumentParser) -> argparse.ArgumentParser
         help="Random seed for reproducible event selection.",
     )
     runtime_group.add_argument(
+        "--rate_sum",
+        choices=["tree", "sequential"],
+        help="How rates are summed to pick events (default tree; sequential "
+        "reproduces seeded runs of kMCpy 0.3 and earlier).",
+    )
+    runtime_group.add_argument(
         "--name",
         type=str,
         help="Simulation label used in output filenames.",

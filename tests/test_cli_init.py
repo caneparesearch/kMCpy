@@ -41,6 +41,7 @@ def test_configuration_template_is_still_available(tmp_path: Path):
     config = Configuration.from_file(str(output_file))
     assert config.structure_file == "path/to/structure.cif"
     assert config.kmc_passes == 10000
+    assert config.rate_sum == "tree"
     assert config.builtin_property_enabled == {}
 
 
