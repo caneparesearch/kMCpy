@@ -4,6 +4,21 @@
 
 ### Performance
 
+- Steps are 2.5-3x faster, with identical seeded results (6x6x6 NASICON
+  cell, 2,592 events): 98 -> 39 us per step with the LCE model and
+  233 -> 75 us with a constant `LocalBarrierModel`.
+  - `CompositeLCEModel` stores each computed rate by environment
+    configuration and hop direction (for NASICON, 4,096 configurations of
+    12 sites), so a rate is evaluated once instead of on every update.
+    Stored rates are dropped when the parameters, temperature, or attempt
+    frequency change; parameters are compared by identity, so assign a new
+    `keci` instead of editing it in place.
+  - The cumulative rates are recomputed only from the first changed event.
+  - The tracker finds the hopping ion through a site index instead of
+    scanning all ions, and reuses each hop's displacement.
+  - `LocalBarrierModel` validates each event's site indices once instead of
+    on every rate evaluation.
+
 - Picking the next event searches the cumulative rates with the random
   number scaled to the total rate, instead of dividing every cumulative rate
   by the total each step: about 7 us per pick whatever the number of events

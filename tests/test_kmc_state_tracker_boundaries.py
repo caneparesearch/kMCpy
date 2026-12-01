@@ -406,3 +406,21 @@ def test_kmc_runtime_property_config_application():
     assert kmc.property_plan.builtin_enabled["msd"] is False
     assert kmc.property_plan.builtin_enabled["conductivity"] is False
     assert kmc.list_attachments() == ["cfg_callback"]
+
+
+@pytest.mark.unit
+def test_tracker_follows_ion_locations_changed_outside():
+    tracker, state = _make_tracker()
+    event = types.SimpleNamespace(mobile_ion_indices=(0, 1))
+
+    tracker.update(event=event, dt=0.0)  # ion 0 hops from site 0 to site 1
+    state.apply_event(event, dt=0.0)
+    np.testing.assert_allclose(tracker.displacement[0], [0.5, 0.0, 0.0])
+
+    # Move the ion back by hand; the next hop starts from site 0 again.
+    tracker.mobile_ion_specie_locations[0] = 0
+    state.occupations = [0, 1, 1]
+    tracker.update(event=event, dt=0.0)
+    assert tracker.mobile_ion_specie_locations.tolist() == [1]
+    assert tracker.hop_counter.tolist() == [2]
+    np.testing.assert_allclose(tracker.displacement[0], [1.0, 0.0, 0.0])

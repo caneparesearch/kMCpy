@@ -229,3 +229,17 @@ def test_local_barrier_model_file_roundtrip_and_config_dispatch(tmp_path: Path):
     )
     dispatched = BaseModel.from_config(config)
     assert isinstance(dispatched, LocalBarrierModel)
+
+
+@pytest.mark.unit
+def test_local_barrier_rules_see_reassigned_event_indices():
+    model = LocalBarrierModel(default_barrier=300.0)
+    model.add_state_count_rule(
+        name="crowded", sites="local_env", state="occupied", min_count=2, barrier=450.0
+    )
+    state = State(occupations=[0, 1, 0, 0, 1])
+    event = Event(mobile_ion_indices=(0, 1), local_env_indices=(2, 3))
+
+    assert model.compute(simulation_state=state, event=event) == 450.0
+    event.local_env_indices = (2, 4)
+    assert model.compute(simulation_state=state, event=event) == 300.0

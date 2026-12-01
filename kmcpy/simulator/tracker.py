@@ -141,6 +141,7 @@ class Tracker:
                 & (initial_active_occ == mobile_states)
             )
         self.mobile_ion_specie_locations = np.where(mobile_state_mask)[0]
+        self._ion_at_site = None
         self.n_mobile_ion_specie = len(self.mobile_ion_specie_locations)
 
         logger.debug("Initial mobile ion locations = %s", self.mobile_ion_specie_locations)
@@ -461,26 +462,59 @@ class Tracker:
         source_site = from_site if direction == 1 else to_site
         destination_site = to_site if direction == 1 else from_site
 
-        matches = np.where(self.mobile_ion_specie_locations == source_site)[0]
-        if len(matches) == 0:
-            raise RuntimeError(
-                "Tracker mobile-ion locations are inconsistent with the "
-                f"accepted event source site {source_site}."
-            )
+        locations = self.mobile_ion_specie_locations
+        ion_at_site = self._ion_at_site_index()
+        mobile_ion_index = int(ion_at_site.get(source_site, -1))
+        if mobile_ion_index < 0 or locations[mobile_ion_index] != source_site:
+            # The locations were changed from outside; rebuild the index.
+            self._ion_at_site = None
+            ion_at_site = self._ion_at_site_index()
+            mobile_ion_index = int(ion_at_site.get(source_site, -1))
+            if mobile_ion_index < 0:
+                raise RuntimeError(
+                    "Tracker mobile-ion locations are inconsistent with the "
+                    f"accepted event source site {source_site}."
+                )
 
-        mobile_ion_index = int(matches[0])
-        self.mobile_ion_specie_locations[mobile_ion_index] = destination_site
+        locations[mobile_ion_index] = destination_site
+        del ion_at_site[source_site]
+        ion_at_site[destination_site] = mobile_ion_index
         return mobile_ion_index
 
+    def _ion_at_site_index(self) -> dict:
+        """Map each site holding a tracked ion to the ion's row, built on first use.
+
+        Each hop looks up the ion on its source site; a dict avoids scanning
+        all ion locations every step.
+        """
+        ion_at_site = getattr(self, "_ion_at_site", None)
+        if ion_at_site is None:
+            ion_at_site = {}
+            for ion, site in enumerate(self.mobile_ion_specie_locations.tolist()):
+                ion_at_site.setdefault(site, ion)
+            self._ion_at_site = ion_at_site
+        return ion_at_site
+
     def _wrapped_hop_displacement(self, event, direction: int) -> np.ndarray:
-        """Return the minimum-image Cartesian displacement for one accepted hop."""
+        """Return the minimum-image Cartesian displacement for one accepted hop.
+
+        The displacement depends only on the hop and its direction, so it is
+        computed once per ``(from_site, to_site, direction)``. Treat the
+        returned array as read-only.
+        """
         from_site, to_site = event.mobile_ion_indices
         frac_coords = self._cached_frac_coords()
-        displacement_frac = direction * (
-            frac_coords[to_site] - frac_coords[from_site]
-        )
-        displacement_frac -= np.round(displacement_frac).astype(int)
-        return np.array(self.latt.get_cartesian_coords(displacement_frac))
+        cache = self._hop_displacement_cache
+        key = (from_site, to_site, direction)
+        displacement = cache.get(key)
+        if displacement is None:
+            displacement_frac = direction * (
+                frac_coords[to_site] - frac_coords[from_site]
+            )
+            displacement_frac -= np.round(displacement_frac).astype(int)
+            displacement = np.array(self.latt.get_cartesian_coords(displacement_frac))
+            cache[key] = displacement
+        return displacement
 
     def _cached_frac_coords(self) -> np.ndarray:
         """Return fractional coordinates of the (fixed) simulation structure.
@@ -494,6 +528,7 @@ class Tracker:
         if cache is None or cache[0] is not structure:
             cache = (structure, np.asarray(self.frac_coords))
             self._frac_coords_cache = cache
+            self._hop_displacement_cache = {}
         return cache[1]
 
     def update_current_pass(self, current_pass: int) -> None:

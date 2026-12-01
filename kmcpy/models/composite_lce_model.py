@@ -747,12 +747,38 @@ def _uses_default_lce_evaluation(model) -> bool:
     )
 
 
+# Largest number of environment configurations whose rates are stored (two
+# float64 per configuration, so at most 16 MiB).
+MAX_RATE_TABLE_ROWS = 1 << 20
+
+
+def _kernel_inputs_key(model) -> tuple:
+    """Objects that ``model.kernel_inputs()`` is built from, compared by identity."""
+    space = model.cluster_space
+    return (
+        model.keci,
+        model.empty_cluster,
+        model.parameter_orbit_fingerprints,
+        model.parameter_local_environment_hash,
+        space,
+        space.cluster_site_indices,
+        space.correlation_basis_indices,
+        space.site_basis_values,
+    )
+
+
 class _LCEBatchRateEvaluator:
     """Batched rate evaluation for a composite of plain LCE submodels.
 
     It keeps an ``int64`` copy of the active-site occupations, which is updated
     at the two hop endpoints in ``apply_event`` and fully resynchronized if
     the ``State`` object or its step counter changes unexpectedly.
+
+    Rates are also stored per environment configuration and hop direction
+    (see ``composite_lce_rates``), because a rate depends on nothing else.
+    The stored rates are dropped when the parameters (compared by identity,
+    so assign new ``keci`` arrays rather than editing them in place), the
+    temperature, or the attempt frequency change.
     """
 
     def __init__(self, kra_model, site_model, events, simulation_state):
@@ -780,6 +806,13 @@ class _LCEBatchRateEvaluator:
         self.hop_codes = hop_codes
         self.env_offsets = env_offsets
         self.env_sites = np.asarray(env_sites, dtype=np.int64)
+        env_lengths = np.diff(env_offsets)
+        self.env_length = (
+            int(env_lengths[0])
+            if len(env_lengths) and np.all(env_lengths == env_lengths[0])
+            else None
+        )
+        self._inputs_key = None
         self._sync_occupations(simulation_state)
 
     @classmethod
@@ -805,6 +838,16 @@ class _LCEBatchRateEvaluator:
         self.state = simulation_state
         self.occupations = np.asarray(simulation_state.occupations, dtype=np.int64).copy()
         self.state_step = simulation_state.step
+        # Events only swap occupations, so the range of values stays the
+        # same until the occupations are replaced.
+        if len(self.occupations):
+            code_min = int(self.occupations.min())
+            code_base = int(self.occupations.max()) - code_min + 1
+        else:
+            code_min, code_base = 0, 1
+        if (code_min, code_base) != getattr(self, "_code_range", None):
+            self._code_range = (code_min, code_base)
+            self._inputs_key = None  # start a new rate table
 
     def can_evaluate(self, model, events, simulation_state) -> bool:
         return (
@@ -824,14 +867,51 @@ class _LCEBatchRateEvaluator:
             self.occupations[site] = occupations[site]
         self.state_step = simulation_state.step
 
-    def compute(self, model, *, event_indices, runtime_config, simulation_state) -> np.ndarray:
-        if simulation_state is not self.state or simulation_state.step != self.state_step:
-            self._sync_occupations(simulation_state)
+    def _kernel_arguments(self, runtime_config) -> tuple:
+        """Model and runtime arguments of ``composite_lce_rates``, rebuilt when they change."""
+        attempt_frequency = float(runtime_config.attempt_frequency)
+        temperature = runtime_config.temperature
+        objects = _kernel_inputs_key(self.kra_model) + (
+            () if self.site_model is None else _kernel_inputs_key(self.site_model)
+        )
+        runtime = (attempt_frequency, temperature)
+        cached = self._inputs_key
+        if (
+            cached is not None
+            and cached[1] == runtime
+            and len(cached[0]) == len(objects)
+            and all(old is new for old, new in zip(cached[0], objects))
+        ):
+            return cached[2]
+
         site_inputs = (
             self.site_model.kernel_inputs()
             if self.site_model is not None
             else LCEKernelInputs.empty()
         )
+        code_min, code_base = self._code_range
+        rows = None
+        if self.env_length is not None and code_base ** self.env_length <= MAX_RATE_TABLE_ROWS:
+            rows = code_base ** self.env_length
+        rate_table = np.full((rows or 0, 2), np.nan)
+        arguments = (
+            *self.kra_model.kernel_inputs(),
+            self.site_model is not None,
+            *site_inputs,
+            attempt_frequency,
+            float(BOLTZMANN_CONSTANT_MEV_PER_K * temperature),
+            rate_table,
+            np.int64(code_min),
+            np.int64(code_base),
+        )
+        # Compared by identity, so the key keeps these objects alive.
+        self._inputs_key = (objects, runtime, arguments)
+        return arguments
+
+    def compute(self, model, *, event_indices, runtime_config, simulation_state) -> np.ndarray:
+        if simulation_state is not self.state or simulation_state.step != self.state_step:
+            self._sync_occupations(simulation_state)
+        arguments = self._kernel_arguments(runtime_config)
         rates = np.empty(len(event_indices), dtype=np.float64)
         composite_lce_rates(
             rates,
@@ -842,11 +922,7 @@ class _LCEBatchRateEvaluator:
             self.hop_codes,
             self.env_offsets,
             self.env_sites,
-            *self.kra_model.kernel_inputs(),
-            self.site_model is not None,
-            *site_inputs,
-            float(runtime_config.attempt_frequency),
-            float(BOLTZMANN_CONSTANT_MEV_PER_K * runtime_config.temperature),
+            *arguments,
         )
         return rates
 

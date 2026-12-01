@@ -6,6 +6,7 @@ initialization, event handling, rate calculations, and simulation loop for kMC w
 loading input data from various sources, updating system states, and tracking simulation results.
 """
 from pymatgen.core import Structure
+import numba as nb
 import numpy as np
 from kmcpy.simulator.tracker import (
     CallbackExecutionError,  # noqa: F401  re-exported for `from kmcpy.simulator.kmc import ...`
@@ -465,7 +466,8 @@ class KMC:
                     runtime_config=runtime_config,
                     simulation_state=simulation_state,
                 )
-        np.cumsum(self.prob_list, out=self.prob_cum_list)
+        if len(events_to_be_updated):
+            cumulative_sum_from(self.prob_list, self.prob_cum_list, min(events_to_be_updated))
 
     def _mobile_site_count_for_pass(self) -> int:
         """Return the number of active sites that can host the mobile species."""
@@ -614,6 +616,20 @@ class KMC:
 
         tracker.write_results(label=label, output_dir=output_dir)
         return tracker
+
+@nb.njit
+def cumulative_sum_from(values, cumulative, start):
+    """Recompute ``cumulative = np.cumsum(values)`` from index ``start`` on.
+
+    Entries before ``start`` are unchanged when only ``values[start:]``
+    changed. The sums are added in the same order as ``np.cumsum``, so the
+    result is identical to recomputing all of it.
+    """
+    total = cumulative[start - 1] if start > 0 else 0.0
+    for index in range(start, len(values)):
+        total += values[index]
+        cumulative[index] = total
+
 
 def sample_event(prob_cum_list, rng) -> tuple[int, float]:
     """Sample one event index and waiting time from cumulative rates.

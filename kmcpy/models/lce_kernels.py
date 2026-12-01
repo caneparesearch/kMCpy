@@ -207,12 +207,23 @@ def composite_lce_rates(
     site_empty_cluster,
     attempt_frequency,
     k_times_temperature,
+    rate_table,
+    code_min,
+    code_base,
 ):
     """Evaluate ``CompositeLCEModel.compute_probability`` for many events.
 
     The arithmetic mirrors the scalar path operation by operation so that
     batched and per-event rates are identical.
+
+    A rate depends only on the occupations of the event's environment sites
+    and the hop direction. When ``rate_table`` has rows, each rate is stored
+    in ``rate_table[code, 0 or 1]`` (NaN until first computed), where
+    ``code`` reads the environment occupations as digits in base
+    ``code_base`` after subtracting ``code_min``. Every event must then have
+    the same environment length and ``code_base ** length`` rows.
     """
+    use_table = rate_table.shape[0] > 0
     for position in range(len(event_indices)):
         event_index = event_indices[position]
         from_occ = occupations[from_sites[event_index]]
@@ -227,6 +238,24 @@ def composite_lce_rates(
 
         start = env_offsets[event_index]
         stop = env_offsets[event_index + 1]
+        code = 0
+        column = 0 if direction == 1 else 1
+        in_table = use_table
+        if use_table:
+            for offset in range(start, stop):
+                digit = occupations[env_sites[offset]] - code_min
+                if digit < 0 or digit >= code_base:
+                    in_table = False  # outside the range the table was sized for
+                    break
+                code = code * code_base + digit
+            if in_table and code < rate_table.shape[0]:
+                stored = rate_table[code, column]
+                if stored == stored:  # not NaN: computed before
+                    rates[position] = stored
+                    continue
+            else:
+                in_table = False
+
         local_occupation = np.empty(stop - start, dtype=np.int64)
         for offset in range(stop - start):
             local_occupation[offset] = occupations[env_sites[start + offset]]
@@ -258,4 +287,7 @@ def composite_lce_rates(
                 site_empty_cluster,
             )
         e_barrier = e_kra + delta_e_site / 2
-        rates[position] = attempt_frequency * np.exp(-e_barrier / k_times_temperature)
+        rate = attempt_frequency * np.exp(-e_barrier / k_times_temperature)
+        rates[position] = rate
+        if in_table:
+            rate_table[code, column] = rate

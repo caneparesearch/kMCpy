@@ -665,6 +665,7 @@ class LocalBarrierModel(BaseModel):
         self._exact_rule_keys: set[
             tuple[tuple[int, ...], tuple[int, ...], tuple[int, ...]]
         ] = set()
+        self._event_sites_cache: dict[int, tuple] = {}
 
         if rules is not None:
             self.build(rules=rules)
@@ -950,13 +951,30 @@ class LocalBarrierModel(BaseModel):
             )
         return state_mapping[occupation]
 
+    def _event_sites(self, event: Event) -> EventSites:
+        """Return the validated sites of ``event``, cached per event object.
+
+        Rates are recomputed for the same events every step, and validating
+        the index lists each time cost more than matching the rules. The cache
+        entry is reused only while the event keeps the same index tuples.
+        """
+        cache = self._event_sites_cache
+        mobile = event.mobile_ion_indices
+        local_env = event.local_env_indices
+        cached = cache.get(id(event))
+        if cached is not None and cached[0] is event and cached[1] is mobile and cached[2] is local_env:
+            return cached[3]
+        event_sites = EventSites.from_event(event)
+        cache[id(event)] = (event, mobile, local_env, event_sites)
+        return event_sites
+
     def _matched_properties(self, simulation_state: State, event: Event) -> dict[str, float]:
         if simulation_state is None:
             raise ValueError("simulation_state is required")
         if event is None:
             raise ValueError("event is required")
 
-        event_sites = EventSites.from_event(event)
+        event_sites = self._event_sites(event)
         occupations = simulation_state.occupations
         for rule in self.rules:
             if rule.matches(event_sites, occupations, self._species_for_site):

@@ -405,3 +405,71 @@ def test_sample_event_never_picks_an_event_with_zero_rate():
     assert sample_event(prob_cum_list, _FixedDraws(0.0, 0.5))[0] == 0
     with pytest.raises(RuntimeError, match="No event can happen"):
         sample_event(np.zeros(3), _FixedDraws(0.5, 0.5))
+
+
+@pytest.mark.unit
+def test_stored_rates_reset_when_parameters_or_conditions_change():
+    from kmcpy.simulator.config import RuntimeConfig
+
+    state = State(occupations=[0, 1, 0, 1])
+    model = _initialized_composite(_lce([4.0, 9.0, -2.0], 1.5), state)
+    events = list(range(len(BATCH_EVENTS)))
+
+    def check(runtime_config, simulation_state=state):
+        batched = model.compute_probabilities(
+            events=BATCH_EVENTS,
+            event_indices=events,
+            runtime_config=runtime_config,
+            simulation_state=simulation_state,
+        )
+        scalar = [
+            model.compute_probability(
+                event=event, runtime_config=runtime_config, simulation_state=simulation_state
+            )
+            for event in BATCH_EVENTS
+        ]
+        np.testing.assert_array_equal(batched, scalar)
+
+    check(RUNTIME_CONFIG)
+    rate_table = model._batch_evaluator._inputs_key[2][-3]
+    assert np.isfinite(rate_table).any()  # rates were stored
+    check(RUNTIME_CONFIG)  # served from the table
+
+    check(RuntimeConfig(temperature=600.0, attempt_frequency=1e13))
+    check(RuntimeConfig(temperature=600.0, attempt_frequency=2e13))
+    model.kra_model.keci = [1.0, 2.0, 3.0]
+    check(RUNTIME_CONFIG)
+    model.site_model.empty_cluster = -4.0
+    check(RUNTIME_CONFIG)
+    # A wider range of occupation values needs a larger table.
+    check(RUNTIME_CONFIG, State(occupations=[0, 1, 2, 1]))
+
+
+@pytest.mark.unit
+def test_cumulative_sum_from_matches_full_cumsum():
+    from kmcpy.simulator.kmc import cumulative_sum_from
+
+    rng = np.random.default_rng(0)
+    values = rng.random(50) * 10.0 ** rng.integers(-20, 13, 50)
+    expected = np.cumsum(values)
+    for start in (0, 1, 25, 49):
+        cumulative = expected.copy()
+        cumulative[start:] = -1.0
+        cumulative_sum_from(values, cumulative, start)
+        np.testing.assert_array_equal(cumulative, expected)
+
+
+@pytest.mark.unit
+def test_stored_rates_skip_occupations_outside_the_table_range():
+    state = State(occupations=[0, 1, 0, 1])
+    model = _initialized_composite(_lce([4.0, 9.0, -2.0], 1.5), state)
+    _batched_rates(model, BATCH_EVENTS, state)
+
+    # Values replaced in place without a step change: the evaluator's copy
+    # is only updated at the hop endpoints, here sites 0 and 1.
+    state.occupations = [3, 0, 0, 1]
+    model.apply_event(event=BATCH_EVENTS[0], simulation_state=state)
+    np.testing.assert_array_equal(
+        _batched_rates(model, BATCH_EVENTS, state),
+        _scalar_rates(model, BATCH_EVENTS, state),
+    )
