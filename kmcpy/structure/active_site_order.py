@@ -95,7 +95,7 @@ class ActiveSiteOrder(MSONable):
             original_index: active_index
             for active_index, original_index in enumerate(primitive_active_indices)
         }
-        lattice, frac_coords, unit_site, _ = kmc_supercell_sites(template_structure, shape)
+        lattice, frac_coords, unit_site, cells = kmc_supercell_sites(template_structure, shape)
         is_active = np.isin(unit_site, primitive_active_indices)
         active_to_original = np.flatnonzero(is_active).tolist()
         active_to_primitive = unit_site[is_active].tolist()
@@ -139,6 +139,7 @@ class ActiveSiteOrder(MSONable):
             active_site_frac_coords=_rounded_rows(frac_coords[active_to_original]),
         )
         object.__setattr__(order, "_cached_supercell_sites", (lattice, frac_coords, unit_site))
+        object.__setattr__(order, "_cached_supercell_cells", cells)
         return order
 
     @classmethod
@@ -331,12 +332,23 @@ class ActiveSiteOrder(MSONable):
                 raise ValueError(
                     "Cannot build structures from serialized active-site order metadata only"
                 )
-            lattice, frac_coords, unit_site, _ = kmc_supercell_sites(
+            lattice, frac_coords, unit_site, cells = kmc_supercell_sites(
                 self.template_structure, self.supercell_shape
             )
             cached = (lattice, frac_coords, unit_site)
             object.__setattr__(self, "_cached_supercell_sites", cached)
+            object.__setattr__(self, "_cached_supercell_cells", cells)
         return cached
+
+    def supercell_cells(self) -> np.ndarray:
+        """The unit cell (a whole lattice vector, ``(n, 3)`` ints in ``[0, shape)``) of every supercell site.
+
+        In full-supercell order, like ``supercell_sites``; computed once.
+        """
+        if "_cached_supercell_cells" not in self.__dict__:
+            self.__dict__.pop("_cached_supercell_sites", None)  # recompute both
+            self.supercell_sites()
+        return self.__dict__["_cached_supercell_cells"]
 
     def active_site_vectors(self, site_pairs) -> np.ndarray:
         """Cartesian vectors (Angstrom) from the first to the second active site of each pair.
@@ -379,6 +391,13 @@ class ActiveSiteOrder(MSONable):
         for name in [key for key in structure.site_properties if key.startswith("_kmcpy_")]:
             structure.remove_site_property(name)
         return structure
+
+    def active_sites(self) -> "ActiveSites":
+        """The active sites as arrays (cell, fractional coordinates, species labels), without a ``Structure``."""
+        lattice, frac_coords, unit_site = self.supercell_sites()
+        original = np.asarray(self.active_to_original, dtype=np.int64)
+        labels = np.asarray(self.species_by_primitive_site, dtype=object)
+        return ActiveSites(lattice, frac_coords[original], labels[unit_site[original]])
 
     def active_structure(self) -> Structure:
         """Return active sites only, ordered by compact active index (a new copy)."""
@@ -439,6 +458,23 @@ class ActiveSiteOrder(MSONable):
         active_structure = type(structure).from_sites([structure[atom] for _, atom in kept])
         active_structure.add_site_property(ACTIVE_SITE_PROPERTY, [active for active, _ in kept])
         return active_structure
+
+
+@dataclass(frozen=True)
+class ActiveSites:
+    """Active sites of a supercell as arrays: what the tracker needs instead of a ``Structure``.
+
+    ``frac_coords`` are fractional coordinates in ``lattice`` (active-site
+    order) and ``species`` the template species label of each site.
+    """
+
+    lattice: Lattice
+    frac_coords: np.ndarray
+    species: np.ndarray
+
+    @property
+    def volume(self) -> float:
+        return float(self.lattice.volume)
 
 
 def _normalize_supercell_shape(

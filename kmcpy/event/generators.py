@@ -479,39 +479,36 @@ class EventGenerator:
         cell_index = {cell: index for index, cell in enumerate(cells)}
         cell_array = np.asarray(cells, dtype=int)
 
+        # Cell of each (cell number, neighbor offset) as a cell number, by array lookup.
+        cell_number_of = np.zeros(tuple(shape), dtype=np.int64)
+        cell_number_of[cell_array[:, 0], cell_array[:, 1], cell_array[:, 2]] = np.arange(cell_count)
         events: List[HopEvent] = []
         for migrating_ion_index in migrating_ion_indices:
             neighbors = local_env_info_dict[primitive_cell[migrating_ion_index].properties["local_index"]]
-            neighbor_sites = np.asarray([int(info["site_index"]) for info in neighbors], dtype=int)
+            neighbor_sites = np.asarray([int(info["site_index"]) for info in neighbors], dtype=np.int64)
             neighbor_images = np.asarray([info["image"] for info in neighbors], dtype=int).reshape(-1, 3)
-            is_target = [
+            targets = np.flatnonzero([
                 self._is_valid_target_site(primitive_cell[int(site)], site_selection_kind, mobile_ion_identifiers[1])
                 for site in neighbor_sites
-            ]
-            for cell_number, cell in enumerate(cell_array):
-                start = int(migrating_ion_index) * cell_count + cell_number
-                shifted = np.mod(cell + neighbor_images, shape)
-                local_env_info = [
-                    int(site) * cell_count + cell_index[tuple(int(value) for value in shifted_cell)]
-                    for site, shifted_cell in zip(neighbor_sites, shifted)
-                ]
-                if start in local_env_info or len(set(local_env_info)) != len(local_env_info):
-                    raise ValueError(
-                        f"supercell_shape {tuple(supercell_shape)} is too small for the "
-                        f"local-environment cutoff: the environment of site {start} "
-                        "contains the same supercell site more than once (periodic "
-                        "images of one site, or the site itself). Use a larger "
-                        "supercell_shape or a smaller cutoff."
-                    )
-                local_site_indices = tuple(local_env_info)
-                for target_site_index, target in zip(local_env_info, is_target):
-                    if target:
-                        events.append(
-                            HopEvent(
-                                mobile_site_indices=(start, target_site_index),
-                                local_site_indices=local_site_indices,
-                            )
-                        )
+            ])
+            starts = int(migrating_ion_index) * cell_count + np.arange(cell_count, dtype=np.int64)
+            shifted = np.mod(cell_array[:, None, :] + neighbor_images[None, :, :], shape)
+            local = neighbor_sites[None, :] * cell_count + cell_number_of[shifted[..., 0], shifted[..., 1], shifted[..., 2]]
+            ordered = np.sort(local, axis=1)
+            repeated = (ordered[:, 1:] == ordered[:, :-1]).any(axis=1) | (local == starts[:, None]).any(axis=1)
+            if repeated.any():
+                start = int(starts[np.flatnonzero(repeated)[0]])
+                raise ValueError(
+                    f"supercell_shape {tuple(supercell_shape)} is too small for the "
+                    f"local-environment cutoff: the environment of site {start} "
+                    "contains the same supercell site more than once (periodic "
+                    "images of one site, or the site itself). Use a larger "
+                    "supercell_shape or a smaller cutoff."
+                )
+            for start, row in zip(starts.tolist(), local.tolist()):
+                local_site_indices = tuple(row)
+                for target in targets.tolist():
+                    events.append(HopEvent(mobile_site_indices=(start, row[target]), local_site_indices=local_site_indices))
 
         if not events:
             raise ValueError(
@@ -737,35 +734,33 @@ class HopEvents:
             raise ValueError("hop= takes a single cutoff, not cutoffs=")
         local = LocalLatticeStructure.from_hop(lattice_structure, self.hop, self.cutoff)
         order = lattice_structure.active_site_order
-        active = order.active_structure()
+        template = lattice_structure.template_structure
         length = float(np.linalg.norm(local.hop_vector))
         start_label, end_label = self.hop
 
         # Each active site as (unit-cell site, cell), and the reverse table.
         shape = np.asarray(lattice_structure.supercell_shape, dtype=int)
-        scaled = np.asarray(active.frac_coords) * shape
-        cells = np.mod(np.floor(scaled + 1e-6).astype(int), shape)
-        # Sites at the same unit-cell position are the same unit-cell site.
-        unit_cell = Lattice(np.asarray(active.lattice.matrix) / shape[:, None])
-        unit_keys = PeriodicSiteLocator(unit_cell, scaled - cells).representatives().tolist()
-        unit_ids = {key: number for number, key in enumerate(dict.fromkeys(unit_keys))}
-        unit_of = np.asarray([unit_ids[key] for key in unit_keys])
-        index_of = np.full((len(unit_ids), *shape), -1, dtype=int)
-        index_of[unit_of, cells[:, 0], cells[:, 1], cells[:, 2]] = np.arange(len(active))
+        original = np.asarray(order.active_to_original, dtype=np.int64)
+        _, _, unit_site = order.supercell_sites()
+        unit_of = unit_site[original]
+        cells = order.supercell_cells()[original]
+        index_of = np.full((len(template), *shape), -1, dtype=np.int64)
+        index_of[unit_of, cells[:, 0], cells[:, 1], cells[:, 2]] = np.arange(len(original))
+        labels = [site.properties.get("label") for site in template]
 
         # Place the hops that start in cell (0, 0, 0) ...
         templates = []
-        for start in np.flatnonzero(~cells.any(axis=1)):
-            site = active[int(start)]
-            if site.properties.get("label") != start_label:
+        for unit in range(len(template)):
+            start = int(index_of[unit, 0, 0, 0])
+            if start < 0 or labels[unit] != start_label:
                 continue
             ends = sorted(
                 {
-                    neighbor.index
-                    for neighbor in active.get_neighbors(site, length + self.atol + 1e-6)
-                    if neighbor.properties.get("label") == end_label
-                    and abs(neighbor.nn_distance - length) <= self.atol
+                    int(index_of[(neighbor.index, *np.mod(np.asarray(neighbor.image, dtype=int), shape))])
+                    for neighbor in template.get_neighbors(template[unit], length + self.atol + 1e-6)
+                    if labels[neighbor.index] == end_label and abs(neighbor.nn_distance - length) <= self.atol
                 }
+                - {-1}
             )
             for end in ends:
                 if end == start:
@@ -773,8 +768,8 @@ class HopEvents:
                         f"The cell is too small for hop {self.hop}: a site hops to its own "
                         "periodic image; use a larger supercell."
                     )
-                sites = local.sites_of(lattice_structure, int(start), end)
-                hop_sites = np.asarray([int(start), end, *sites])
+                sites = local.sites_of(lattice_structure, start, end)
+                hop_sites = np.asarray([start, end, *sites])
                 templates.append((unit_of[hop_sites], cells[hop_sites]))
 
         # ... and translate them to every other cell.

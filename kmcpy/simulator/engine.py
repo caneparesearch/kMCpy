@@ -73,7 +73,7 @@ class KMCEngine:
         )
         self.hop_distance = _hop_distance(self.hop_vectors)
 
-        self.structure = order.active_structure()
+        self.active_sites = order.active_sites()
         self.hop_state_lookup = HopStateLookup.from_active_site_order(order, self.mobile_species)
         self.hop_state_lookup.annotate_event_lib(self.event_lib)
         self.rng: np.random.Generator | None = None
@@ -222,7 +222,7 @@ class KMCEngine:
         tracker = None
         try:
             tracker = Tracker(
-                structure=self.structure,
+                structure=self.active_sites,
                 initial_state=self.state,
                 mobile_species=self.mobile_species,
                 mobile_charge=self.mobile_charge,

@@ -166,7 +166,7 @@ class Tracker:
     def _initialize_mobile_ion_tracking(self, initial_occ: list[int]) -> None:
         """Find the sites that hold a mobile ion and allocate per-ion arrays."""
         if self.hop_state_lookup is None:
-            symbols = [element.symbol for element in self.structure.species]
+            symbols = [getattr(element, "symbol", element) for element in self.structure.species]
             self.n_mobile_ion_specie_site = sum(symbol == self.mobile_species for symbol in symbols)
             initial_active_occ = np.array(initial_occ[0 : self.n_mobile_ion_specie_site])
             mobile_state_mask = initial_active_occ == 0

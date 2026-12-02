@@ -316,6 +316,17 @@ one HDF5 file during the run. Runs can record their trajectory.
 
 ### Performance
 
+- Setting up large simulations no longer builds pymatgen structures of the
+  supercell or anything quadratic in its size. Hop-centered events find each
+  site's unit-cell site and cell from the supercell arrays (before, by
+  comparing every pair of folded positions), `sites_of` looks sites up in
+  arrays, the tracker gets the active sites as arrays
+  (`ActiveSiteOrder.active_sites()`), and event dependencies, index checks
+  and the site-centered broadcast are vectorized. NASICON 16x16x16 (172k
+  atoms, hop events): setup 57 -> 18 us per atom, peak memory 4.1 -> 3.4 KB
+  per atom; 12x12x12 hop events 12 s -> 0.5 s (peak 2.4 GB -> 0.3 GB).
+  Events, dependencies and seeded results are unchanged.
+  `scripts/benchmark_scale.py` measures time and memory per atom.
 - Numba functions are cached on disk, so only the first run compiles them.
   A new process running a small NASICON simulation now takes 3.4 s instead
   of 6.9 s: building the simulation went from 2.1 s to 0.7 s and the run

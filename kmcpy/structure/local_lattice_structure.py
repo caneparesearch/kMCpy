@@ -8,7 +8,7 @@ from kmcpy.structure.active_site_order import ActiveSiteOrder
 from kmcpy.structure.cluster import Cluster, ClusterMatcher
 from kmcpy.structure.neighbors import within_cutoff
 from kmcpy.structure.species import species_label
-from kmcpy.structure.sites import PeriodicSiteLocator
+from kmcpy.structure.sites import PeriodicSiteLocator, nearest_image_vectors
 from kmcpy.structure.local_site_order import (
     EVENT_SITE_ORDER,
     LocalSiteOrder,
@@ -388,15 +388,18 @@ class LocalLatticeStructure(LatticeStructure):
         hop onto this hop and its whole neighborhood (fixed atoms included)
         onto this hop's neighborhood; the sites are then looked up by position.
         """
+        matrix, frac, labels, active_of, locator = self._position_lookup(lattice_structure)
         order = lattice_structure.active_site_order
-        structure, lookup, active_of = self._position_lookup(lattice_structure)
         first = int(order.active_to_original[start])
         second = int(order.active_to_original[end])
-        start_coords = structure[first].coords
-        _, image = structure[first].distance_and_image(structure[second])
-        end_coords = structure.lattice.get_cartesian_coords(structure[second].frac_coords + image)
-        vector = end_coords - start_coords
-        midpoint = (start_coords + end_coords) / 2
+        start_coords = frac[first] @ matrix
+        vector = nearest_image_vectors((frac[second] - frac[first])[None, :], matrix)[0]
+        midpoint = start_coords + vector / 2
+        inverse = np.linalg.inv(matrix)
+
+        def lookup(cart):
+            return locator.find(cart @ inverse)
+
         offsets = np.asarray(self.structure.cart_coords)
         fixed_offsets = np.asarray(self.fixed_offsets).reshape(-1, 3)
         classes = self._site_classes()
@@ -404,46 +407,46 @@ class LocalLatticeStructure(LatticeStructure):
             rotation = np.asarray(rotation)
             if not np.allclose(rotation @ np.asarray(self.hop_vector), vector, atol=1e-3):
                 continue
-            sites = [lookup(structure, midpoint + rotation @ offset) for offset in offsets]
-            if any(site is None or active_of[site] is None for site in sites):
+            sites = [lookup(midpoint + rotation @ offset) for offset in offsets]
+            if any(site is None or active_of[site] < 0 for site in sites):
                 continue
-            if any(species_label(structure[site].specie) != label for site, label in zip(sites, classes)):
+            if any(labels[site] != label for site, label in zip(sites, classes)):
                 continue
-            fixed = [lookup(structure, midpoint + rotation @ offset) for offset in fixed_offsets]
-            if any(site is None or species_label(structure[site].specie) != label
-                   for site, label in zip(fixed, self.fixed_species)):
+            fixed = [lookup(midpoint + rotation @ offset) for offset in fixed_offsets]
+            if any(site is None or labels[site] != label for site, label in zip(fixed, self.fixed_species)):
                 continue
             if len(set(sites)) != len(sites):
                 raise ValueError(
                     f"The cell is too small for a {self.cutoff} Angstrom hop environment: "
                     "a site appears twice; use a larger supercell."
                 )
-            if start in (active_of[site] for site in sites) or end in (active_of[site] for site in sites):
+            active = [int(active_of[site]) for site in sites]
+            if start in active or end in active:
                 raise ValueError(
                     f"The cell is too small for a {self.cutoff} Angstrom hop environment: "
                     "a copy of a hop site is in it; use a larger supercell."
                 )
-            return [active_of[site] for site in sites]
+            return active
         raise ValueError(
             f"No symmetry operation of the crystal maps the reference hop onto the hop {start} -> {end}"
         )
 
     def _position_lookup(self, lattice_structure: LatticeStructure):
-        """The cell's full structure, a site lookup by position, and active index per site."""
+        """Arrays of the cell's sites for lookups by position (built once per cell).
+
+        Returns the cell matrix, the fractional coordinates and species label
+        of every site (full-supercell order), the active index of each site
+        (-1 for fixed sites), and a ``PeriodicSiteLocator``.
+        """
         cached = getattr(self, "_lookup_cache", None)
         if cached is not None and cached[0] is lattice_structure:
             return cached[1]
         order = lattice_structure.active_site_order
-        structure = order.full_structure()
-        locator = PeriodicSiteLocator(structure.lattice, structure.frac_coords)
-        active_of = [None] * len(structure)
-        for active_index, original in enumerate(order.active_to_original):
-            active_of[int(original)] = active_index
-
-        def lookup(cell, cart):
-            return locator.find(cell.lattice.get_fractional_coords(cart))
-
-        result = (structure, lookup, active_of)
+        lattice, frac, unit_site = order.supercell_sites()
+        labels = np.asarray(order.species_by_primitive_site, dtype=object)[unit_site]
+        active_of = np.full(len(frac), -1, dtype=np.int64)
+        active_of[np.asarray(order.active_to_original, dtype=np.int64)] = np.arange(order.active_site_count)
+        result = (np.asarray(lattice.matrix), frac, labels, active_of, PeriodicSiteLocator(lattice, frac))
         self._lookup_cache = (lattice_structure, result)
         return result
 

@@ -132,15 +132,21 @@ class EventLibrary:
         self._validate_event_indices(active_site_order)
 
     def _validate_event_indices(self, active_site_order):
-        for event_index, event in enumerate(self.events):
-            active_site_order.validate_active_indices(
-                event.mobile_site_indices,
-                field_name=f"events[{event_index}].mobile_site_indices",
+        count = active_site_order.active_site_count
+        for field_name in ("mobile_site_indices", "local_site_indices"):
+            lengths = np.fromiter((len(getattr(event, field_name)) for event in self.events), dtype=np.int64, count=len(self.events))
+            flat = np.fromiter(
+                (int(site) for event in self.events for site in getattr(event, field_name)),
+                dtype=np.int64,
+                count=int(lengths.sum()),
             )
-            active_site_order.validate_active_indices(
-                event.local_site_indices,
-                field_name=f"events[{event_index}].local_site_indices",
-            )
+            bad = np.flatnonzero((flat < 0) | (flat >= count))
+            if len(bad):
+                event_index = int(np.searchsorted(np.cumsum(lengths), bad[0], side="right"))
+                invalid = [int(site) for site in getattr(self.events[event_index], field_name) if not 0 <= int(site) < count]
+                raise IndexError(
+                    f"events[{event_index}].{field_name} contains indices outside the active-site range: {invalid}"
+                )
 
     def get_event(self, index):
         return self.events[index]
@@ -168,20 +174,39 @@ class EventLibrary:
         ``event_dependencies`` (``event_dependencies[i]`` lists the events to
         update after event ``i``, including ``i`` itself).
         """
+        n_events = len(self.events)
         if rate_sites is None:
-            rate_sites = [
-                (*event.mobile_site_indices, *event.local_site_indices) for event in self.events
-            ]
-        if len(rate_sites) != len(self.events):
+            rate_sites = [(*event.mobile_site_indices, *event.local_site_indices) for event in self.events]
+        if len(rate_sites) != n_events:
             raise ValueError("rate_sites needs one site list per event")
-        events_using_site: dict[int, set[int]] = {}
-        for event_index, sites in enumerate(rate_sites):
-            for site in sites:
-                events_using_site.setdefault(int(site), set()).add(event_index)
-        self.event_dependencies = [
-            sorted(set().union(*(events_using_site.get(int(site), set()) for site in event.mobile_site_indices)))
-            for event in self.events
-        ]
+        # Pairs (site, event using it), then, per event, the events using its end sites.
+        lengths = np.fromiter((len(sites) for sites in rate_sites), dtype=np.int64, count=n_events)
+        site_of_use = np.fromiter((int(site) for sites in rate_sites for site in sites), dtype=np.int64, count=int(lengths.sum()))
+        event_of_use = np.repeat(np.arange(n_events, dtype=np.int64), lengths)
+        order = np.lexsort((event_of_use, site_of_use))
+        site_of_use, event_of_use = site_of_use[order], event_of_use[order]
+        n_sites = int(site_of_use.max()) + 1 if len(site_of_use) else 0
+        site_offsets = np.zeros(n_sites + 1, dtype=np.int64)
+        np.add.at(site_offsets, site_of_use + 1, 1)
+        site_offsets = np.cumsum(site_offsets)
+
+        end_lengths = np.fromiter((len(event.mobile_site_indices) for event in self.events), dtype=np.int64, count=n_events)
+        end_sites = np.fromiter(
+            (int(site) for event in self.events for site in event.mobile_site_indices), dtype=np.int64, count=int(end_lengths.sum())
+        )
+        end_event = np.repeat(np.arange(n_events, dtype=np.int64), end_lengths)
+        inside = end_sites < n_sites
+        end_sites, end_event = end_sites[inside], end_event[inside]
+        starts, stops = site_offsets[end_sites], site_offsets[end_sites + 1]
+        counts = stops - starts
+        # For each (event, end site): every event using that site.
+        owner = np.repeat(end_event, counts)
+        positions = np.repeat(starts - np.cumsum(counts) + counts, counts) + np.arange(int(counts.sum()), dtype=np.int64)
+        pairs = np.unique(owner * n_events + event_of_use[positions])
+        rows = pairs // n_events
+        columns = pairs % n_events
+        offsets = np.searchsorted(rows, np.arange(n_events + 1, dtype=np.int64))
+        self.event_dependencies = [columns[offsets[i]:offsets[i + 1]].tolist() for i in range(n_events)]
         self._dependency_rows_cache = None
         logger.info("Event dependencies generated for %d events", len(self.event_dependencies))
         return self.event_dependencies
