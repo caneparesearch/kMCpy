@@ -276,14 +276,11 @@ class CompiledSteps:
         )
 
     def _tracked_hop_displacement(self, tracker: "Tracker") -> np.ndarray:
-        """Displacement of every event in each direction, from the tracker's own method."""
-        if self._hop_displacement is None or self._hop_displacement[0] is not tracker:
-            values = np.empty((len(self.from_sites), 2, 3), dtype=np.float64)
-            for index, event in enumerate(self.kmc.event_lib.events):
-                values[index, 0] = tracker.hop_displacement(event, 1)
-                values[index, 1] = tracker.hop_displacement(event, -1)
-            self._hop_displacement = (tracker, values)
-        return self._hop_displacement[1]
+        """Displacement of every event in each direction (the tracker's ``hop_displacement``)."""
+        if self._hop_displacement is None:
+            vectors = self.kmc.hop_vectors
+            self._hop_displacement = np.ascontiguousarray(np.stack([vectors, -vectors], axis=1))
+        return self._hop_displacement
 
     def run(self, n_steps: int, tracker: "Tracker | None" = None) -> int:
         """Run up to ``n_steps`` steps; return how many were done.

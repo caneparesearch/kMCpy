@@ -176,21 +176,48 @@ def kmc_supercell_sites(
     lattice = Lattice(np.dot(scale, structure.lattice.matrix))
     translations = lattice_points_in_supercell(scale)
     cells = np.rint(np.dot(translations, scale)).astype(int)
-    cart = structure.cart_coords[:, None, :] + _dot_rows(translations, lattice.matrix)[None, :, :]
-    frac = _dot_rows(cart.reshape(-1, 3), lattice.inv_matrix)
+    cart = structure.cart_coords[:, None, :] + dot_rows(translations, lattice.matrix)[None, :, :]
+    frac = dot_rows(cart.reshape(-1, 3), lattice.inv_matrix)
     # Twice, as pymatgen does: np.mod(-1e-17, 1) is 1.0, and only a second mod makes it 0.
     frac = np.mod(np.mod(frac, 1), 1)
     unit_site = np.repeat(np.arange(len(structure)), len(translations))
     return lattice, frac, unit_site, np.tile(cells, (len(structure), 1))
 
 
-def _dot_rows(rows: np.ndarray, matrix: np.ndarray) -> np.ndarray:
+def dot_rows(rows: np.ndarray, matrix: np.ndarray) -> np.ndarray:
     """``rows @ matrix`` summed term by term, which is what ``np.dot`` gives for one row.
 
     A matrix product of many rows sums in another order and can differ in the
     last bit, which moves a coordinate on a cell face from 0 to 0.999...
     """
     return rows[:, 0:1] * matrix[0] + rows[:, 1:2] * matrix[1] + rows[:, 2:3] * matrix[2]
+
+
+#: Whole-cell shifts tried for the nearest image, no shift first (it wins ties).
+_IMAGE_SHIFTS = np.array(
+    sorted(
+        ((i, j, k) for i in (-1, 0, 1) for j in (-1, 0, 1) for k in (-1, 0, 1)),
+        key=lambda shift: sum(map(abs, shift)),
+    ),
+    dtype=float,
+)
+
+
+def nearest_image_vectors(frac_delta, lattice_matrix) -> np.ndarray:
+    """Cartesian vectors (rows) of the nearest periodic images of fractional differences.
+
+    ``frac_delta`` is ``(n, 3)``. Rounding each fractional component gives
+    the nearest image only in a cell that is not skewed or for vectors much
+    shorter than the cell, so the 27 images around the rounded one are
+    compared; usually the rounded one wins and the result is its vector.
+    """
+    delta = np.array(frac_delta, dtype=float).reshape(-1, 3)
+    delta -= np.round(delta)
+    matrix = np.asarray(lattice_matrix, dtype=float)
+    candidates = delta[:, None, :] + _IMAGE_SHIFTS[None, :, :]
+    cart = dot_rows(candidates.reshape(-1, 3), matrix).reshape(len(delta), len(_IMAGE_SHIFTS), 3)
+    best = np.argmin(np.einsum("nij,nij->ni", cart, cart), axis=1)
+    return cart[np.arange(len(delta)), best]
 
 
 def make_kmc_supercell(structure: Structure, scaling_matrix=(1, 2, 3)) -> Structure:
@@ -273,6 +300,8 @@ __all__ = [
     "SITE_MATCH_TOL",
     "assign_atoms_to_sites",
     "assign_points_to_sites",
+    "dot_rows",
     "kmc_supercell_sites",
     "make_kmc_supercell",
+    "nearest_image_vectors",
 ]

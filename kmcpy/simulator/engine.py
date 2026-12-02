@@ -23,7 +23,6 @@ from typing import TYPE_CHECKING, Any
 import numpy as np
 
 from kmcpy.callables import resolve_callable_reference
-from kmcpy.event import EventLib
 from kmcpy.event.hop import INVALID_STATE, HopStateLookup
 from kmcpy.models.base import RateModel
 from kmcpy.simulator.compiled_steps import CompiledSteps
@@ -67,7 +66,12 @@ class KMCEngine:
         # Transport constants derived from the parts; never written back to the settings.
         self.mobile_species = settings.mobile_species or _mobile_species(lattice_structure)
         self.mobile_charge = settings.mobile_charge or _mobile_charge(lattice_structure, self.mobile_species)
-        self.hop_distance = _hop_distance(lattice_structure, self.event_lib)
+        # Every event's hop (Cartesian, Angstrom, first end site to second): fixed by the
+        # lattice and the events, so computed once.
+        self.hop_vectors = order.active_site_vectors(
+            [event.mobile_site_indices for event in self.event_lib.events]
+        )
+        self.hop_distance = _hop_distance(self.hop_vectors)
 
         self.structure = order.active_structure()
         self.hop_state_lookup = HopStateLookup.from_active_site_order(order, self.mobile_species)
@@ -279,15 +283,12 @@ def _mobile_charge(lattice_structure: "LatticeStructure", species: str) -> float
     return float(abs(next(iter(charges))))
 
 
-def _hop_distance(lattice_structure: "LatticeStructure", event_lib: EventLib) -> float:
+def _hop_distance(hop_vectors: np.ndarray) -> float:
     """Hop length of the events in Angstrom (root mean square if they differ).
 
     Used for the correlation factor until it takes each hop's own length (D22).
     """
-    structure = lattice_structure.active_structure()
-    lengths = np.array(
-        [structure.get_distance(*map(int, event.mobile_site_indices)) for event in event_lib.events]
-    )
+    lengths = np.linalg.norm(hop_vectors, axis=1)
     if np.ptp(lengths) > 1e-3:
         rms = float(np.sqrt(np.mean(lengths**2)))
         warnings.warn(

@@ -210,6 +210,15 @@ one HDF5 file during the run. Runs can record their trajectory.
   `ActiveSiteOrder` keeps the arrays (`supercell_sites()`) and builds its
   full structure only when it is asked for. Building an 8x8x8 NASICON
   supercell and its events takes 0.3 s instead of 2.6 s.
+- The hop vector of every event is computed once, with numpy, when a run
+  starts (`ActiveSiteOrder.active_site_vectors`); the hop length for the
+  correlation factor and the displacements the compiled steps record come
+  from it, instead of a pymatgen distance per event and a tracker call per
+  event and direction. Hop displacements are now the nearest periodic image
+  also in skewed cells (`kmcpy.structure.sites.nearest_image_vectors`): before,
+  the tracker rounded fractional coordinates, which in a small skewed supercell
+  could record a hop as a longer, wrong image. Results are unchanged
+  otherwise; the hop length can differ from before in the last digits.
 
 ### Performance
 

@@ -15,6 +15,7 @@ from pymatgen.core import Lattice, Structure
 from kmcpy.structure.sites import (
     ATOM_SITE_TOLERANCE,
     assign_atoms_to_sites,
+    nearest_image_vectors,
     kmc_supercell_sites,
     make_kmc_supercell,
 )
@@ -336,6 +337,19 @@ class ActiveSiteOrder(MSONable):
             cached = (lattice, frac_coords, unit_site)
             object.__setattr__(self, "_cached_supercell_sites", cached)
         return cached
+
+    def active_site_vectors(self, site_pairs) -> np.ndarray:
+        """Cartesian vectors (Angstrom) from the first to the second active site of each pair.
+
+        ``site_pairs`` is an ``(n, 2)`` array of active-site indices; each
+        vector goes to the nearest periodic image of the second site (the
+        displacement the tracker records for a hop).
+        """
+        lattice, frac_coords, _ = self.supercell_sites()
+        pairs = np.asarray(site_pairs, dtype=np.int64).reshape(-1, 2)
+        original = np.asarray(self.active_to_original, dtype=np.int64)
+        delta = frac_coords[original[pairs[:, 1]]] - frac_coords[original[pairs[:, 0]]]
+        return nearest_image_vectors(delta, lattice.matrix)
 
     def _full_structure(self) -> Structure:
         """The full supercell with index-space site properties, built once."""

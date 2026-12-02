@@ -31,6 +31,7 @@ from kmcpy.simulator.property import (
 from kmcpy.simulator.results import RESULT_UNITS, SERIES_FIELDS, Results, ResultsWriter, Trajectory, _ArraySource
 from kmcpy.event import event_direction
 from kmcpy.event.hop import INVALID_STATE
+from kmcpy.structure.sites import nearest_image_vectors
 
 if TYPE_CHECKING:
     from kmcpy.structure.state import SimulationState
@@ -381,7 +382,7 @@ class Tracker:
         return self._ion_at_site
 
     def hop_displacement(self, event, direction: int) -> np.ndarray:
-        """Minimum-image Cartesian displacement of one hop, cached per hop and direction.
+        """Nearest-image Cartesian displacement of one hop, cached per hop and direction.
 
         Treat the returned array as read-only.
         """
@@ -390,8 +391,7 @@ class Tracker:
         displacement = self._hop_displacement_cache.get(key)
         if displacement is None:
             displacement_frac = direction * (self.frac_coords[to_site] - self.frac_coords[from_site])
-            displacement_frac -= np.round(displacement_frac).astype(int)
-            displacement = np.array(self.lattice.get_cartesian_coords(displacement_frac))
+            displacement = nearest_image_vectors(displacement_frac, self.lattice.matrix)[0]
             self._hop_displacement_cache[key] = displacement
         return displacement
 

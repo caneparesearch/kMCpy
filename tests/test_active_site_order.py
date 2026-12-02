@@ -124,3 +124,22 @@ def test_supercell_sites_are_unit_site_major_and_wrapped_into_the_cell():
     order = ActiveSiteOrder.from_structure_and_mapping(unit, {"Na": ["Na", "X"], "Cl": "Cl"}, supercell_shape=(3, 2, 1))
     assert list(order.active_to_original) == list(range(6))
     assert np.array_equal(order.supercell_sites()[1], frac)
+
+
+def test_active_site_vectors_are_nearest_image_hops():
+    import numpy as np
+
+    lattice = LatticeStructure(
+        Structure(Lattice.hexagonal(3.0, 5.0), ["Na", "Na"], [[0, 0, 0], [1 / 3, 2 / 3, 0.5]]),
+        {"Na": ["Na", "X"]},
+    ).make_supercell((3, 3, 2), in_place=False)
+    order = lattice.active_site_order
+    active = order.active_structure()
+    pairs = np.array([[i, j] for i in range(0, len(active), 5) for j in range(1, len(active), 7)])
+    vectors = order.active_site_vectors(pairs)
+    distances = [active.get_distance(int(i), int(j)) for i, j in pairs]
+    np.testing.assert_allclose(np.linalg.norm(vectors, axis=1), distances, atol=1e-10)
+    np.testing.assert_array_equal(order.active_site_vectors(pairs[:, ::-1]), -vectors)
+    end = active.frac_coords[pairs[:, 0]] + np.linalg.solve(active.lattice.matrix.T, vectors.T).T
+    delta = end - active.frac_coords[pairs[:, 1]]
+    np.testing.assert_allclose(delta - np.round(delta), 0, atol=1e-10)
