@@ -58,7 +58,6 @@ from kmcpy.structure import Occupation
 
 occupation = Occupation.random(lattice, {"Na": 0.75}, seed=1)   # random start, exact fractions
 occupation = Occupation.from_structure(lattice, structure)      # from an ordered (e.g. relaxed) Structure of the cell
-occupation = Occupation.from_structure(lattice, snapshot, align=True)  # also shifted / turned / other cell vectors
 final = Occupation(lattice, tracker.state.occupations)          # after a run
 final.counts()            # {"Na": 21, "X": 7, ...}
 final.as_structure()      # ordered pymatgen Structure (vacancies left out)
@@ -70,16 +69,6 @@ unlisted one (usually the vacancy). On sites that allow Na, K and a vacancy,
 `{"Na": 0.5, "K": 0.25}` gives 50% Na, 25% K and 25% vacancies; fractions
 that add up to more than 1 on the same sites raise an error. The input-file
 form is `state: {type: random, fractions: {Na: 0.5, K: 0.25}, seed: 1}`.
-
-`from_structure` expects the simulated cell as kMCpy builds it (strain and
-relaxation are fine). With `align=True` the structure may also be shifted,
-turned, or written with other cell vectors of the same periodicity, e.g. a
-Monte Carlo snapshot from smol or CLEASE: it is placed on the lattice first
-(with `atommatch`). A cell built from the lattice keeps its orientation;
-otherwise, when several symmetry operations fit equally well, the first is
-used, so a structure is read as one of its symmetry-equivalent
-configurations (the same physics, not necessarily the same site indices). A
-structure with another periodicity (e.g. a larger supercell) raises an error.
 
 `lattice.as_structure()` is the other view: the cell with what each site may
 hold (disordered sites with equal occupancies), for example to check the setup
