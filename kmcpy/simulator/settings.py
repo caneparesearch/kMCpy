@@ -27,6 +27,7 @@ SETTING_UNITS = {
     "property_sampling_interval": "steps",
     "property_sampling_time_interval": "s",
     "trajectory_keyframe_interval": "steps",
+    "write_interval": "s (wall clock)",
 }
 
 
@@ -66,6 +67,11 @@ class SimulationSettings:
             in the trajectory. ``None``: no trajectory.
         trajectory_events: Also store the event and time of every step, so
             every step can be replayed from a keyframe.
+        write_interval: Wall-clock seconds between writes of the result
+            file (with ``output=``); it is always written at the end, also
+            when the run stops with an error. ``0``: after every pass. Writing
+            often costs time (a few ms per write) but loses less of a run
+            that is killed.
     """
 
     temperature: float
@@ -84,6 +90,7 @@ class SimulationSettings:
     property_callbacks: tuple[Mapping[str, Any], ...] = field(default_factory=tuple)
     trajectory_keyframe_interval: Optional[int] = None
     trajectory_events: bool = False
+    write_interval: float = 10.0
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "builtin_properties", tuple(self.builtin_properties))
@@ -117,6 +124,8 @@ class SimulationSettings:
             _validate_callback_spec(spec)
         if self.trajectory_keyframe_interval is not None:
             _require_int("trajectory_keyframe_interval", self.trajectory_keyframe_interval, minimum=1)
+        if not (isinstance(self.write_interval, (int, float)) and self.write_interval >= 0):
+            raise ValueError(f"write_interval must be a number of seconds >= 0, not {self.write_interval!r}")
         if not isinstance(self.trajectory_events, bool):
             raise TypeError("trajectory_events must be True or False")
         if self.trajectory_events and self.trajectory_keyframe_interval is None:

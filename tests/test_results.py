@@ -212,6 +212,27 @@ def test_stopped_run_keeps_what_was_written(supercell, tmp_path):
 
 
 @pytest.mark.integration
+def test_write_interval_sets_how_often_the_file_is_written(supercell, tmp_path, monkeypatch):
+    from kmcpy.simulator.results import ResultsWriter
+
+    writes = []
+    append = ResultsWriter.append_series
+    monkeypatch.setattr(ResultsWriter, "append_series", lambda self, rows: (writes.append(1), append(self, rows))[1])
+    every_pass = _simulation(supercell, kmc_passes=12, write_interval=0).run(output=tmp_path / "every.h5")
+    assert len(writes) == 12 + 1  # after each pass, and at the end
+    writes.clear()
+    _simulation(supercell, kmc_passes=12, write_interval=1e9).run(output=tmp_path / "end.h5")
+    assert len(writes) == 1  # only at the end
+    end = kmcpy.Results.from_file(tmp_path / "end.h5")
+    assert end.complete and end.series.equals(every_pass.series)
+    assert end.final_occupation == every_pass.final_occupation
+    np.testing.assert_array_equal(end.final_displacement, every_pass.final_displacement)
+    np.testing.assert_array_equal(end.final_hop_counter, every_pass.final_hop_counter)
+    with pytest.raises(ValueError, match="write_interval"):
+        SimulationSettings(temperature=300.0, kmc_passes=1, write_interval=-1)
+
+
+@pytest.mark.integration
 def test_settings_callbacks_are_recorded(supercell):
     results = _simulation(
         supercell,

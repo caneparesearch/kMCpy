@@ -88,6 +88,8 @@ def build_simulation_template() -> str:
           # Trajectory (stored in the result file):
           # trajectory_keyframe_interval: null    # steps between full occupations
           # trajectory_events: false              # also every event, to replay each step
+          # Result file: written every write_interval s of wall time and at the end.
+          # write_interval: 10                    # s; 0 = after every pass
         """
     )
 

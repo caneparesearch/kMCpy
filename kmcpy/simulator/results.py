@@ -2,8 +2,9 @@
 
 ``Simulation.run`` returns a ``Results``; ``Results.from_file`` reads one
 back. A run with ``output=`` writes one HDF5 file while it runs (layout
-below), so a run stopped early keeps what was already written; the file is
-marked ``complete`` at the end.
+below; every ``write_interval`` seconds of wall time, after the pass in
+which it passes), so a run stopped early keeps what was already written;
+the file is marked ``complete`` at the end.
 
 ::
 

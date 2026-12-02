@@ -218,6 +218,7 @@ class KMCEngine:
         writer = None
         if output is not None:
             writer = ResultsWriter(output, settings=settings, simulation=record, event_sites=event_sites)
+        tracker = None
         try:
             tracker = Tracker(
                 structure=self.structure,
@@ -233,6 +234,7 @@ class KMCEngine:
                 keyframe_interval=settings.trajectory_keyframe_interval,
                 record_events=settings.trajectory_events,
                 writer=writer,
+                write_interval=settings.write_interval,
             )
             self._active_tracker = tracker
             for current_pass in range(settings.kmc_passes):
@@ -244,6 +246,14 @@ class KMCEngine:
                 event_sites=event_sites,
                 lattice_structure=self.lattice_structure,
             )
+        except BaseException:
+            if writer is not None and tracker is not None:
+                # Keep what was recorded since the last write (see write_interval).
+                try:
+                    tracker.flush()
+                except Exception:
+                    logger.exception("Could not write the results recorded before the run stopped")
+            raise
         finally:
             if writer is not None:
                 writer.close()

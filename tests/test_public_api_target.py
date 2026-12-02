@@ -44,6 +44,7 @@ SETTINGS_FIELDS = {
     "mobile_charge", "property_sampling_interval",
     "property_sampling_time_interval", "builtin_properties",
     "property_callbacks", "trajectory_keyframe_interval", "trajectory_events",
+    "write_interval",
 }
 
 

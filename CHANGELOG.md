@@ -219,6 +219,13 @@ one HDF5 file during the run. Runs can record their trajectory.
   the tracker rounded fractional coordinates, which in a small skewed supercell
   could record a hop as a longer, wrong image. Results are unchanged
   otherwise; the hop length can differ from before in the last digits.
+- New setting `write_interval` (seconds of wall time, default 10): the
+  result file is written at the end of the first pass after that much time
+  has passed, at the end of the run, and when the run stops with an error.
+  Before, it was written after every pass, which took about 4 ms per pass
+  for an 8x8x8 NASICON cell (two thirds of the time of the pass itself).
+  `write_interval: 0` writes after every pass as before. The file's content
+  does not depend on it.
 
 ### Performance
 

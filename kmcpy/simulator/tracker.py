@@ -9,6 +9,7 @@ At the end it hands the data to a ``Results``; it keeps no copy users read.
 from __future__ import annotations
 
 import logging
+import time
 from typing import TYPE_CHECKING, Any, Optional
 
 import numba as nb
@@ -93,6 +94,7 @@ class Tracker:
         keyframe_interval: Optional[int] = None,
         record_events: bool = False,
         writer: ResultsWriter | None = None,
+        write_interval: float = 0.0,
     ) -> None:
         self.structure = structure
         self.state = initial_state
@@ -103,6 +105,9 @@ class Tracker:
         self.temperature = float(temperature)
         self.hop_state_lookup = hop_state_lookup
         self.writer = writer
+        # Wall-clock seconds between writes at the end of a pass (0: every pass).
+        self.write_interval = float(write_interval)
+        self._last_write = time.monotonic()
         self.volume = structure.volume
         self.lattice = structure.lattice
         self.frac_coords = np.asarray(structure.frac_coords)
@@ -398,10 +403,11 @@ class Tracker:
     # ----- passes and output ----------------------------------------------
 
     def end_pass(self, current_pass: int) -> None:
-        """Log the latest sample and write what was recorded in this pass."""
+        """Log the latest sample; write what was recorded if ``write_interval`` has passed."""
         self.current_pass = current_pass
         self._log_summary()
-        self.flush()
+        if time.monotonic() - self._last_write >= self.write_interval:
+            self.flush()
 
     def _log_summary(self) -> None:
         if not logger.isEnabledFor(logging.INFO):
@@ -423,6 +429,7 @@ class Tracker:
 
     def flush(self) -> None:
         """Write the samples, records, events and latest state recorded since the last flush."""
+        self._last_write = time.monotonic()
         writer = self.writer
         if self.record_events and self._logged_events.size:
             block = (self._logged_events.values().copy(), self._logged_times.values().copy())
