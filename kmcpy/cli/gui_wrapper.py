@@ -290,7 +290,6 @@ def main():
             export_local_env_structure=args.export_local_env_structure,
             supercell_shape=args.supercell_shape,
             event_file=args.event_fname,
-            # event_dependencies embedded in events.json
         )
 
     if args.command == "KMCSimulation":

@@ -680,33 +680,46 @@ class LocalClusterSpace:
         if geometry:
             lattice = np.asarray(active_site_order.supercell_lattice, dtype=float)
             frac = np.asarray(active_site_order.active_site_frac_coords, dtype=float)
-        for index, event in enumerate(event_lib.events):
-            sites = list(event.local_site_indices)
-            if len(sites) != len(offsets):
+        library = _as_event_library(event_lib)
+        lengths = np.diff(library.local_offsets)
+        wrong = np.flatnonzero(lengths != len(offsets))
+        if len(wrong):
+            index = int(wrong[0])
+            raise ValueError(
+                f"Event {index} has {int(lengths[index])} local sites but the model "
+                f"'{name}' expects {len(offsets)}: the events and the model "
+                "use different local environments (cutoff, center, or "
+                "whether the center site is included)."
+            )
+        if not geometry or not len(library):
+            return
+        sites = library.local_sites.reshape(len(library), len(offsets))
+        mobile = library.mobile_site_indices
+        if hop_vector is not None:
+            sites = np.concatenate([sites, mobile], axis=1)
+        # In chunks, to bound the (events, sites, sites) distance arrays.
+        chunk = max(1, 2_000_000 // max(sites.shape[1] ** 2, 1))
+        for begin in range(0, len(sites), chunk):
+            block = sites[begin:begin + chunk]
+            # Events of symmetry-equivalent sites see a rotated copy of the
+            # environment, so compare distances, not positions.
+            delta = frac[block] - frac[mobile[begin:begin + chunk, 0]][:, None, :]
+            delta -= np.round(delta)
+            points = delta @ lattice
+            if hop_vector is not None:
+                points = points - points[:, -1:, :] / 2  # from the hop midpoint, like the model
+            points = np.concatenate([np.zeros((len(points), 1, 3)), points], axis=1)
+            distances = np.linalg.norm(points[:, :, None, :] - points[:, None, :, :], axis=-1)
+            mismatch = np.abs(distances - model_distances[None]).max(axis=(1, 2))
+            bad = np.flatnonzero(mismatch > 0.1)
+            if len(bad):
+                index = begin + int(bad[0])
                 raise ValueError(
-                    f"Event {index} has {len(sites)} local sites but the model "
-                    f"'{name}' expects {len(offsets)}: the events and the model "
-                    "use different local environments (cutoff, center, or "
-                    "whether the center site is included)."
+                    f"Event {index}'s local sites are not in the order of the "
+                    f"model '{name}' (distances off by up to {mismatch[bad[0]]:.2f} "
+                    "Angstrom): build the model with the local-site order the "
+                    "events use."
                 )
-            if geometry:
-                # Events of symmetry-equivalent sites see a rotated copy of the
-                # environment, so compare distances, not positions.
-                if hop_vector is not None:
-                    sites = sites + [int(index) for index in event.mobile_site_indices]
-                delta = frac[sites] - frac[int(event.mobile_site_indices[0])]
-                delta -= np.round(delta)
-                points = delta @ lattice
-                if hop_vector is not None:
-                    points = points - points[-1] / 2  # from the hop midpoint, like the model
-                mismatch = np.abs(_distance_matrix(points) - model_distances).max()
-                if mismatch > 0.1:
-                    raise ValueError(
-                        f"Event {index}'s local sites are not in the order of the "
-                        f"model '{name}' (distances off by up to {mismatch:.2f} "
-                        "Angstrom): build the model with the local-site order the "
-                        "events use."
-                    )
 
     @classmethod
     def from_dict(cls, data: dict):
@@ -909,3 +922,15 @@ def _automorphisms(sites, orderings) -> list[tuple[int, ...]]:
 def _canonical_decoration(decoration, automorphisms) -> tuple[int, ...]:
     """The smallest of the decorations that the cluster's own symmetry relates to ``decoration``."""
     return min(tuple(decoration[position] for position in permutation) for permutation in automorphisms)
+
+
+def _as_event_library(events):
+    """``events`` as an ``EventLibrary`` (a plain sequence of hop events is converted)."""
+    from kmcpy.event.base import EventLibrary
+
+    if isinstance(events, EventLibrary):
+        return events
+    library = EventLibrary()
+    for event in getattr(events, "events", events):
+        library.add_event(event)
+    return library

@@ -167,7 +167,8 @@ def test_event_lib_dependency_cache_follows_regenerated_matrix():
     event_lib.generate_event_dependencies()
 
     assert sorted(event_lib.get_dependent_events(2)) == [2, 3]
-    assert event_lib.get_dependent_events(99) == []
+    with pytest.raises(IndexError):
+        event_lib.get_dependent_events(99)
 
 
 @pytest.mark.unit

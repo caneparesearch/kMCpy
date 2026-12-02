@@ -11,6 +11,7 @@ reversible hop that ``HopEvents`` generates.
 from monty.serialization import dumpfn, loadfn
 import logging
 import numpy as np
+from collections.abc import Sequence
 from dataclasses import dataclass
 
 logger = logging.getLogger(__name__)
@@ -74,47 +75,110 @@ class HopEvent(Event):
 
 
 class EventLibrary:
-    """
-    A library of events, which can be used to store and manage multiple Event objects.
+    """The hop events of a simulation, stored as arrays.
 
-    Attributes:
-        events (list): List of Event objects
-        event_dependencies (list): 2D list where event_dependencies[i] contains indices of events
-                                 that depend on event i (need to be updated when event i is executed).
-                                 Dependencies are determined based on shared active-site indices.
-        site_to_events (dict): Mapping from active-site index to list of event indices
-                              that involve that site
+    ``mobile_site_indices`` is an ``(n, 2)`` array of the two end sites of
+    each event; the local sites of event ``i`` are
+    ``local_sites[local_offsets[i]:local_offsets[i + 1]]``. All indices are
+    compact active-site indices. ``events`` gives the events as ``HopEvent``
+    objects, made when first read (for Python models); compiled code reads
+    the arrays. After ``generate_event_dependencies``,
+    ``dependency_arrays()`` gives, for each event, the events whose rates
+    change when it happens.
 
-    Note: All indices (mobile_site_indices and local_site_indices) are active-site indices,
-    despite the misleading name of local_site_indices.
+    Build a library with ``from_arrays`` (generators) or ``add_event`` (a few
+    events by hand); events read from ``events`` are views and changing them
+    does not change the library.
     """
 
     def __init__(self):
-        self.events = []
-        self.event_dependencies = None
-        self.site_to_events = {}
+        self._pending: list[HopEvent] = []
+        self._mobile = np.empty((0, 2), dtype=np.int64)
+        self._local_offsets = np.zeros(1, dtype=np.int64)
+        self._local_sites = np.empty(0, dtype=np.int64)
+        self._events: EventList | None = None
+        self.hop_codes: np.ndarray | None = None
+        self._dependency_offsets: np.ndarray | None = None
+        self._dependencies: np.ndarray | None = None
         self.index_metadata = None
 
+    @classmethod
+    def from_arrays(cls, mobile_site_indices, local_offsets, local_sites) -> "EventLibrary":
+        """A library from arrays (see the class docstring)."""
+        library = cls()
+        mobile = np.ascontiguousarray(mobile_site_indices, dtype=np.int64).reshape(-1, 2)
+        offsets = np.ascontiguousarray(local_offsets, dtype=np.int64)
+        sites = np.ascontiguousarray(local_sites, dtype=np.int64)
+        if len(offsets) != len(mobile) + 1 or offsets[0] != 0 or offsets[-1] != len(sites) or np.any(np.diff(offsets) < 0):
+            raise ValueError("local_offsets must start at 0, rise, and end at len(local_sites), one entry per event plus one")
+        library._mobile, library._local_offsets, library._local_sites = mobile, offsets, sites
+        return library
+
+    def _flush(self) -> None:
+        """Move events added with ``add_event`` into the arrays."""
+        pending = self._pending
+        if not pending:
+            return
+        self._pending = []
+        mobile = np.array([event.mobile_site_indices for event in pending], dtype=np.int64).reshape(-1, 2)
+        lengths = np.array([len(event.local_site_indices) for event in pending], dtype=np.int64)
+        sites = np.fromiter(
+            (int(site) for event in pending for site in event.local_site_indices), dtype=np.int64, count=int(lengths.sum())
+        )
+        self._mobile = np.concatenate([self._mobile, mobile])
+        self._local_offsets = np.concatenate([self._local_offsets, self._local_offsets[-1] + np.cumsum(lengths)])
+        self._local_sites = np.concatenate([self._local_sites, sites])
+        self._events = None
+        self.hop_codes = None
+        self._dependency_offsets = self._dependencies = None
+
     def add_event(self, event):
-        """Add an event to the library and update site mappings."""
-        event_index = len(self.events)
-        self.events.append(event)
+        """Add a hop event (two end sites) at the end of the library."""
+        if len(event.mobile_site_indices) != 2:
+            raise ValueError(f"A hop event has two end sites, got {tuple(event.mobile_site_indices)}")
+        self._pending.append(event)
 
-        # Update site to events mapping using active-site indices
-        # mobile_site_indices and local_site_indices
-        # all contain active-site indices
-        sites_involved = []
-        # Add mobile ion indices
-        for site in event.mobile_site_indices:
-            sites_involved.append(site)
-        # Add local environment indices
-        for site in event.local_site_indices:
-            sites_involved.append(site)
+    @property
+    def mobile_site_indices(self) -> np.ndarray:
+        """The two end sites of every event, ``(n, 2)`` ``int64``."""
+        self._flush()
+        return self._mobile
 
-        for site in sites_involved:
-            if site not in self.site_to_events:
-                self.site_to_events[site] = []
-            self.site_to_events[site].append(event_index)
+    @property
+    def local_offsets(self) -> np.ndarray:
+        self._flush()
+        return self._local_offsets
+
+    @property
+    def local_sites(self) -> np.ndarray:
+        self._flush()
+        return self._local_sites
+
+    def local_site_indices(self, index: int) -> tuple:
+        """The local sites of event ``index``."""
+        offsets = self.local_offsets
+        return tuple(self._local_sites[offsets[index]:offsets[index + 1]].tolist())
+
+    def local_site_array(self) -> np.ndarray | None:
+        """Local sites as an ``(n, k)`` array when every event has ``k`` of them, else ``None``."""
+        lengths = np.diff(self.local_offsets)
+        if len(lengths) and np.all(lengths == lengths[0]):
+            return self._local_sites.reshape(len(lengths), int(lengths[0]))
+        return None
+
+    @property
+    def events(self) -> "EventList":
+        """The events as ``HopEvent`` objects, made when first read."""
+        self._flush()
+        if self._events is None:
+            self._events = EventList(self)
+        return self._events
+
+    def set_hop_codes(self, hop_codes: np.ndarray) -> None:
+        """Endpoint state codes of every event, ``(n, 4)`` (see ``kmcpy.event.hop.HopStateLookup``)."""
+        self.hop_codes = np.ascontiguousarray(hop_codes, dtype=np.int64).reshape(len(self), 4)
+        if self._events is not None:
+            self._events._annotate_made()
 
     def set_index_metadata(self, active_site_order):
         """Attach active-site order metadata to this event library."""
@@ -133,17 +197,15 @@ class EventLibrary:
 
     def _validate_event_indices(self, active_site_order):
         count = active_site_order.active_site_count
-        for field_name in ("mobile_site_indices", "local_site_indices"):
-            lengths = np.fromiter((len(getattr(event, field_name)) for event in self.events), dtype=np.int64, count=len(self.events))
-            flat = np.fromiter(
-                (int(site) for event in self.events for site in getattr(event, field_name)),
-                dtype=np.int64,
-                count=int(lengths.sum()),
-            )
+        for field_name, flat, owner in (
+            ("mobile_site_indices", self.mobile_site_indices.ravel(), np.repeat(np.arange(len(self)), 2)),
+            ("local_site_indices", self.local_sites, np.repeat(np.arange(len(self)), np.diff(self.local_offsets))),
+        ):
             bad = np.flatnonzero((flat < 0) | (flat >= count))
             if len(bad):
-                event_index = int(np.searchsorted(np.cumsum(lengths), bad[0], side="right"))
-                invalid = [int(site) for site in getattr(self.events[event_index], field_name) if not 0 <= int(site) < count]
+                event_index = int(owner[bad[0]])
+                sites = self.mobile_site_indices[event_index] if field_name == "mobile_site_indices" else self.local_site_indices(event_index)
+                invalid = [int(site) for site in sites if not 0 <= int(site) < count]
                 raise IndexError(
                     f"events[{event_index}].{field_name} contains indices outside the active-site range: {invalid}"
                 )
@@ -152,146 +214,116 @@ class EventLibrary:
         return self.events[index]
 
     def __len__(self):
-        return len(self.events)
+        self._flush()
+        return len(self._mobile)
 
     def __getitem__(self, index):
-        return self.get_event(index)
+        return self.events[index]
 
     def __str__(self):
-        return f"EventLibrary with {len(self.events)} events"
+        return f"EventLibrary with {len(self)} events"
 
     def generate_event_dependencies(self, rate_sites=None):
         """Find, for each event, the events whose rates change when it happens.
 
-        An event changes the occupation of its own end sites
-        (``mobile_site_indices``), so event ``j`` depends on event ``i`` if
-        ``j``'s rate uses one of ``i``'s end sites. By default an event's
-        rate uses its end sites and ``local_site_indices``; ``rate_sites``
-        (one site list per event) widens that, e.g. for a site-energy model
-        whose interactions reach beyond the local environment.
-
-        All indices are active-site indices. The result is stored as
-        ``event_dependencies`` (``event_dependencies[i]`` lists the events to
-        update after event ``i``, including ``i`` itself).
+        An event changes the occupation of its own end sites, so event ``j``
+        depends on event ``i`` if ``j``'s rate uses one of ``i``'s end sites.
+        By default an event's rate uses its end sites and local sites;
+        ``rate_sites`` (one site list per event) widens that, e.g. for a
+        site-energy model whose interactions reach beyond the local
+        environment. The result (each row sorted, including the event itself)
+        is read with ``dependency_arrays()`` or ``get_dependent_events``.
         """
-        n_events = len(self.events)
+        n_events = len(self)
+        mobile = self.mobile_site_indices
         if rate_sites is None:
-            rate_sites = [(*event.mobile_site_indices, *event.local_site_indices) for event in self.events]
-        if len(rate_sites) != n_events:
-            raise ValueError("rate_sites needs one site list per event")
-        # Pairs (site, event using it), then, per event, the events using its end sites.
-        lengths = np.fromiter((len(sites) for sites in rate_sites), dtype=np.int64, count=n_events)
-        site_of_use = np.fromiter((int(site) for sites in rate_sites for site in sites), dtype=np.int64, count=int(lengths.sum()))
-        event_of_use = np.repeat(np.arange(n_events, dtype=np.int64), lengths)
-        order = np.lexsort((event_of_use, site_of_use))
-        site_of_use, event_of_use = site_of_use[order], event_of_use[order]
-        n_sites = int(site_of_use.max()) + 1 if len(site_of_use) else 0
+            lengths = 2 + np.diff(self.local_offsets)
+            uses = np.empty(int(lengths.sum()), dtype=np.int64)
+            starts = np.concatenate([[0], np.cumsum(lengths)[:-1]])
+            uses[starts] = mobile[:, 0]
+            uses[starts + 1] = mobile[:, 1]
+            local_positions = np.ones(len(uses), dtype=bool)
+            local_positions[starts] = local_positions[starts + 1] = False
+            uses[local_positions] = self.local_sites
+        else:
+            if len(rate_sites) != n_events:
+                raise ValueError("rate_sites needs one site list per event")
+            lengths = np.fromiter((len(sites) for sites in rate_sites), dtype=np.int64, count=n_events)
+            uses = np.fromiter((int(site) for sites in rate_sites for site in sites), dtype=np.int64, count=int(lengths.sum()))
+        user = np.repeat(np.arange(n_events, dtype=np.int64), lengths)
+        # Pairs (site, event using it), sorted by site, as a CSR table.
+        order = np.lexsort((user, uses))
+        uses, user = uses[order], user[order]
+        n_sites = int(max(uses.max(initial=-1), mobile.max(initial=-1))) + 1
         site_offsets = np.zeros(n_sites + 1, dtype=np.int64)
-        np.add.at(site_offsets, site_of_use + 1, 1)
+        np.add.at(site_offsets, uses + 1, 1)
         site_offsets = np.cumsum(site_offsets)
-
-        end_lengths = np.fromiter((len(event.mobile_site_indices) for event in self.events), dtype=np.int64, count=n_events)
-        end_sites = np.fromiter(
-            (int(site) for event in self.events for site in event.mobile_site_indices), dtype=np.int64, count=int(end_lengths.sum())
-        )
-        end_event = np.repeat(np.arange(n_events, dtype=np.int64), end_lengths)
-        inside = end_sites < n_sites
-        end_sites, end_event = end_sites[inside], end_event[inside]
-        starts, stops = site_offsets[end_sites], site_offsets[end_sites + 1]
-        counts = stops - starts
         # For each (event, end site): every event using that site.
+        end_sites = mobile.ravel()
+        end_event = np.repeat(np.arange(n_events, dtype=np.int64), 2)
+        starts, counts = site_offsets[end_sites], site_offsets[end_sites + 1] - site_offsets[end_sites]
         owner = np.repeat(end_event, counts)
         positions = np.repeat(starts - np.cumsum(counts) + counts, counts) + np.arange(int(counts.sum()), dtype=np.int64)
-        pairs = np.unique(owner * n_events + event_of_use[positions])
-        rows = pairs // n_events
-        columns = pairs % n_events
-        offsets = np.searchsorted(rows, np.arange(n_events + 1, dtype=np.int64))
-        self.event_dependencies = [columns[offsets[i]:offsets[i + 1]].tolist() for i in range(n_events)]
-        self._dependency_rows_cache = None
-        logger.info("Event dependencies generated for %d events", len(self.event_dependencies))
-        return self.event_dependencies
+        pairs = np.unique(owner * n_events + user[positions])
+        self._dependencies = pairs % n_events if n_events else pairs
+        self._dependency_offsets = np.searchsorted(pairs // max(n_events, 1), np.arange(n_events + 1, dtype=np.int64))
+        logger.info("Event dependencies generated for %d events", n_events)
 
-    def get_dependent_events(self, event_index):
-        """
-        Get all event indices that depend on the given event (need to be updated when it's executed).
-
-        Args:
-            event_index (int): Index of the event that was executed.
-
-        Returns:
-            list: List of event indices that depend on the given event.
-        """
-        if self.event_dependencies is None:
-            logger.warning("Event dependencies not generated. Call generate_event_dependencies() first.")
-            return []
-
-        dependency_rows = self._python_dependency_rows()
-        if event_index >= len(dependency_rows):
-            logger.error("Event index %d out of range", event_index)
-            return []
-
-        return list(dependency_rows[event_index])
-
-    def _python_dependency_rows(self) -> tuple[tuple[int, ...], ...]:
-        """Return dependency rows as plain Python tuples, cached per matrix.
-
-        Indexing a ``numba.typed.List`` from Python is slow, and KMC reads one
-        dependency row on every step.
-        """
-        cache = getattr(self, "_dependency_rows_cache", None)
-        if cache is not None and cache[0] is self.event_dependencies:
-            return cache[1]
-        rows = tuple(
-            tuple(int(index) for index in row) for row in self.event_dependencies
-        )
-        self._dependency_rows_cache = (self.event_dependencies, rows)
-        return rows
+    def has_event_dependencies(self):
+        """Whether ``generate_event_dependencies`` has run (since the events last changed)."""
+        self._flush()
+        return self._dependencies is not None
 
     def dependency_arrays(self) -> tuple[np.ndarray, np.ndarray]:
-        """Dependencies as ``(offsets, indices)`` ``int64`` arrays (CSR), cached per matrix.
+        """Dependencies as ``(offsets, indices)`` ``int64`` arrays (CSR).
 
         The events to update after event ``i`` are
-        ``indices[offsets[i]:offsets[i + 1]]``. KMC steps, Python and
-        compiled, read them from here without building a new array per step.
+        ``indices[offsets[i]:offsets[i + 1]]``. Generated with the default
+        sites on first use if ``generate_event_dependencies`` has not run.
         """
-        if self.event_dependencies is None:
-            raise ValueError("Event dependencies not generated. Call generate_event_dependencies() first.")
-        cache = getattr(self, "_dependency_arrays_cache", None)
-        if cache is not None and cache[0] is self.event_dependencies:
-            return cache[1]
-        rows = self._python_dependency_rows()
-        offsets = np.zeros(len(rows) + 1, dtype=np.int64)
-        offsets[1:] = np.cumsum([len(row) for row in rows])
-        indices = np.array([index for row in rows for index in row], dtype=np.int64)
-        self._dependency_arrays_cache = (self.event_dependencies, (offsets, indices))
-        return offsets, indices
+        if not self.has_event_dependencies():
+            self.generate_event_dependencies()
+        return self._dependency_offsets, self._dependencies
+
+    def get_dependent_events(self, event_index):
+        """The events whose rates change when event ``event_index`` happens."""
+        offsets, indices = self.dependency_arrays()
+        return indices[offsets[event_index]:offsets[event_index + 1]].tolist()
+
+    def get_dependency_statistics(self):
+        """Number of dependencies per event: total, max, min, mean."""
+        counts = np.diff(self.dependency_arrays()[0])
+        return {
+            "total_events": len(self),
+            "total_dependencies": int(counts.sum()),
+            "max_dependencies_per_event": int(counts.max(initial=0)),
+            "min_dependencies_per_event": int(counts.min(initial=0)),
+            "avg_dependencies_per_event": float(counts.mean()) if len(counts) else 0.0,
+        }
 
     def as_dict(self):
-        """Convert EventLibrary to dictionary for serialization."""
-        # Convert numba Lists to regular Python lists for JSON serialization
-        event_dependencies_serializable = None
-        if self.event_dependencies is not None:
-            event_dependencies_serializable = [[int(idx) for idx in row] for row in self.event_dependencies]
+        """The events as arrays (lists) with their active-site order metadata.
 
+        Dependencies are not stored: they depend on the model's sites
+        (``generate_event_dependencies``) and are quick to recompute.
+        """
         return {
-            "events": [event.as_dict() for event in self.events],
-            "event_dependencies": event_dependencies_serializable,
-            "site_to_events": {str(k): v for k, v in self.site_to_events.items()},
+            "mobile_site_indices": self.mobile_site_indices.tolist(),
+            "local_offsets": self.local_offsets.tolist(),
+            "local_sites": self.local_sites.tolist(),
             "index_metadata": self.index_metadata,
         }
 
     def to(self, filename):
-        """Write EventLibrary to a serialized event file."""
+        """Write the library to an event file (JSON)."""
         if self.index_metadata is None:
-            raise ValueError(
-                "Event library cannot be saved without active-site order metadata"
-            )
+            raise ValueError("Event library cannot be saved without active-site order metadata")
         logger.info("Saving EventLibrary to: %s", filename)
-        dumpfn(self.as_dict(), filename, indent=4)
+        dumpfn(self.as_dict(), filename)
 
     @classmethod
     def from_dict(cls, data):
-        """Create EventLibrary from dictionary."""
+        """Read ``as_dict`` output; event files before 0.5 (a list of event dictionaries) load too."""
         from kmcpy.structure.active_site_order import ActiveSiteOrder
 
         if data.get("index_metadata") is None:
@@ -299,107 +331,62 @@ class EventLibrary:
                 "Event library is missing active-site order metadata. "
                 "Regenerate events with site_mapping."
             )
-
-        event_lib = cls()
-        event_lib.index_metadata = data["index_metadata"]
-        active_site_order = ActiveSiteOrder.from_dict(event_lib.index_metadata)
-
-        # Load events
-        for event_dict in data["events"]:
-            event = HopEvent.from_dict(event_dict)
-            event_lib.events.append(event)
-        event_lib._validate_event_indices(active_site_order)
-
-        # Load event dependencies if present.
-        if data.get("event_dependencies"):
-            event_lib.event_dependencies = [[int(index) for index in row] for row in data["event_dependencies"]]
-
-        # Load site to events mapping (convert string keys back to integers)
-        site_to_events_data = data.get("site_to_events", {})
-        event_lib.site_to_events = {int(k): v for k, v in site_to_events_data.items()}
-
-        return event_lib
-
+        if "events" in data:
+            library = cls()
+            for event_dict in data["events"]:
+                library.add_event(HopEvent.from_dict(event_dict))
+        else:
+            library = cls.from_arrays(data["mobile_site_indices"], data["local_offsets"], data["local_sites"])
+        library.index_metadata = data["index_metadata"]
+        library._validate_event_indices(ActiveSiteOrder.from_dict(library.index_metadata))
+        return library
 
     @classmethod
     def from_file(cls, filename):
-        """Load EventLibrary from a serialized event file."""
+        """Load a library from an event file."""
         logger.info("Loading EventLibrary from: %s", filename)
         data = loadfn(filename, cls=None)
-
-        # Handle both old format (list of events) and new format (dict with events and deps)
         if isinstance(data, list):
             raise ValueError(
                 "Legacy list-format event files are no longer supported. "
                 "Regenerate events with active-site order metadata."
             )
-        else:
-            # Bundled format - use from_dict method which loads embedded dependencies
-            event_lib = cls.from_dict(data)
+        return cls.from_dict(data)
 
-            if event_lib.has_event_dependencies():
-                logger.info("Loaded bundled event format with %d events and embedded dependencies",
-                           len(event_lib.events))
-            else:
-                # No embedded deps, regenerate them
-                logger.info("Loaded bundled event format without dependencies, regenerating...")
-                event_lib.generate_event_dependencies()
 
-        return event_lib
+class EventList(Sequence):
+    """The events of an ``EventLibrary`` as ``HopEvent`` objects, each made once when first read.
 
-    def clear_event_dependencies(self):
-        """Clear the event dependency matrix cache. Call this if events are modified."""
-        self.event_dependencies = None
-        logger.debug("Event dependency matrix cache cleared")
+    Events get the library's ``hop_codes`` (as ``hop_state_codes``) when it
+    has them.
+    """
 
-    def has_event_dependencies(self):
-        """Check if event dependency matrix is generated and stored."""
-        return self.event_dependencies is not None
+    def __init__(self, library: EventLibrary) -> None:
+        self.library = library
+        self._made: dict[int, HopEvent] = {}
 
-    def get_event_dependencies_info(self):
-        """Get information about the stored event dependency matrix."""
-        if not self.has_event_dependencies():
-            return {"status": "not_generated", "message": "Event dependency matrix not generated"}
+    def __len__(self) -> int:
+        return len(self.library._mobile)
 
-        return {
-            "status": "generated",
-            "num_events": len(self.event_dependencies),
-            "total_dependencies": sum(len(row) for row in self.event_dependencies),
-            "memory_usage": "stored in class as numba.typed.List"
-        }
+    def __getitem__(self, index):
+        if isinstance(index, slice):
+            return [self[i] for i in range(*index.indices(len(self)))]
+        index = int(index)
+        if index < 0:
+            index += len(self)
+        event = self._made.get(index)
+        if event is None:
+            if not 0 <= index < len(self):
+                raise IndexError("event index out of range")
+            library = self.library
+            first, second = library._mobile[index].tolist()
+            event = HopEvent((first, second), library.local_site_indices(index))
+            if library.hop_codes is not None:
+                event.hop_state_codes = tuple(library.hop_codes[index].tolist())
+            self._made[index] = event
+        return event
 
-    def get_events_involving_site(self, site_index):
-        """
-        Get all events that involve a specific site.
-
-        Args:
-            site_index (int): The site index to search for.
-
-        Returns:
-            list: List of event indices that involve the given site.
-        """
-        return self.site_to_events.get(site_index, [])
-
-    def get_dependency_statistics(self):
-        """
-        Get statistics about the event dependency matrix for analysis.
-
-        Returns:
-            dict: Dictionary containing dependency matrix statistics.
-        """
-        if self.event_dependencies is None:
-            return {"error": "Event dependency matrix not generated"}
-
-        total_dependencies = sum(len(row) for row in self.event_dependencies)
-        max_dependencies = max(len(row) for row in self.event_dependencies) if self.event_dependencies else 0
-        min_dependencies = min(len(row) for row in self.event_dependencies) if self.event_dependencies else 0
-        avg_dependencies = total_dependencies / len(self.event_dependencies) if self.event_dependencies else 0
-
-        return {
-            "total_events": len(self.events),
-            "total_dependencies": total_dependencies,
-            "max_dependencies_per_event": max_dependencies,
-            "min_dependencies_per_event": min_dependencies,
-            "avg_dependencies_per_event": avg_dependencies,
-            "dependency_density": total_dependencies / (len(self.events) ** 2) if self.events else 0
-        }
+    def _annotate_made(self) -> None:
+        codes = self.library.hop_codes
+        for index, event in self._made.items():
+            event.hop_state_codes = tuple(codes[index].tolist())

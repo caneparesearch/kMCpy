@@ -231,37 +231,37 @@ class CompiledSteps:
 
     def __init__(self, kmc: "KMCEngine") -> None:
         self.kmc = kmc
-        events = kmc.event_lib.events
-        n_events = len(events)
-        self.from_sites = np.array([event.mobile_site_indices[0] for event in events], dtype=np.int64)
-        self.to_sites = np.array([event.mobile_site_indices[1] for event in events], dtype=np.int64)
-        self.hop_codes = np.array(
-            [getattr(event, "hop_state_codes", DEFAULT_HOP_STATE_CODES) for event in events],
-            dtype=np.int64,
-        ).reshape(n_events, 4)
-        # The same arrays as the engine's Python steps (cached by the event library).
-        self.dependency_offsets, self.dependencies = kmc.event_lib.dependency_arrays()
-        offsets = self.dependency_offsets.tolist()
-        self.first_dependency = np.array(
-            [self.dependencies[start:stop].min() if stop > start else 0
-             for start, stop in zip(offsets[:-1], offsets[1:])],
-            dtype=np.int64,
+        library = kmc.event_lib
+        n_events = len(library)
+        self.from_sites = np.ascontiguousarray(library.mobile_site_indices[:, 0])
+        self.to_sites = np.ascontiguousarray(library.mobile_site_indices[:, 1])
+        self.hop_codes = (
+            library.hop_codes
+            if library.hop_codes is not None
+            else np.tile(np.asarray(DEFAULT_HOP_STATE_CODES, dtype=np.int64), (n_events, 1))
         )
+        # The same arrays as the engine's Python steps (cached by the event library).
+        self.dependency_offsets, self.dependencies = library.dependency_arrays()
+        counts = np.diff(self.dependency_offsets)
+        self.first_dependency = np.zeros(n_events, dtype=np.int64)
+        if len(self.dependencies):
+            nonempty = counts > 0
+            self.first_dependency[nonempty] = np.minimum.reduceat(
+                self.dependencies, self.dependency_offsets[:-1][nonempty]
+            )
         self.rate_buffer = np.empty(int(np.diff(self.dependency_offsets).max(initial=0)), dtype=np.float64)
         self.node_buffer = np.empty(len(self.rate_buffer), dtype=np.int64)
-        self._end_sites = list(zip(self.from_sites.tolist(), self.to_sites.tolist()))
         self._hop_displacement = None
 
     @classmethod
     def for_kmc(cls, kmc: "KMCEngine") -> "CompiledSteps | None":
         """Compiled steps for ``kmc``, or ``None`` when its steps must run in Python.
 
-        That is the case when the model has no compiled kernel or an event
-        does not have exactly two end sites. ``KMCEngine`` itself checks that its
-        step methods are not replaced.
+        That is the case when the model has no compiled kernel or there are
+        no events. ``KMCEngine`` itself checks that its step methods are not
+        replaced.
         """
-        events = kmc.event_lib.events
-        if not events or any(len(event.mobile_site_indices) != 2 for event in events):
+        if not len(kmc.event_lib):
             return None
         if cls._rate_kernel(kmc) is None:
             return None
@@ -379,10 +379,7 @@ class CompiledSteps:
             return
         target = state.occupations
         if 4 * len(executed) < len(occupations):
-            end_sites = self._end_sites
-            for event in executed.tolist():
-                from_site, to_site = end_sites[event]
-                target[from_site] = int(occupations[from_site])
-                target[to_site] = int(occupations[to_site])
+            for site in np.unique(np.concatenate([self.from_sites[executed], self.to_sites[executed]])).tolist():
+                target[site] = int(occupations[site])
         else:
             target[:] = occupations.tolist()

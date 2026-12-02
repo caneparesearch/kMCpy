@@ -234,7 +234,8 @@ def test_hop_events_list_each_hop_with_its_environment(lattice, local):
         assert list(event.local_site_indices) == local.sites_of(supercell, start, end)
         geometry = _hop_geometry(active, event.local_site_indices, start, end)
         np.testing.assert_allclose(geometry, reference, atol=1e-8)
-    assert events.event_dependencies is not None
+    offsets, _ = events.dependency_arrays()
+    assert len(offsets) == len(events) + 1
 
 
 @pytest.mark.unit

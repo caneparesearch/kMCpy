@@ -482,7 +482,8 @@ class EventGenerator:
         # Cell of each (cell number, neighbor offset) as a cell number, by array lookup.
         cell_number_of = np.zeros(tuple(shape), dtype=np.int64)
         cell_number_of[cell_array[:, 0], cell_array[:, 1], cell_array[:, 2]] = np.arange(cell_count)
-        events: List[HopEvent] = []
+        mobile_blocks: list[np.ndarray] = []
+        local_blocks: list[np.ndarray] = []
         for migrating_ion_index in migrating_ion_indices:
             neighbors = local_env_info_dict[primitive_cell[migrating_ion_index].properties["local_index"]]
             neighbor_sites = np.asarray([int(info["site_index"]) for info in neighbors], dtype=np.int64)
@@ -505,36 +506,29 @@ class EventGenerator:
                     "images of one site, or the site itself). Use a larger "
                     "supercell_shape or a smaller cutoff."
                 )
-            for start, row in zip(starts.tolist(), local.tolist()):
-                local_site_indices = tuple(row)
-                for target in targets.tolist():
-                    events.append(HopEvent(mobile_site_indices=(start, row[target]), local_site_indices=local_site_indices))
+            # Events in the order: cell, then target.
+            mobile_blocks.append(np.stack([np.repeat(starts, len(targets)), local[:, targets].ravel()], axis=1))
+            local_blocks.append(np.repeat(local, len(targets), axis=0))
 
-        if not events:
+        if not sum(len(block) for block in mobile_blocks):
             raise ValueError(
                 "There is no event generated. This is probably caused by wrong input parameters."
             )
 
-        event_lib = EventLibrary()
-        for event in events:
-            event_lib.add_event(event)
+        lengths = np.concatenate([np.full(len(block), block.shape[1], dtype=np.int64) for block in local_blocks])
+        event_lib = EventLibrary.from_arrays(
+            np.concatenate(mobile_blocks),
+            np.concatenate([[0], np.cumsum(lengths)]),
+            np.concatenate([block.ravel() for block in local_blocks]),
+        )
         event_lib.set_index_metadata(event_active_site_order)
-
-        # Generate dependencies before saving
-        logger.info("Generating event dependency matrix...")
-        event_lib.generate_event_dependencies()
 
         if event_file is not None:
             # Save in bundled format (events + dependencies in single file)
             logger.info("Saving bundled event library to: %s", event_file)
             event_lib.to(event_file)
 
-        stats = event_lib.get_dependency_statistics()
-        logger.info(
-            "Generated %s events with dependency statistics: %s",
-            len(event_lib),
-            stats,
-        )
+        logger.info("Generated %s events", len(event_lib))
 
         self.event_lib = event_lib
         self.reference_local_env_dict = reference_local_env_dict
@@ -773,19 +767,20 @@ class HopEvents:
                 templates.append((unit_of[hop_sites], cells[hop_sites]))
 
         # ... and translate them to every other cell.
-        event_lib = EventLibrary()
-        for shift in np.ndindex(*shape):
-            for units, offsets in templates:
-                moved = np.mod(offsets + np.asarray(shift), shape)
-                indices = index_of[units, moved[:, 0], moved[:, 1], moved[:, 2]].tolist()
-                start, end = indices[0], indices[1]
-                if start_label == end_label and end < start:
-                    continue  # already listed from the other end
-                event_lib.add_event(HopEvent(mobile_site_indices=(start, end), local_site_indices=tuple(indices[2:])))
-        if not event_lib.events:
+        if not templates:
             raise ValueError(f"No {start_label}-{end_label} hop found in the cell")
+        shifts = np.array(list(np.ndindex(*shape)), dtype=np.int64).reshape(-1, 3)
+        units = np.stack([units for units, _ in templates])  # (template, site)
+        offsets = np.stack([offsets for _, offsets in templates])  # (template, site, 3)
+        moved = np.mod(offsets[None] + shifts[:, None, None, :], shape)  # (shift, template, site, 3)
+        indices = index_of[units[None], moved[..., 0], moved[..., 1], moved[..., 2]].reshape(-1, units.shape[1])
+        if start_label == end_label:
+            indices = indices[indices[:, 1] >= indices[:, 0]]  # a hop is listed from its lower end only
+        width = indices.shape[1] - 2
+        event_lib = EventLibrary.from_arrays(
+            indices[:, :2], np.arange(len(indices) + 1, dtype=np.int64) * width, indices[:, 2:].ravel()
+        )
         event_lib.set_index_metadata(order)
-        event_lib.generate_event_dependencies()
         logger.info("Generated %d hop-centered events for hop %s", len(event_lib), self.hop)
         return event_lib
 

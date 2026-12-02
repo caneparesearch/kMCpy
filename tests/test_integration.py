@@ -59,10 +59,12 @@ def test_eventlib_bundled_format():
     try:
         event_lib.to(bundled_file)
 
-        # Load back and verify deps are preserved (not regenerated)
+        # Load back; dependencies are not stored, they are generated on first use.
         loaded = EventLibrary.from_file(bundled_file)
         assert len(loaded) == 2
-        assert loaded.has_event_dependencies()
+        assert [loaded.get_dependent_events(i) for i in range(2)] == [
+            event_lib.get_dependent_events(i) for i in range(2)
+        ]
 
         # Verify structure matches
         assert loaded.events[0].mobile_site_indices == (0, 1)

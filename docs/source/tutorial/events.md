@@ -30,8 +30,10 @@ generator.generate_events(
 )
 ```
 
-`event_file` is a bundled event library. It contains both events and event
-dependencies, so a separate dependency CSV is not needed for new workflows.
+`event_file` is the event library as arrays: the two end sites of each event,
+its local sites, and the active-site order it was made for. Dependencies are
+not stored; they are computed when the simulation starts (they depend on the
+sites the model uses).
 
 The important [`EventGenerator.generate_events(...)`][kmcpy.event.generators.EventGenerator.generate_events]
 arguments are:
@@ -84,8 +86,9 @@ Two events are dependent if accepting one event can change the availability or
 rate of the other. For local barrier and LCE models, this usually means the
 events share a mobile-ion endpoint or local-environment site.
 
-kMCpy stores these dependencies with the event library so the simulator can
-update rates locally instead of recalculating every event after every hop.
+The simulator computes these dependencies once when it starts (from the
+events' sites and any extra sites the model uses), so after a hop it updates
+only the affected rates instead of recalculating every event.
 
 ## Sanity Checks
 

@@ -3,7 +3,7 @@
 Not a test: run it by hand (on a machine with enough memory for the largest
 size) to see how setup and steps scale::
 
-    python scripts/benchmark_scale.py --shapes 2,2,2 4,4,4 8,8,8 --events hop
+    python scripts/benchmark_scale.py --shapes 2,2,2 4,4,4 8,8,8
 
 Each shape runs in a fresh process. Columns: atoms in the supercell, events,
 then for each stage the wall time in seconds and the peak resident memory
@@ -23,14 +23,18 @@ import sys
 import time
 from pathlib import Path
 
-CIF = Path(__file__).resolve().parents[1] / "tests" / "files" / "EntryWithCollCode15546_Na4Zr2Si3O12_573K.cif"
+FILES = Path(__file__).resolve().parents[1] / "tests" / "files"
+CIF = FILES / "EntryWithCollCode15546_Na4Zr2Si3O12_573K.cif"
+# The fitted NASICON LCE of the regression test, with its events.
+LCE_MODEL = FILES / "input" / "model.json"
+LCE_EVENTS = dict(cutoffs={("Na+", "Na+"): 4.0, ("Na+", "Si4+"): 4.0}, site="Na1")
 
 
 def _peak_mb() -> float:
     return resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1024.0
 
 
-def run_one(shape: tuple[int, int, int], events_kind: str, steps: int) -> dict:
+def run_one(shape: tuple[int, int, int], events_kind: str, steps: int, model_kind: str = "lce") -> dict:
     import numpy as np
 
     import kmcpy
@@ -49,7 +53,12 @@ def run_one(shape: tuple[int, int, int], events_kind: str, steps: int) -> dict:
     stage("supercell", start)
 
     start = time.perf_counter()
-    generator = kmcpy.HopEvents(cutoff=4.0, hop=("Na1", "Na2")) if events_kind == "hop" else kmcpy.HopEvents(cutoff=4.0, site="Na1")
+    if model_kind == "lce":
+        generator = kmcpy.HopEvents(**LCE_EVENTS)
+    elif events_kind == "hop":
+        generator = kmcpy.HopEvents(cutoff=4.0, hop=("Na1", "Na2"))
+    else:
+        generator = kmcpy.HopEvents(cutoff=4.0, site="Na1")
     events = generator.generate(lattice)
     stage("events", start)
 
@@ -61,7 +70,7 @@ def run_one(shape: tuple[int, int, int], events_kind: str, steps: int) -> dict:
     simulation = kmcpy.Simulation(
         lattice,
         events=events,
-        model=kmcpy.RuleBarrierModel.constant_barrier(300.0),
+        model=LCE_MODEL if model_kind == "lce" else kmcpy.RuleBarrierModel.constant_barrier(300.0),
         occupation=occupation,
         temperature=573.0,
         kmc_passes=1,
@@ -94,19 +103,21 @@ def run_one(shape: tuple[int, int, int], events_kind: str, steps: int) -> dict:
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--shapes", nargs="+", default=["2,2,2", "4,4,4", "8,8,8"], help="supercell shapes a,b,c")
-    parser.add_argument("--events", choices=["hop", "site"], default="hop")
+    parser.add_argument("--model", choices=["lce", "constant"], default="lce",
+                        help="lce: the fitted NASICON LCE (compiled steps, site events); constant: a constant barrier")
+    parser.add_argument("--events", choices=["hop", "site"], default="hop", help="events of the constant model")
     parser.add_argument("--steps", type=int, default=100_000)
     parser.add_argument("--one", help=argparse.SUPPRESS)  # internal: run one shape in this process
     args = parser.parse_args()
 
     if args.one:
         shape = tuple(int(value) for value in args.one.split(","))
-        print(json.dumps(run_one(shape, args.events, args.steps)))
+        print(json.dumps(run_one(shape, args.events, args.steps, args.model)))
         return
 
     for text in args.shapes:
         result = subprocess.run(
-            [sys.executable, __file__, "--one", text, "--events", args.events, "--steps", str(args.steps)],
+            [sys.executable, __file__, "--one", text, "--events", args.events, "--model", args.model, "--steps", str(args.steps)],
             capture_output=True, text=True,
         )
         if result.returncode != 0:

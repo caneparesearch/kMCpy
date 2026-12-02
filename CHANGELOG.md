@@ -195,6 +195,16 @@ one HDF5 file during the run. Runs can record their trajectory.
   - Rule files from before: count rules are converted on load; pattern rules
     and absolute-index rules (including old exact entries) raise an error
     that says why.
+- `EventLibrary` stores events as arrays: `mobile_site_indices` (`(n, 2)`),
+  `local_offsets` / `local_sites` (local sites, CSR), dependencies as CSR
+  arrays (`dependency_arrays()`, generated on first use) and `hop_codes`.
+  `events` gives `HopEvent` objects made when first read; changing them does
+  not change the library. Build libraries with `EventLibrary.from_arrays` or
+  `add_event`. Removed: `site_to_events`, `get_events_involving_site`,
+  `event_dependencies` (use `get_dependent_events` / `dependency_arrays`),
+  `clear_event_dependencies`, `get_event_dependencies_info`; assigning
+  `events`. Event files store the arrays and no dependencies; event files
+  from before (a list of events) still load.
 
 ### New features
 

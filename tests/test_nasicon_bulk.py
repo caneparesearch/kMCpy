@@ -1,4 +1,5 @@
 import unittest
+import numpy as np
 import json
 import pytest
 import os
@@ -132,31 +133,26 @@ class TestNASICONbulk(unittest.TestCase):
 
         print("reference_local_env_dict:", reference_local_env_dict)
 
-        with open(f"{file_path}/input/events.json") as expected_file:
-            expected_event_library = json.load(expected_file)
-        # The fixture is a pre-0.5 event file: same events, old field names.
-        renamed = {"mobile_ion_indices": "mobile_site_indices", "local_env_indices": "local_site_indices"}
-        expected_event_library["events"] = [
-            {renamed.get(key, key): value for key, value in event.items()}
-            for event in expected_event_library["events"]
-        ]
-        with open(str(self.tmp_path / "events.json")) as generated_file:
-            generated_event_library = json.load(generated_file)
-        # Events and metadata are unchanged; dependencies follow the current
-        # rule (the events using either end site of an event), which is
-        # narrower than the stored fixture's "any shared site" lists.
-        generated_dependencies = generated_event_library.pop("event_dependencies")
-        expected_event_library.pop("event_dependencies")
-        self.assertEqual(generated_event_library, expected_event_library)
-        events = generated_event_library["events"]
+        from kmcpy.event import EventLibrary
+
+        # The fixture is a pre-0.5 event file (a list of event dictionaries):
+        # it loads, and has the same events and metadata.
+        expected = EventLibrary.from_file(f"{file_path}/input/events.json")
+        generated = EventLibrary.from_file(str(self.tmp_path / "events.json"))
+        np.testing.assert_array_equal(generated.mobile_site_indices, expected.mobile_site_indices)
+        np.testing.assert_array_equal(generated.local_offsets, expected.local_offsets)
+        np.testing.assert_array_equal(generated.local_sites, expected.local_sites)
+        self.assertEqual(generated.index_metadata, expected.index_metadata)
+        # Dependencies: the events using either end site of an event.
+        events = generated.events
         for index, event in enumerate(events):
-            ends = set(event["mobile_site_indices"])
-            expected = [
+            ends = set(event.mobile_site_indices)
+            expected_dependencies = [
                 other_index
                 for other_index, other in enumerate(events)
-                if ends & {*other["mobile_site_indices"], *other["local_site_indices"]}
+                if ends & {*other.mobile_site_indices, *other.local_site_indices}
             ]
-            self.assertEqual(generated_dependencies[index], expected)
+            self.assertEqual(generated.get_dependent_events(index), expected_dependencies)
 
         self.assertGreaterEqual(len(reference_local_env_dict), 1)
 

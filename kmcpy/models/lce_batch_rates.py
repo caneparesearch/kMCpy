@@ -9,6 +9,7 @@ when both parts evaluate exactly like ``LocalClusterExpansion.predict``.
 
 import numpy as np
 
+from kmcpy.event.base import EventLibrary
 from kmcpy.event.hop import DEFAULT_HOP_STATE_CODES
 from kmcpy.models.base import CompiledRates
 from kmcpy.models.lce_kernels import LCEKernelInputs, lce_barrier_rates
@@ -64,32 +65,23 @@ class LCEBatchRates:
     temperature, or the attempt frequency change.
     """
 
-    def __init__(self, kra_model, delta_e_model, events, state):
+    def __init__(self, kra_model, delta_e_model, event_library, state, events=None):
         self.kra_model = kra_model
         self.delta_e_model = delta_e_model
-        self.events = events
-        self.event_count = len(events)
-
-        from_sites = np.empty(self.event_count, dtype=np.int64)
-        to_sites = np.empty(self.event_count, dtype=np.int64)
-        hop_codes = np.empty((self.event_count, 4), dtype=np.int64)
-        env_offsets = np.zeros(self.event_count + 1, dtype=np.int64)
-        env_sites = []
-        for event_index, event in enumerate(events):
-            from_site, to_site = event.mobile_site_indices
-            from_sites[event_index] = int(from_site)
-            to_sites[event_index] = int(to_site)
-            hop_codes[event_index] = getattr(
-                event, "hop_state_codes", DEFAULT_HOP_STATE_CODES
-            )
-            env_sites.extend(int(site) for site in event.local_site_indices)
-            env_offsets[event_index + 1] = len(env_sites)
-        self.from_sites = from_sites
-        self.to_sites = to_sites
-        self.hop_codes = hop_codes
-        self.env_offsets = env_offsets
-        self.env_sites = np.asarray(env_sites, dtype=np.int64)
-        env_lengths = np.diff(env_offsets)
+        # The sequence compute_rates is called with (checked by identity in can_evaluate).
+        self.events = event_library.events if events is None else events
+        self.event_count = len(event_library)
+        mobile = event_library.mobile_site_indices
+        self.from_sites = np.ascontiguousarray(mobile[:, 0])
+        self.to_sites = np.ascontiguousarray(mobile[:, 1])
+        self.hop_codes = (
+            event_library.hop_codes
+            if event_library.hop_codes is not None
+            else np.tile(np.asarray(DEFAULT_HOP_STATE_CODES, dtype=np.int64), (self.event_count, 1))
+        )
+        self.env_offsets = event_library.local_offsets
+        self.env_sites = event_library.local_sites
+        env_lengths = np.diff(self.env_offsets)
         self.env_length = (
             int(env_lengths[0])
             if len(env_lengths) and np.all(env_lengths == env_lengths[0])
@@ -109,13 +101,16 @@ class LCEBatchRates:
             model.delta_e_model
         ):
             return None
-        events = getattr(event_library, "events", event_library)
+        if isinstance(event_library, EventLibrary):
+            return cls(model.kra_model, model.delta_e_model, event_library, state)
+        # A plain sequence of hop events.
+        library = EventLibrary()
         try:
-            if any(len(event.mobile_site_indices) != 2 for event in events):
-                return None
-            return cls(model.kra_model, model.delta_e_model, events, state)
+            for event in event_library:
+                library.add_event(event)
         except (TypeError, ValueError):
             return None
+        return cls(model.kra_model, model.delta_e_model, library, state, events=event_library)
 
     def _sync_occupations(self, state) -> None:
         self.state = state

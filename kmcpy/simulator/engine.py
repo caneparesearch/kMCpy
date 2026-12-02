@@ -68,9 +68,7 @@ class KMCEngine:
         self.mobile_charge = settings.mobile_charge or _mobile_charge(lattice_structure, self.mobile_species)
         # Every event's hop (Cartesian, Angstrom, first end site to second): fixed by the
         # lattice and the events, so computed once.
-        self.hop_vectors = order.active_site_vectors(
-            [event.mobile_site_indices for event in self.event_lib.events]
-        )
+        self.hop_vectors = order.active_site_vectors(self.event_lib.mobile_site_indices)
         self.hop_distance = _hop_distance(self.hop_vectors)
 
         self.active_sites = order.active_sites()
@@ -215,7 +213,7 @@ class KMCEngine:
         for _ in range(settings.equilibration_passes):
             self._run_steps(pass_length, compiled_steps)
 
-        event_sites = np.array([event.mobile_site_indices for event in self.event_lib.events], dtype=np.int64)
+        event_sites = self.event_lib.mobile_site_indices
         writer = None
         if output is not None:
             writer = ResultsWriter(output, settings=settings, simulation=record, event_sites=event_sites)

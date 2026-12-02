@@ -63,10 +63,23 @@ class HopStateLookup:
             int(self.mobile_state_by_site[int(to_site)]),
         )
 
+    def hop_codes(self, mobile_site_indices: np.ndarray) -> np.ndarray:
+        """State codes of hops between the given end sites, ``(n, 4)``: see ``annotate_event``."""
+        mobile = np.asarray(mobile_site_indices, dtype=np.int64).reshape(-1, 2)
+        first, second = mobile[:, 0], mobile[:, 1]
+        return np.stack(
+            [
+                self.mobile_state_by_site[first],
+                self.vacancy_state_by_site[second],
+                self.vacancy_state_by_site[first],
+                self.mobile_state_by_site[second],
+            ],
+            axis=1,
+        )
+
     def annotate_event_lib(self, event_lib: Any) -> None:
-        """Attach precomputed state codes to every event in an event library."""
-        for event in event_lib.events:
-            self.annotate_event(event)
+        """Give every event of a library its state codes (as the library's ``hop_codes``)."""
+        event_lib.set_hop_codes(self.hop_codes(event_lib.mobile_site_indices))
 
 
 def event_direction(occupations: Any, event: Any) -> int:

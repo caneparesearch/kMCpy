@@ -54,10 +54,8 @@ def test_hop_state_lookup_annotates_multistate_mobile_sites():
 
 def test_hop_state_lookup_annotates_event_libraries():
     event_lib = EventLibrary()
-    event_lib.events = [
-        HopEvent(mobile_site_indices=(0, 1), local_site_indices=()),
-        HopEvent(mobile_site_indices=(1, 0), local_site_indices=()),
-    ]
+    event_lib.add_event(HopEvent(mobile_site_indices=(0, 1), local_site_indices=()))
+    event_lib.add_event(HopEvent(mobile_site_indices=(1, 0), local_site_indices=()))
     lookup = HopStateLookup(
         mobile_state_by_site=np.array([2, 2], dtype=np.int64),
         vacancy_state_by_site=np.array([1, 1], dtype=np.int64),
