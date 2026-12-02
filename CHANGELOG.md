@@ -374,6 +374,10 @@ one HDF5 file during the run. Runs can record their trajectory.
   KB per atom (each extra atom 0.65 -> 0.22 KB), compiled step 2.2 -> 1.7
   us. Python steps are about 7% slower (NumPy scalars instead of list
   items). Events, hop vectors and seeded results are unchanged.
+- Scaling (NASICON with the fitted LCE, `scripts/benchmark_scale.py` on a
+  32-core node): 62x62x62 (10.0 million atoms, 2.9 million events) sets
+  up in 12 s with a peak of 2.4 GB (about 0.2 KB per extra atom); a
+  compiled step takes 1.3 us (0.9 us at 21k atoms).
 - Numba functions are cached on disk, so only the first run compiles them.
   A new process running a small NASICON simulation now takes 3.4 s instead
   of 6.9 s: building the simulation went from 2.1 s to 0.7 s and the run
