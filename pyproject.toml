@@ -85,6 +85,7 @@ markers = [
     "integration: marks tests as integration tests",
     "unit: marks tests as unit tests",
     "nasicon: marks tests specific to NASICON materials",
+    "regression: seeded runs compared exactly with stored reference results",
 ]
 filterwarnings = [
     "ignore:Parameter payload is missing orbit_fingerprints;.*:UserWarning",
