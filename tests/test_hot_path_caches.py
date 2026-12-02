@@ -14,7 +14,7 @@ from kmcpy.models.lce_kernels import (
 )
 from kmcpy.models.local_cluster_expansion import LocalClusterExpansion
 from kmcpy.models.site_energy import SiteEnergyModel
-from kmcpy.simulator.state import State
+from tests.helpers import make_state
 
 
 # Ragged orbits, including an empty orbit, to exercise the flat offsets. Plain
@@ -116,7 +116,7 @@ def _plain_lce():
 @pytest.mark.unit
 def test_lce_compute_uses_reassigned_parameters_and_clusters():
     model = _plain_lce()
-    state = State(occupations=[-1, 1, 1])
+    state = make_state([0, 1, 1])
     event = Event(mobile_ion_indices=(0, 1), local_env_indices=(1, 2))
 
     # Local occupations are [1, 1] (active sites 1 and 2).
@@ -139,7 +139,7 @@ def test_lce_compute_revalidates_reassigned_keci_length():
     model = _plain_lce()
     model.get_orbit_fingerprints = lambda: ["a", "b"]
     model.parameter_orbit_fingerprints = ["a", "b"]
-    state = State(occupations=[1, 1])
+    state = make_state([1, 1])
     event = Event(mobile_ion_indices=(0, 1), local_env_indices=(0, 1))
     model.compute(simulation_state=state, event=event)
 
@@ -179,7 +179,7 @@ def test_site_energy_rejects_unused_compute_kwargs_on_every_call():
         compute_kwargs={"not_a_parameter": 1.0},
         site_mapping=[0, 1],
     )
-    state = State(occupations=[0, 1])
+    state = make_state([0, 1])
     event = Event(mobile_ion_indices=(0, 1), local_env_indices=())
 
     for _ in range(2):
@@ -247,7 +247,7 @@ def _initialized_composite(site_model, state, events=BATCH_EVENTS):
 @pytest.mark.unit
 @pytest.mark.parametrize("with_site_model", [True, False])
 def test_batched_composite_rates_match_scalar_rates_exactly(with_site_model):
-    state = State(occupations=[0, 1, 0, 1])
+    state = make_state([0, 1, 0, 1])
     site_model = _lce([4.0, 9.0, -2.0], 1.5) if with_site_model else None
     model = _initialized_composite(site_model, state)
 
@@ -262,7 +262,7 @@ def test_batched_composite_rates_match_scalar_rates_exactly(with_site_model):
 
 @pytest.mark.unit
 def test_batched_composite_rates_follow_state_changes():
-    state = State(occupations=[0, 1, 0, 1])
+    state = make_state([0, 1, 0, 1])
     model = _initialized_composite(_lce([4.0, 9.0, -2.0], 1.5), state)
 
     # Accepted event committed through the model hook.
@@ -281,8 +281,8 @@ def test_batched_composite_rates_follow_state_changes():
         _scalar_rates(model, BATCH_EVENTS, state),
     )
 
-    # A different State object also forces a resync.
-    other_state = State(occupations=[1, 1, 0, 0])
+    # A different state object also forces a resync.
+    other_state = make_state([1, 1, 0, 0])
     np.testing.assert_array_equal(
         _batched_rates(model, BATCH_EVENTS, other_state),
         _scalar_rates(model, BATCH_EVENTS, other_state),
@@ -295,7 +295,7 @@ def test_batched_composite_rates_fall_back_for_custom_submodels():
         def compute(self, simulation_state, event):
             return super().compute(simulation_state, event) + 100.0
 
-    state = State(occupations=[0, 1, 0, 1])
+    state = make_state([0, 1, 0, 1])
     site_model = OffsetLCE()
     site_model.cluster_site_indices = typed_nested_indices([[[0]]])
     site_model.keci = [1.0]
@@ -311,7 +311,7 @@ def test_batched_composite_rates_fall_back_for_custom_submodels():
 
 @pytest.mark.unit
 def test_batched_composite_rates_fall_back_for_other_event_lists():
-    state = State(occupations=[0, 1, 0, 1])
+    state = make_state([0, 1, 0, 1])
     model = _initialized_composite(None, state)
     other_events = list(BATCH_EVENTS)
 
@@ -424,7 +424,7 @@ def test_rate_sums_follow_updated_rates(mode):
 
 @pytest.mark.unit
 def test_per_event_and_batched_rates_overflow_to_inf_alike():
-    state = State(occupations=[0, 1, 0, 1])
+    state = make_state([0, 1, 0, 1])
     # A site model extrapolating a huge energy drop: -E/kT overflows exp at 5 K.
     model = CompositeLCEModel(
         kra_model=_lce([0.0, 0.0, 0.0], 50.0),
@@ -449,7 +449,7 @@ def test_per_event_and_batched_rates_overflow_to_inf_alike():
 @pytest.mark.unit
 def test_stored_rates_reset_when_parameters_or_conditions_change():
 
-    state = State(occupations=[0, 1, 0, 1])
+    state = make_state([0, 1, 0, 1])
     model = _initialized_composite(_lce([4.0, 9.0, -2.0], 1.5), state)
     events = list(range(len(BATCH_EVENTS)))
 
@@ -480,7 +480,7 @@ def test_stored_rates_reset_when_parameters_or_conditions_change():
     model.site_model.empty_cluster = -4.0
     check(RUNTIME_CONFIG)
     # A wider range of occupation values needs a larger table.
-    check(RUNTIME_CONFIG, State(occupations=[0, 1, 2, 1]))
+    check(RUNTIME_CONFIG, make_state([0, 1, 2, 1]))
 
 
 @pytest.mark.unit
@@ -499,13 +499,13 @@ def test_cumulative_sum_from_matches_full_cumsum():
 
 @pytest.mark.unit
 def test_stored_rates_skip_occupations_outside_the_table_range():
-    state = State(occupations=[0, 1, 0, 1])
+    state = make_state([0, 1, 0, 1])
     model = _initialized_composite(_lce([4.0, 9.0, -2.0], 1.5), state)
     _batched_rates(model, BATCH_EVENTS, state)
 
     # Values replaced in place without a step change: the evaluator's copy
     # is only updated at the hop endpoints, here sites 0 and 1.
-    state.occupations = [3, 0, 0, 1]
+    state.occupations[:] = [3, 0, 0, 1]  # in place, past the checks of a new Occupation
     model.apply_event(event=BATCH_EVENTS[0], simulation_state=state)
     np.testing.assert_array_equal(
         _batched_rates(model, BATCH_EVENTS, state),

@@ -33,7 +33,7 @@ from kmcpy.event import event_direction
 from kmcpy.event.hop import INVALID_STATE
 
 if TYPE_CHECKING:
-    from kmcpy.simulator.state import State
+    from kmcpy.simulator.state import SimulationState
 
 logger = logging.getLogger(__name__)
 
@@ -80,7 +80,7 @@ class Tracker:
         self,
         *,
         structure: Structure,
-        initial_state: "State",
+        initial_state: "SimulationState",
         mobile_species: str,
         mobile_charge: float,
         hop_distance: float,
@@ -482,14 +482,12 @@ class Tracker:
             self.writer.finish(complete=complete)
             self.writer.close()
             path = self.writer.path
-        from kmcpy.structure.occupation import Occupation
-
         return Results(
             settings=settings,
             simulation=simulation,
             series=self.series,
             properties={name: self._records(name) for name in self._property_records},
-            final_occupation=Occupation(lattice_structure, list(self.state.occupations)),
+            final_occupation=self.state.occupation.copy(),
             final_displacement=self.displacement.copy(),
             final_hop_counter=self.hop_counter.copy(),
             final_step=self.state.step,

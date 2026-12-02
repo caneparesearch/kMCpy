@@ -40,7 +40,7 @@ def test_top_level_names():
         "CompositeLCEModel", "NEBEntry", "BaseModel", "register_model",
     }
     assert all(hasattr(kmcpy, name) for name in kmcpy.__all__)
-    assert set(kmcpy.simulator.__all__) == {"Simulation", "SimulationSettings", "Results", "Trajectory", "State"}
+    assert set(kmcpy.simulator.__all__) == {"Simulation", "SimulationSettings", "Results", "Trajectory", "SimulationState"}
     assert all(hasattr(kmcpy.simulator, name) for name in kmcpy.simulator.__all__)
 
 
@@ -48,9 +48,13 @@ def test_names_removed_in_0_5_are_gone():
     import kmcpy.models.base
     import kmcpy.simulator
 
-    for name in ("KMC", "Configuration", "SystemConfig", "RuntimeConfig", "run", "Tracker"):
+    for name in ("KMC", "Configuration", "SystemConfig", "RuntimeConfig", "run", "Tracker", "State"):
         assert not hasattr(kmcpy.simulator, name), name
     assert not hasattr(kmcpy.models.base.BaseModel, "from_config")
+    import kmcpy.simulator.simulation as simulation_module
+
+    for name in ("RandomOccupation", "register_state_builder"):
+        assert not hasattr(simulation_module, name), name
     for old_module in ("kmcpy.simulator.kmc", "kmcpy.simulator.config"):
         with pytest.raises(ModuleNotFoundError):
             importlib.import_module(old_module)

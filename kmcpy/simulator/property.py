@@ -17,7 +17,7 @@ from kmcpy.units import (
 )
 
 if TYPE_CHECKING:
-    from kmcpy.simulator.state import State
+    from kmcpy.simulator.state import SimulationState
 
 
 @dataclass
@@ -25,13 +25,13 @@ class PropertySpec:
     """Property callback registration metadata."""
 
     name: str
-    callback: Callable[["State", int, float], Any]
+    callback: Callable[["SimulationState", int, float], Any]
     interval: Optional[int] = None
     time_interval: Optional[float] = None
     store: bool = True
     max_records: Optional[int] = None
     enabled: bool = True
-    on_error: Optional[Callable[[Exception, "State", int, float], bool]] = None
+    on_error: Optional[Callable[[Exception, "SimulationState", int, float], bool]] = None
     last_trigger_step: int = 0
     last_trigger_time: Optional[float] = None
 
@@ -139,14 +139,14 @@ BUILTIN_PROPERTY_UNITS = {
 
 
 def make_property_spec(
-    func: Callable[["State", int, float], Any],
+    func: Callable[["SimulationState", int, float], Any],
     *,
     interval: Optional[int] = None,
     time_interval: Optional[float] = None,
     name: Optional[str] = None,
     store: bool = True,
     max_records: Optional[int] = None,
-    on_error: Optional[Callable[[Exception, "State", int, float], bool]] = None,
+    on_error: Optional[Callable[[Exception, "SimulationState", int, float], bool]] = None,
     enabled: bool = True,
     existing_names: set[str] | None = None,
 ) -> PropertySpec:
@@ -273,13 +273,13 @@ class PropertyPlan:
 
     def attach(
         self,
-        func: Callable[["State", int, float], Any],
+        func: Callable[["SimulationState", int, float], Any],
         interval: Optional[int] = None,
         time_interval: Optional[float] = None,
         name: Optional[str] = None,
         store: bool = True,
         max_records: Optional[int] = None,
-        on_error: Optional[Callable[[Exception, "State", int, float], bool]] = None,
+        on_error: Optional[Callable[[Exception, "SimulationState", int, float], bool]] = None,
         enabled: bool = True,
     ) -> str:
         """Register a custom property callback in the plan."""

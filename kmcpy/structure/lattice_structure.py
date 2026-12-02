@@ -24,7 +24,7 @@ class LatticeStructure(ABC):
 
     Think of it as the disordered structure: a site that "can be Na or a
     vacancy" is one lattice site with two possible states. A configuration
-    (``State``) picks one species per site.
+    (``Occupation``) picks one species per site.
 
     Build it from a disordered structure or CIF, where partial occupancies
     define the possible species, or from an ordered structure plus

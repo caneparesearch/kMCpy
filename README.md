@@ -148,14 +148,15 @@ simulation = kmcpy.Simulation(
     random_seed=1,
 )
 
-def occupied_fraction(state, step, sim_time):
-    return sum(occ == 0 for occ in state.occupations) / len(state.occupations)
+def na_fraction(state, step, sim_time):
+    counts = state.occupation.counts()       # state.occupation is an Occupation
+    return counts["Na"] / (counts["Na"] + counts["X"])
 
-simulation.attach(occupied_fraction, interval=100)
+simulation.attach(na_fraction, interval=100)
 results = simulation.run(output="nasicon.h5")
 print(results.conductivity, results.tracer_diffusivity)   # last sample
 print(results.series.tail())                               # every sample
-print(results.properties["occupied_fraction"][-1])         # {"step", "time", "value"}
+print(results.properties["na_fraction"][-1])               # {"step", "time", "value"}
 
 same = kmcpy.Results.from_file("nasicon.h5")
 ```

@@ -7,7 +7,7 @@ from kmcpy.event import Event
 from kmcpy.models.base import BaseModel
 from kmcpy.models.local_barrier_model import LocalBarrierModel
 from kmcpy.simulator.settings import SimulationSettings
-from kmcpy.simulator.state import State
+from tests.helpers import make_state
 from kmcpy.units import BOLTZMANN_CONSTANT_MEV_PER_K
 
 
@@ -19,7 +19,7 @@ def event():
 @pytest.mark.unit
 def test_local_barrier_constant_barrier(event):
     model = LocalBarrierModel.constant_barrier(300.0)
-    state = State(occupations=[0, 1, 1, 0])
+    state = make_state([0, 1, 1, 0])
 
     assert model.compute(simulation_state=state, event=event) == 300.0
 
@@ -42,12 +42,12 @@ def test_local_barrier_probability_uses_precomputed_hop_state_codes(event):
     active_probability = model.compute_probability(
         event=event,
         runtime_config=runtime_config,
-        simulation_state=State(occupations=[2, 1, 1, 0]),
+        simulation_state=make_state([2, 1, 1, 0]),
     )
     inactive_probability = model.compute_probability(
         event=event,
         runtime_config=runtime_config,
-        simulation_state=State(occupations=[0, 1, 1, 0]),
+        simulation_state=make_state([0, 1, 1, 0]),
     )
 
     assert active_probability > 0
@@ -64,7 +64,7 @@ def test_local_barrier_state_count_rule_matches_local_environment():
         min_count=3,
         barrier=450.0,
     )
-    state = State(occupations=[0, 1, 0, 0, 0])
+    state = make_state([0, 1, 0, 0, 0])
     event = Event(mobile_ion_indices=(0, 1), local_env_indices=(2, 3, 4))
 
     assert model.compute(simulation_state=state, event=event) == 450.0
@@ -80,7 +80,7 @@ def test_local_barrier_state_count_rule_accepts_multicomponent_state_indices():
         min_count=2,
         barrier=510.0,
     )
-    state = State(occupations=[0, 1, 2, 2, 3])
+    state = make_state([0, 1, 2, 2, 3])
     event = Event(mobile_ion_indices=(0, 1), local_env_indices=(2, 3, 4))
 
     assert model.compute(simulation_state=state, event=event) == 510.0
@@ -104,7 +104,7 @@ def test_local_barrier_species_count_rule_matches_species_threshold():
         min_count=4,
         barrier=420.0,
     )
-    state = State(occupations=[0, 1, 0, 0, 1])
+    state = make_state([0, 1, 0, 0, 1])
     event = Event(mobile_ion_indices=(0, 1), local_env_indices=(1, 2, 3, 4))
 
     assert model.compute(simulation_state=state, event=event) == 420.0
@@ -127,7 +127,7 @@ def test_local_barrier_species_count_rule_accepts_multicomponent_state_indices()
         min_count=2,
         barrier=430.0,
     )
-    state = State(occupations=[0, 1, 2, 3])
+    state = make_state([0, 1, 2, 3])
     event = Event(mobile_ion_indices=(0, 1), local_env_indices=(1, 2, 3))
 
     assert model.compute(simulation_state=state, event=event) == 430.0
@@ -142,7 +142,7 @@ def test_local_barrier_pattern_rule_supports_wildcards(event):
         pattern=["occupied", "vacant", "*", "occupied"],
         barrier=250.0,
     )
-    state = State(occupations=[0, 1, 1, 0])
+    state = make_state([0, 1, 1, 0])
 
     assert model.compute(simulation_state=state, event=event) == 250.0
 
@@ -156,14 +156,14 @@ def test_local_barrier_pattern_rule_accepts_multicomponent_state_indices(event):
         pattern=[2, "1", "*", "3"],
         barrier=255.0,
     )
-    state = State(occupations=[2, 1, 0, 3])
+    state = make_state([2, 1, 0, 3])
 
     assert model.compute(simulation_state=state, event=event) == 255.0
 
 
 @pytest.mark.unit
 def test_local_barrier_exact_rule_from_event_state(event):
-    state = State(occupations=[0, 1, 1, 0])
+    state = make_state([0, 1, 1, 0])
     exact_rule = LocalBarrierModel.entry_from_event_state(
         event=event,
         state=state,
@@ -175,7 +175,7 @@ def test_local_barrier_exact_rule_from_event_state(event):
 
     with pytest.raises(KeyError, match="No local barrier rule matched"):
         model.compute(
-            simulation_state=State(occupations=[1, 0, 1, 0]),
+            simulation_state=make_state([1, 0, 1, 0]),
             event=event,
         )
 
@@ -191,7 +191,7 @@ def test_local_barrier_exact_rule_accepts_multicomponent_state_indices(event):
         }
     ]
     model = LocalBarrierModel.from_exact_entries(entries)
-    state = State(occupations=[2, 1, 3, 0])
+    state = make_state([2, 1, 3, 0])
 
     assert model.compute(simulation_state=state, event=event) == 265.0
 
@@ -207,7 +207,7 @@ def test_local_barrier_from_exact_entries_matches_payload():
         }
     ]
     model = LocalBarrierModel.from_exact_entries(entries)
-    state = State(occupations=[1, 0, 1, 0])
+    state = make_state([1, 0, 1, 0])
     event = Event(mobile_ion_indices=(0, 1), local_env_indices=(1, 2, 3))
 
     assert model.compute(simulation_state=state, event=event) == 250.0
@@ -232,7 +232,7 @@ def test_local_barrier_rules_see_reassigned_event_indices():
     model.add_state_count_rule(
         name="crowded", sites="local_env", state="occupied", min_count=2, barrier=450.0
     )
-    state = State(occupations=[0, 1, 0, 0, 1])
+    state = make_state([0, 1, 0, 0, 1])
     event = Event(mobile_ion_indices=(0, 1), local_env_indices=(2, 3))
 
     assert model.compute(simulation_state=state, event=event) == 450.0

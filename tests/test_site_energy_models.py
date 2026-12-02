@@ -10,7 +10,7 @@ from kmcpy.models.site_energy import SiteEnergyModel
 from kmcpy.simulator.engine import KMCEngine
 from kmcpy.simulator.rate_sums import RateSums
 from kmcpy.simulator.settings import SimulationSettings
-from kmcpy.simulator.state import State
+from tests.helpers import make_state
 from kmcpy.structure.active_site_order import ActiveSiteOrder
 from kmcpy.units import BOLTZMANN_CONSTANT_MEV_PER_K
 
@@ -145,7 +145,7 @@ def test_composite_lce_accepts_external_site_difference_model(hop_event):
         site_model=FixedSiteDifferenceModel(40.0),
     )
     runtime_config = SimulationSettings(temperature=300.0, kmc_passes=1)
-    state = State(occupations=[0, 1])
+    state = make_state([0, 1])
 
     probability = model.compute_probability(
         event=hop_event,
@@ -171,17 +171,17 @@ def test_composite_lce_applies_event_direction_to_site_lce_difference(hop_event)
     forward = model.compute_probability(
         event=hop_event,
         runtime_config=runtime_config,
-        simulation_state=State(occupations=[0, 1]),
+        simulation_state=make_state([0, 1]),
     )
     backward = model.compute_probability(
         event=hop_event,
         runtime_config=runtime_config,
-        simulation_state=State(occupations=[1, 0]),
+        simulation_state=make_state([1, 0]),
     )
     inactive = model.compute_probability(
         event=hop_event,
         runtime_config=runtime_config,
-        simulation_state=State(occupations=[0, 0]),
+        simulation_state=make_state([0, 0]),
     )
 
     forward_barrier = 200.0 + 40.0 / 2.0
@@ -207,7 +207,7 @@ def test_site_energy_model_converts_ev_to_mev(hop_event):
 
     delta = model.compute(
         event=hop_event,
-        simulation_state=State(occupations=[0, 1]),
+        simulation_state=make_state([0, 1]),
     )
 
     assert np.isclose(delta, 40.0)
@@ -226,7 +226,7 @@ def test_site_energy_model_roundtrip_keeps_callable(hop_event):
     assert reloaded.as_dict() == model.as_dict()
     assert reloaded.compute(
         event=hop_event,
-        simulation_state=State(occupations=[0, 1]),
+        simulation_state=make_state([0, 1]),
     ) == 35.0
 
 
@@ -234,7 +234,7 @@ def test_site_energy_model_roundtrip_keeps_callable(hop_event):
 def test_composite_lce_delegates_stateful_site_model_hooks(hop_event):
     site_model = StatefulSiteDifferenceModel(40.0)
     model = CompositeLCEModel(kra_model=FixedLCE(200.0), site_model=site_model)
-    state = State(occupations=[0, 1])
+    state = make_state([0, 1])
 
     model.initialize_state(simulation_state=state)
     state.apply_event(hop_event, dt=0.0)
@@ -246,7 +246,7 @@ def test_composite_lce_delegates_stateful_site_model_hooks(hop_event):
 
 @pytest.mark.unit
 def test_engine_update_commits_model_hook_after_state_update(hop_event):
-    state = State(occupations=[0, 1])
+    state = make_state([0, 1])
     model = HookedProbabilityModel()
     kmc = KMCEngine.__new__(KMCEngine)
     kmc.simulation_state = state
@@ -281,7 +281,7 @@ def test_site_energy_model_uses_cached_occupation_and_local_flips(hop_event):
         external_dtype="int32",
         units="eV",
     )
-    state = State(occupations=[0, 1])
+    state = make_state([0, 1])
 
     model.initialize_state(simulation_state=state)
     assert np.array_equal(model.external_mapping.site_lookup, np.array([2, 4]))
@@ -346,7 +346,7 @@ def test_site_energy_model_rejects_wrong_active_site_order(hop_event):
     )
 
     with pytest.raises(ValueError, match="active-site order contains"):
-        model.initialize_state(simulation_state=State(occupations=[0]))
+        model.initialize_state(simulation_state=make_state([0]))
 
 
 @pytest.mark.unit
@@ -361,7 +361,7 @@ def test_composite_lce_forwards_active_site_order_to_site_energy_model(hop_event
     model = CompositeLCEModel(kra_model=FixedLCE(200.0), site_model=site_model)
 
     model.initialize_state(
-        simulation_state=State(occupations=[0, 1]),
+        simulation_state=make_state([0, 1]),
         event_lib=MinimalEventLib(hop_event),
         active_site_order=active_site_order,
     )
@@ -381,7 +381,7 @@ def test_site_energy_model_can_commit_runtime_object(hop_event):
         external_size=6,
         units="eV",
     )
-    state = State(occupations=[0, 1])
+    state = make_state([0, 1])
 
     model.initialize_state(simulation_state=state)
     delta = model.compute(event=hop_event, simulation_state=state)
@@ -418,7 +418,7 @@ def test_site_energy_model_validates_site_mapping_coverage(hop_event):
     )
 
     with pytest.raises(ValueError, match="site_mapping does not cover"):
-        model.initialize_state(simulation_state=State(occupations=[0, 1]))
+        model.initialize_state(simulation_state=make_state([0, 1]))
 
 
 @pytest.mark.unit
@@ -434,7 +434,7 @@ def test_site_energy_model_validates_event_state_mappings(hop_event):
 
     with pytest.raises(ValueError, match="occupation mapping is incompatible"):
         model.initialize_state(
-            simulation_state=State(occupations=[0, 1]),
+            simulation_state=make_state([0, 1]),
             event_lib=MinimalEventLib(hop_event),
         )
 
@@ -447,7 +447,7 @@ def test_string_initial_occupation_is_widened_for_mapped_labels(hop_event):
         state_mapping={0: "Na", 1: "Vacancy"},
         initial_occupation=["O", "O", "O"],
     )
-    state = State(occupations=[0, 1])
+    state = make_state([0, 1])
 
     model.initialize_state(simulation_state=state)
     assert model.external_occupation.tolist() == ["Na", "O", "Vacancy"]

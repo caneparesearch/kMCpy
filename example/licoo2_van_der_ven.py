@@ -294,25 +294,25 @@ def self_check(model, supercell, events, seed: int = 0, temperature: float = 300
     """Detailed balance: rate(A->B) / rate(B->A) = exp(-(E_B - E_A) / kT) for every hop."""
     from types import SimpleNamespace
 
-    from kmcpy.simulator.state import State
+    from kmcpy.simulator.state import SimulationState
 
     rng = np.random.default_rng(seed)
     config = SimpleNamespace(temperature=temperature, attempt_frequency=1e13)
     kt = BOLTZMANN_CONSTANT_MEV_PER_K * temperature
     occupations = rng.integers(0, 2, supercell.n_active_sites)
-    model.initialize_state(simulation_state=State(occupations), event_lib=events,
+    state = lambda values: SimulationState(Occupation(supercell, values))  # noqa: E731
+    model.initialize_state(simulation_state=state(occupations), event_lib=events,
                            active_site_order=supercell.active_site_order)
     checked = 0
     for event in events.events:
         a, b = event.mobile_ion_indices
         occupations[a], occupations[b] = 0, 1
-        forward_state = State(occupations)
-        forward = model.compute_probability(event=event, runtime_config=config, simulation_state=forward_state)
+        forward = model.compute_probability(event=event, runtime_config=config, simulation_state=state(occupations))
         sigma = 1 - 2 * np.asarray(occupations)
         hop = _move_energy(sigma, a, b, model._energy["pair_sites"], model._energy["pair_ecis"],
                            model._energy["triplet_sites"], model._energy["triplet_ecis"])
         occupations[a], occupations[b] = 1, 0
-        backward = model.compute_probability(event=event, runtime_config=config, simulation_state=State(occupations))
+        backward = model.compute_probability(event=event, runtime_config=config, simulation_state=state(occupations))
         assert np.isclose(forward / backward, np.exp(-hop / kt), rtol=1e-9), (event, forward, backward, hop)
         checked += 1
     print(f"detailed balance holds for {checked} hops")

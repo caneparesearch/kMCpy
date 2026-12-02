@@ -24,7 +24,7 @@ from kmcpy.event.generators import hop_target_labels
 from kmcpy.event.hop import DEFAULT_HOP_STATE_CODES
 from kmcpy.structure.local_lattice_structure import LocalLatticeStructure
 from kmcpy.structure.species import species_label
-from kmcpy.simulator.state import State
+from kmcpy.simulator.state import SimulationState
 from kmcpy.units import BOLTZMANN_CONSTANT_MEV_PER_K
 
 if TYPE_CHECKING:
@@ -68,7 +68,7 @@ class CompositeLCEModel(BaseModel):
         # Combine them
         composite = CompositeLCEModel(site_model, kra_model)
         
-        # Use the composite model with State (preferred)
+        # Use the composite model with SimulationState (preferred)
         rate = composite.compute_probability(
             event=event,
             runtime_config=runtime_config,
@@ -376,7 +376,7 @@ class CompositeLCEModel(BaseModel):
     def _compute_site_energy_difference(
         self,
         event: Event,
-        simulation_state: State,
+        simulation_state: SimulationState,
         direction: int,
     ) -> float:
         """Return ``E_after_hop - E_before_hop`` in meV."""
@@ -412,7 +412,7 @@ class CompositeLCEModel(BaseModel):
     def initialize_state(
         self,
         *,
-        simulation_state: State,
+        simulation_state: SimulationState,
         event_lib=None,
         structure=None,
         config=None,
@@ -436,7 +436,7 @@ class CompositeLCEModel(BaseModel):
             simulation_state=simulation_state,
         )
 
-    def apply_event(self, *, event: Event, simulation_state: State) -> None:
+    def apply_event(self, *, event: Event, simulation_state: SimulationState) -> None:
         """Commit an accepted event to optional stateful submodels."""
         for model in (self.kra_model, self.site_model):
             apply_event = getattr(model, "apply_event", None)
@@ -453,7 +453,7 @@ class CompositeLCEModel(BaseModel):
         events,
         event_indices,
         runtime_config: "SimulationSettings",
-        simulation_state: State,
+        simulation_state: SimulationState,
     ) -> np.ndarray:
         """Compute rates in Hz for ``events[i]`` for each ``i`` in ``event_indices``.
 
@@ -500,7 +500,7 @@ class CompositeLCEModel(BaseModel):
         self,
         event: Event,
         runtime_config: "SimulationSettings",
-        simulation_state: State,
+        simulation_state: SimulationState,
     ) -> float:
         """
         Compute the transition rate in Hz for a given event using the composite LCE model.
@@ -509,7 +509,7 @@ class CompositeLCEModel(BaseModel):
         
         - Computing the site-energy difference (delta_e_site, meV) using the site model.
         - Computing the barrier energy (e_kra, meV) using the barrier LocalClusterExpansion model and its stored parameters.
-        - Determining the direction of the event from the occupation vector in the State.
+        - Determining the direction of the event from the occupation vector in the SimulationState.
         - Calculating the effective barrier as: e_barrier = e_kra + delta_e_site / 2
         - Using the Arrhenius equation to compute the rate:
           rate = hop_available * v * exp(-e_barrier / (k * temperature))
@@ -517,7 +517,7 @@ class CompositeLCEModel(BaseModel):
         Args:
             event (Event): The migration event, containing mobile ion indices and local environment info.
             runtime_config (SimulationSettings): Contains attempt frequency (v) and temperature (T).
-            simulation_state (State): Contains the current occupation vector.
+            simulation_state (SimulationState): Contains the current occupation vector.
 
         Returns:
             float: The computed transition rate in Hz.
@@ -786,7 +786,7 @@ class _LCEBatchRateEvaluator:
 
     It keeps an ``int64`` copy of the active-site occupations, which is updated
     at the two hop endpoints in ``apply_event`` and fully resynchronized if
-    the ``State`` object or its step counter changes unexpectedly.
+    the ``SimulationState`` object or its step counter changes unexpectedly.
 
     Rates are also stored per environment configuration and hop direction
     (see ``composite_lce_rates``), because a rate depends on nothing else.

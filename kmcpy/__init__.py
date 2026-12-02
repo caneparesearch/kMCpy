@@ -13,7 +13,7 @@ The top level holds what a typical script starts from::
 Everything else lives in its subpackage: ``kmcpy.structure`` (lattice, occupation,
 local environments, basis), ``kmcpy.event`` (events), ``kmcpy.models`` (rate models
 and fitting), ``kmcpy.simulator`` (``SimulationSettings``, ``Results``, ``Trajectory``,
-``State``), ``kmcpy.io`` (files and NEB data), and ``kmcpy.units``.
+``SimulationState``), ``kmcpy.io`` (files and NEB data), and ``kmcpy.units``.
 """
 
 import logging

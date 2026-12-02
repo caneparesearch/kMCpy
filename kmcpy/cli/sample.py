@@ -9,7 +9,6 @@ from typing import Sequence
 from monty.serialization import dumpfn
 
 from kmcpy.models import LocalBarrierModel
-from kmcpy.simulator.state import State
 
 
 DEFAULT_SAMPLE_CONFIG_FILENAME = "input.yaml"
@@ -97,9 +96,9 @@ def write_sample_state(
     occupations: Sequence[int] = (0, 1),
     force: bool = False,
 ) -> Path:
-    """Write an initial State JSON file with active-site occupations."""
+    """Write an initial-state JSON file: ``{"occupation": [...]}``, one species index per active site."""
     output_path = _prepare_output_path(output, force=force)
-    State.from_occupations(occupations).save_checkpoint(str(output_path))
+    dumpfn({"occupation": [int(value) for value in occupations]}, str(output_path), indent=2)
     return output_path
 
 
@@ -235,8 +234,8 @@ def configure_parser(parser: argparse.ArgumentParser) -> argparse.ArgumentParser
 
     state_parser = subparsers.add_parser(
         "state",
-        help="Write an initial State JSON file.",
-        description="Write an initial State JSON file with active-site occupations.",
+        help="Write an initial-state JSON file.",
+        description="Write an initial-state JSON file with active-site occupations.",
         epilog=(
             "Examples:\n"
             "  kmcpy sample state --output initial_state.json\n"

@@ -14,9 +14,10 @@ events      ``EventLib``, an event-file path, or an object with      ``HopEvents
 model       a rate model object or a model-file path (any            ``LocalBarrierModel``,
             registered model type)                                   ``CompositeLCEModel``, ...
 occupation  an ``Occupation``, an ordered pymatgen ``Structure``,    ``Occupation.random``
-            an initial-state file path, a list of active-site
-            species indices, or an object with
-            ``build(lattice_structure) -> State``
+            an initial-state file path, a list of species
+            indices, a ``{type: random, ...}`` entry
+            (``Occupation.from_dict``), or an object with
+            ``build(lattice_structure) -> Occupation``
 ==========  =======================================================  ==========================
 
 Example::
@@ -68,7 +69,7 @@ from kmcpy.models.base import BaseModel
 from kmcpy.models.registry import model_class_for_payload, model_class_for_type
 from kmcpy.simulator.property import BUILTIN_PROPERTY_FIELDS, make_property_spec
 from kmcpy.simulator.settings import SETTING_NAMES, SimulationSettings
-from kmcpy.simulator.state import State
+from kmcpy.simulator.state import SimulationState
 from kmcpy.structure.lattice_structure import LatticeStructure
 from kmcpy.structure.occupation import Occupation
 
@@ -94,9 +95,8 @@ _NOT_SETTINGS = {
     "elementary_hop_distance": "nothing: the hop length comes from the events",
 }
 
-# ``type`` names usable in input files for the events and occupation slots.
+# ``type`` names usable in input files for the events slot.
 EVENT_SOURCES: dict[str, type] = {}
-STATE_BUILDERS: dict[str, type] = {}
 
 
 def register_event_source(name: str, *, replace: bool = False):
@@ -107,58 +107,21 @@ def register_event_source(name: str, *, replace: bool = False):
     different class under an existing name raises ``ValueError`` unless
     ``replace=True``.
     """
-    return _registrar(EVENT_SOURCES, "Event source", name, replace)
 
-
-def register_state_builder(name: str, *, replace: bool = False):
-    """Class decorator making a builder available as ``occupation: {type: name}``.
-
-    The class needs ``build(lattice_structure) -> State`` and a constructor (or
-    ``from_dict``) that accepts the remaining input-file keys. Registering a
-    different class under an existing name raises ``ValueError`` unless
-    ``replace=True``.
-    """
-    return _registrar(STATE_BUILDERS, "State builder", name, replace)
-
-
-def _registrar(registry: dict[str, type], kind: str, name: str, replace: bool):
     def decorator(component: type) -> type:
-        existing = registry.get(name)
+        existing = EVENT_SOURCES.get(name)
         if existing is not None and existing is not component and not replace:
             raise ValueError(
-                f"{kind} type '{name}' is already registered to {existing!r}; "
+                f"Event source type '{name}' is already registered to {existing!r}; "
                 "pass replace=True to override it."
             )
-        registry[name] = component
+        EVENT_SOURCES[name] = component
         return component
 
     return decorator
 
 
 register_event_source("hop")(HopEvents)
-
-
-@register_state_builder("random")
-class RandomOccupation:
-    """Input-file occupation ``{type: random, fractions: {...}, seed: ...}``.
-
-    In Python, pass ``Occupation.random(lattice, fractions, seed=...)``
-    (``kmcpy.structure.Occupation``) as the occupation instead.
-    """
-
-    def __init__(self, fractions: Mapping[str, float], seed: int | None = None) -> None:
-        self.fractions = dict(fractions)
-        self.seed = seed
-
-    @classmethod
-    def from_dict(cls, data: Mapping[str, Any]) -> "RandomOccupation":
-        return cls(**data)
-
-    def as_dict(self) -> dict[str, Any]:
-        return {"fractions": dict(self.fractions), "seed": self.seed}
-
-    def build(self, lattice_structure: LatticeStructure) -> State:
-        return State(occupations=Occupation.random(lattice_structure, self.fractions, self.seed).values)
 
 
 class Simulation:
@@ -215,14 +178,14 @@ class Simulation:
 
     def attach(
         self,
-        func: Callable[[State, int, float], Any],
+        func: Callable[[SimulationState, int, float], Any],
         *,
         interval: int | None = None,
         time_interval: float | None = None,
         name: str | None = None,
         store: bool = True,
         max_records: int | None = None,
-        on_error: Callable[[Exception, State, int, float], bool] | None = None,
+        on_error: Callable[[Exception, SimulationState, int, float], bool] | None = None,
         enabled: bool = True,
     ) -> "Simulation":
         """Record ``func(state, step, time)`` during the run, as property ``name``.
@@ -293,9 +256,9 @@ class Simulation:
             self._model = _resolve_model(self.model)
         return self._model
 
-    def _initial_state(self) -> State:
+    def _initial_state(self) -> SimulationState:
         """A fresh state with the initial occupation."""
-        return _resolve_state(self.occupation, self.lattice_structure)
+        return SimulationState(_resolve_occupation(self.occupation, self.lattice_structure))
 
     # ----- input files --------------------------------------------------------
 
@@ -361,7 +324,7 @@ class Simulation:
                 else None
             ),
             model=_model_from_spec(data["model"], base),
-            occupation=_occupation_from_spec(data["occupation"], base, lattice_structure),
+            occupation=_occupation_from_spec(data["occupation"], base),
             output=_resolve_path(output, base) if output is not None else None,
             **run,
         )
@@ -516,10 +479,12 @@ def validate_simulation_input(data: Mapping[str, Any]) -> None:
     if unknown:
         raise ValueError(f"Unknown lattice_structure keys: {unknown}. Expected {sorted(_LATTICE_STRUCTURE_KEYS)}")
 
-    for section, registry in (("events", EVENT_SOURCES), ("occupation", STATE_BUILDERS)):
-        spec = data.get(section)
-        if isinstance(spec, Mapping) and "type" in spec and spec["type"] not in registry:
-            raise ValueError(f"Unknown {section} type {spec['type']!r}. Available: {sorted(registry)}")
+    events = data.get("events")
+    if isinstance(events, Mapping) and "type" in events and events["type"] not in EVENT_SOURCES:
+        raise ValueError(f"Unknown events type {events['type']!r}. Available: {sorted(EVENT_SOURCES)}")
+    occupation = data["occupation"]
+    if isinstance(occupation, Mapping) and occupation.get("type", "random") != "random":
+        raise ValueError(f"Unknown occupation type {occupation['type']!r}; the only type is 'random'")
     model = data["model"]
     if isinstance(model, Mapping) and "type" in model and "file" not in model:
         model_class_for_type(model["type"])
@@ -600,16 +565,13 @@ def _occupation_spec(occupation: Any) -> Any:
     if isinstance(occupation, (str, Path)):
         return {"file": str(occupation)}
     if isinstance(occupation, Occupation):
-        return {"occupations": [int(value) for value in occupation.values]}
-    if isinstance(occupation, State):
-        return {"occupations": [int(value) for value in occupation.occupations]}
+        return {"values": [int(value) for value in occupation.values]}
     if isinstance(occupation, Structure):
         return {"structure": occupation.as_dict()}
-    name = _registered_name(occupation, STATE_BUILDERS)
-    if name is not None and callable(getattr(occupation, "as_dict", None)):
-        return {"type": name, **occupation.as_dict()}
+    if isinstance(occupation, Mapping):
+        return dict(occupation)
     if isinstance(occupation, Sequence):
-        return {"occupations": [int(value) for value in occupation]}
+        return {"values": [int(value) for value in occupation]}
     return _not_reloadable(occupation)
 
 
@@ -655,13 +617,16 @@ def _model_from_spec(spec: Any, base: Path) -> Any:
     return _component_from_spec(spec, {}, base)
 
 
-def _occupation_from_spec(spec: Any, base: Path, lattice_structure: LatticeStructure) -> Any:
+def _occupation_from_spec(spec: Any, base: Path) -> Any:
+    """A file path, or an ``Occupation.from_dict`` entry (resolved when the simulation runs)."""
     _require_reloadable(spec, "occupation")
-    if isinstance(spec, Mapping) and set(spec) == {"occupations"}:
-        return list(spec["occupations"])
-    if isinstance(spec, Mapping) and set(spec) == {"structure"}:
-        return Structure.from_dict(spec["structure"])
-    return _component_from_spec(spec, STATE_BUILDERS, base)
+    if isinstance(spec, (str, Path)):
+        return _resolve_path(spec, base)
+    if isinstance(spec, Mapping) and set(spec) == {"file"}:
+        return _resolve_path(spec["file"], base)
+    if isinstance(spec, Mapping):
+        return dict(spec)
+    raise ValueError(f"Expected an initial-state file or an occupation entry; got {spec!r}")
 
 
 def _resolve_events(events: Any, lattice_structure: LatticeStructure) -> EventLib:
@@ -684,35 +649,34 @@ def _resolve_model(model: Any):
     raise TypeError("model must be a model-file path or an object with compute_probability(...)")
 
 
-def _resolve_state(occupation: Any, lattice_structure: LatticeStructure) -> State:
-    order = lattice_structure.active_site_order
+def _resolve_occupation(occupation: Any, lattice_structure: LatticeStructure) -> Occupation:
+    """The initial ``Occupation`` from any value the occupation slot accepts."""
+    if callable(getattr(occupation, "build", None)):
+        occupation = occupation.build(lattice_structure)
     if isinstance(occupation, Occupation):
-        if occupation.lattice_structure.active_site_order.fingerprint != order.fingerprint:
+        if occupation.lattice_structure.active_site_order.fingerprint != lattice_structure.active_site_order.fingerprint:
             raise ValueError(
                 "The occupation belongs to a different cell than the simulation; "
                 "create it on the simulated lattice (after make_supercell)."
             )
-        return State(occupations=list(occupation.values))
-    if isinstance(occupation, Structure):
-        return State(occupations=Occupation.from_structure(lattice_structure, occupation).values)
-    if isinstance(occupation, State):
         return occupation.copy()
+    if isinstance(occupation, Structure):
+        return Occupation.from_structure(lattice_structure, occupation)
     if isinstance(occupation, (str, Path)):
-        return State.from_file(str(occupation), supercell_shape=lattice_structure.supercell_shape, active_site_order=order)
-    if callable(getattr(occupation, "build", None)):
-        return occupation.build(lattice_structure)
+        return Occupation.from_file(occupation, lattice_structure)
+    if isinstance(occupation, Mapping):
+        return Occupation.from_dict(occupation, lattice_structure)
     if isinstance(occupation, Sequence):
-        return State.from_occupations(list(occupation), active_site_order=order)
+        return Occupation(lattice_structure, occupation)
     raise TypeError(
-        "occupation must be an Occupation, an ordered Structure, a State, an initial-state "
-        "file path, a list of species indices, or an object with build(lattice_structure)"
+        "occupation must be an Occupation, an ordered Structure, an initial-state file path, "
+        "a list of species indices, an occupation entry such as {'type': 'random', ...}, "
+        "or an object with build(lattice_structure) -> Occupation"
     )
 
 
 __all__ = [
     "Simulation",
-    "RandomOccupation",
     "register_event_source",
-    "register_state_builder",
     "upgrade_input",
 ]

@@ -41,6 +41,21 @@ one HDF5 file during the run. Runs can record their trajectory.
   `output_dir`) are converted when they are read, with a warning;
   `kmcpy convert old.yaml -o input.yaml` writes the converted file.
 - `h5py` is a new dependency.
+- `State` is now `SimulationState` and holds an `Occupation`:
+  `state.occupation.counts()`, `state.occupation.as_structure()`.
+  `state.occupations` is still the list of species indices (the same list),
+  which rate models read. Build a state with
+  `SimulationState(Occupation(lattice, values))`; `State.from_occupations`,
+  `save_checkpoint` / `load_checkpoint` and HDF5 state files are removed
+  (`SimulationState.to` / `from_file` write and read JSON/YAML).
+- Initial occupations are read by `Occupation` only:
+  `Occupation.from_dict` takes `{type: random, fractions: ..., seed: ...}`,
+  `{values: [...]}`, `{structure: ...}` and initial-state entries, and
+  `Occupation.from_file` reads initial-state files. `Occupation(lattice,
+  values)` also accepts one value per site of the full structure.
+  `RandomOccupation` and `register_state_builder` are removed; the
+  occupation slot still takes an object with `build(lattice_structure)`,
+  which now returns an `Occupation`.
 
 ### New features
 

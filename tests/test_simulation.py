@@ -15,7 +15,7 @@ from kmcpy.cli.main import main as kmcpy_main
 from kmcpy.models.base import MODEL_FILETYPE, BaseModel
 from kmcpy.models.registry import MODEL_CLASS_REGISTRY
 from kmcpy.simulator.engine import KMCEngine
-from kmcpy.simulator.simulation import RandomOccupation, validate_simulation_input
+from kmcpy.simulator.simulation import validate_simulation_input
 
 FILES = Path(__file__).parent / "files"
 CIF = FILES / "EntryWithCollCode15546_Na4Zr2Si3O12_573K.cif"
@@ -264,7 +264,7 @@ run: {temperature: 600, kmc_passes: 3, equilibration_passes: 0, random_seed: 1}
     simulation = kmcpy.Simulation.from_file(tmp_path / "input.yaml")
 
     assert isinstance(simulation.model, kmcpy.LocalBarrierModel)
-    assert isinstance(simulation.occupation, RandomOccupation)
+    assert simulation.occupation == {"type": "random", "fractions": {"Na": 0.5}, "seed": 2}
     assert simulation.output is None
     assert simulation.run().time > 0
 
@@ -276,6 +276,7 @@ run: {temperature: 600, kmc_passes: 3, equilibration_passes: 0, random_seed: 1}
         (lambda d: d.update(extra={}), "Unknown simulation input sections"),
         (lambda d: d.pop("model"), r"missing sections: \['model'\]"),
         (lambda d: d.update(events={"type": "teleport"}), "Unknown events type 'teleport'"),
+        (lambda d: d.update(occupation={"type": "ordered"}), "Unknown occupation type 'ordered'"),
         (lambda d: d.update(model={"type": "magic"}), "Unknown model type 'magic'"),
         (lambda d: d["run"].update(temprature=300), r"Unknown run settings: \['temprature'\]"),
         (lambda d: d["run"].update(event_file="x.json"), r"Unknown run settings: \['event_file'\]"),

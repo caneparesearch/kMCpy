@@ -7,7 +7,7 @@ import pytest
 
 from kmcpy.event import Event
 from kmcpy.models import BarrierRule, LocalBarrierModel
-from kmcpy.simulator.state import State
+from tests.helpers import make_state
 
 STATE_ALIAS_MESSAGE = (
     "must be a nonnegative integer state index or one of "
@@ -166,7 +166,7 @@ def test_rule_match_counts(rule_name, event_name):
     )
     event = MATCH_EVENTS[event_name]
     matches = sum(
-        model.compute(simulation_state=State(occupations=list(occupation)), event=event) != -1
+        model.compute(simulation_state=make_state(list(occupation)), event=event) != -1
         for occupation in product(range(3), repeat=4)
     )
     assert matches == EXPECTED_MATCH_COUNTS[(rule_name, event_name)]
@@ -258,7 +258,7 @@ def test_duplicate_exact_rules_are_rejected():
 
 @pytest.mark.unit
 def test_rule_evaluation_errors():
-    state = State(occupations=[0, 1, 0])
+    state = make_state([0, 1, 0])
     event = Event(mobile_ion_indices=(0, 1), local_env_indices=(2,))
 
     pattern_model = LocalBarrierModel(rules=[{"pattern": [0, 1], "sites": "canonical", "barrier": 1}])
@@ -317,7 +317,7 @@ def test_barrier_rule_objects_can_be_built_and_added_directly():
     model = LocalBarrierModel(default_barrier=300.0)
     model.add_rule(rule)
     assert model.rules == [rule]
-    state = State(occupations=[0, 1, 1, 0])
+    state = make_state([0, 1, 1, 0])
     event = Event(mobile_ion_indices=(0, 1), local_env_indices=(2, 3))
     assert model.compute(simulation_state=state, event=event) == 270.0
 

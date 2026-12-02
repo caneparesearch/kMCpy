@@ -11,7 +11,7 @@ small set of ordered rules:
 * match a short wildcard occupation pattern; or
 * match an exact event/local-occupation entry.
 
-The model works with the same compact KMC state used by the simulator. State
+The model works with the same compact KMC state used by the simulator. Occupation
 values are nonnegative integer indices. For binary models, ``occupied`` and
 ``template`` are aliases for state ``0`` and ``vacant`` and ``mismatch`` are
 aliases for state ``1``. Multicomponent rules can use explicit state indices
@@ -53,7 +53,7 @@ import numpy as np
 
 from kmcpy.event import Event, event_direction
 from kmcpy.models.base import BaseModel
-from kmcpy.simulator.state import State
+from kmcpy.simulator.state import SimulationState
 from kmcpy.units import BOLTZMANN_CONSTANT_MEV_PER_K as K_B_MEV_PER_K
 
 if TYPE_CHECKING:
@@ -532,7 +532,7 @@ class LocalBarrierModel(BaseModel):
     Choose migration barriers from ordered local-environment rules.
 
     ``LocalBarrierModel`` stores an ordered list of ``BarrierRule`` objects,
-    built from plain rule dictionaries, and evaluates them against a ``State``
+    built from plain rule dictionaries, and evaluates them against a ``SimulationState``
     and ``Event``. Each rule returns a dictionary of
     numeric properties; by default ``compute`` returns the ``barrier`` property.
     ``compute_probability`` then evaluates the Arrhenius rate when the current
@@ -689,7 +689,7 @@ class LocalBarrierModel(BaseModel):
     def entry_from_event_state(
         cls,
         event: Event,
-        state: State,
+        state: SimulationState,
         properties: dict[str, float],
         name: Optional[str] = None,
     ) -> dict[str, Any]:
@@ -968,7 +968,7 @@ class LocalBarrierModel(BaseModel):
         cache[id(event)] = (event, mobile, local_env, event_sites)
         return event_sites
 
-    def _matched_properties(self, simulation_state: State, event: Event) -> dict[str, float]:
+    def _matched_properties(self, simulation_state: SimulationState, event: Event) -> dict[str, float]:
         if simulation_state is None:
             raise ValueError("simulation_state is required")
         if event is None:
@@ -993,7 +993,7 @@ class LocalBarrierModel(BaseModel):
 
     def compute(
         self,
-        simulation_state: State,
+        simulation_state: SimulationState,
         event: Event,
         property_name: Optional[str] = None,
     ) -> float:
@@ -1012,7 +1012,7 @@ class LocalBarrierModel(BaseModel):
         self,
         event: Event,
         runtime_config: "SimulationSettings",
-        simulation_state: State,
+        simulation_state: SimulationState,
     ) -> float:
         """Compute event rate in Hz from a selected meV barrier."""
         self._validate_probability_mode()

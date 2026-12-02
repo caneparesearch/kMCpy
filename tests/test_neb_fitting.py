@@ -10,7 +10,7 @@ import kmcpy
 from kmcpy.simulator.engine import KMCEngine
 from kmcpy import CompositeLCEModel, NEBEntry
 from kmcpy.models.local_cluster_expansion import LocalClusterExpansion
-from kmcpy.simulator.state import State
+from kmcpy.simulator.state import SimulationState
 from kmcpy.structure import LocalEnvironmentEnumerator, LocalLatticeStructure, Occupation
 
 CIF = Path(__file__).parent / "files" / "EntryWithCollCode15546_Na4Zr2Si3O12_573K.cif"
@@ -278,7 +278,7 @@ def test_fitted_model_matches_kmc_evaluation(lattice, model, entries):
         moving = next(i for i, site in enumerate(initial) if site.distance(positions[start]) < 1e-6)
         final = initial.copy()
         final.replace(moving, initial[moving].species, coords=positions[end].frac_coords)
-        state = State(occupations)
+        state = SimulationState(Occupation(supercell, occupations))
         for entry, expected_direction in ((NEBEntry(initial, final, [0, 0.3, 0]), 1),
                                           (NEBEntry(final, initial, [0, 0.3, 0]), -1)):
             for part in (model.kra_model, model.site_model):
@@ -343,7 +343,7 @@ def test_neb_reading_checks_fixed_atoms_to_place_the_environment():
         states, direction = kra.match_neb_entry(NEBEntry(initial, final, [0, 0.3, 0]))
         assert direction == 1
         read = float(np.dot(kra.keci, kra.correlations(states)))
-        assert read == pytest.approx(kra.compute(simulation_state=State(occupations), event=event), abs=1e-9)
+        assert read == pytest.approx(kra.compute(simulation_state=SimulationState(Occupation(supercell, occupations)), event=event), abs=1e-9)
 
     # Without the O atoms nothing fixes the orientation: the entry is rejected.
     initial.remove_species(["O"])

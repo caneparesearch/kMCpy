@@ -7,7 +7,7 @@ import pytest
 
 from kmcpy.event.hop import HopStateLookup
 from kmcpy.simulator.property import PropertyPlan
-from kmcpy.simulator.state import State
+from tests.helpers import make_state
 from kmcpy.simulator.tracker import CallbackExecutionError, Tracker
 
 
@@ -31,7 +31,7 @@ class _DummyStructure:
 
 
 def _make_tracker(symbols=("Na", "Na", "O"), occupations=(0, 1, 1), mobile_species="Na", plan=None, lookup=None):
-    state = State(occupations=list(occupations), time=0.0, step=0)
+    state = make_state(list(occupations), time=0.0, step=0)
     tracker = Tracker(
         structure=_DummyStructure(list(symbols)),
         initial_state=state,

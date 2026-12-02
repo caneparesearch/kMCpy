@@ -13,7 +13,7 @@ from kmcpy.models.lce_kernels import (
     LCEKernelInputs,
 )
 from kmcpy.event import Event
-from kmcpy.simulator.state import State
+from kmcpy.simulator.state import SimulationState
 from kmcpy.structure.local_lattice_structure import LocalLatticeStructure
 
 logger = logging.getLogger(__name__) 
@@ -347,7 +347,7 @@ class LocalClusterExpansion(BaseModel):
 
 
 
-    def compute(self, simulation_state:State, event:Event):
+    def compute(self, simulation_state:SimulationState, event:Event):
         """
         Compute the fitted scalar value for this event/local environment.
         
@@ -358,7 +358,7 @@ class LocalClusterExpansion(BaseModel):
         expected by that composite model.
         
         Args:
-            simulation_state: State object containing occupation vector (preferred)
+            simulation_state: SimulationState object containing occupation vector (preferred)
             event: Event object containing mobile ion indices (required for local environment)
             
         Returns:

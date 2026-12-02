@@ -26,7 +26,7 @@ class CompiledRates(NamedTuple):
     ``event_indices`` into ``rates``, giving the same values as
     ``compute_probabilities``. ``occupations`` is the model's own ``int64``
     copy of the active-site occupations: the compiled steps swap the hop end
-    sites in it as events happen, copy the result into the ``State``, and
+    sites in it as events happen, copy the result into the ``SimulationState``, and
     then call ``steps_applied(state)`` so the model knows its copy is current.
     """
 
@@ -124,7 +124,7 @@ class BaseModel(MSONable, ABC):
 
         Stateless models can ignore this hook. Stateful external adapters should
         update only the changed sites here so their internal state stays aligned
-        with kMCpy's ``State``.
+        with kMCpy's ``SimulationState``.
         """
         return None
 

@@ -1,231 +1,100 @@
-"""Mutable simulation state for kMC execution."""
+"""Where a run is now: the occupation, the simulated time and the step count."""
 
 from __future__ import annotations
 
-import logging
 from pathlib import Path
-from typing import Any, Sequence
+from typing import TYPE_CHECKING, Any, Mapping
 
-import numpy as np
+from monty.serialization import dumpfn
 
-from monty.json import MSONable
-from monty.serialization import dumpfn, loadfn
+from kmcpy.io.files import load_raw_data
+from kmcpy.structure.occupation import Occupation
 
-from ..event.base import Event
+if TYPE_CHECKING:
+    from kmcpy.event.base import Event
+    from kmcpy.structure.lattice_structure import LatticeStructure
 
-logger = logging.getLogger(__name__)
 
+class SimulationState:
+    """The current ``Occupation`` of a run, its simulated time (s) and step count.
 
-class State(MSONable):
-    """Mutable simulation state: occupations, simulation time, and step count."""
+    Models and attached properties receive the state. ``state.occupation``
+    is an ``Occupation`` (``state.occupation.counts()``,
+    ``state.occupation.as_structure()``); ``state.occupations`` is the same
+    list of species indices (one per active site), which rate models read.
+    Accepted events change it in place.
+    """
 
-    def __init__(
-        self,
-        occupations: list[int],
-        time: float = 0.0,
-        step: int = 0,
-    ):
-        """Initialize state from occupations and optional time/step counters."""
-        self.occupations = list(occupations)
+    __slots__ = ("occupation", "time", "step")
+
+    def __init__(self, occupation: Occupation, time: float = 0.0, step: int = 0) -> None:
+        if not isinstance(occupation, Occupation):
+            raise TypeError(
+                f"occupation must be an Occupation, not {type(occupation).__name__}; "
+                "use Occupation(lattice_structure, values)"
+            )
+        self.occupation = occupation
         self.time = float(time)
         self.step = int(step)
 
-    @classmethod
-    def from_occupations(
-        cls,
-        occupations: Sequence[int],
-        active_site_order=None,
-        time: float = 0.0,
-        step: int = 0,
-    ) -> "State":
-        """Create state from active-site or full-structure occupations."""
-        values = list(occupations)
-        if active_site_order is not None:
-            values = active_site_order.select_active_values(values)
-        return cls(occupations=values, time=time, step=step)
+    @property
+    def occupations(self) -> list[int]:
+        """Species index on each active site (the list held by ``occupation``)."""
+        return self.occupation.values
 
-    @staticmethod
-    def _initial_occupation_from_payload(
-        occupation_raw_data: Sequence[int],
-        supercell_shape: Sequence[int] | None = None,
-        select_sites: Sequence[int] | None = None,
-        active_site_order=None,
-    ) -> list[int]:
-        """
-        Convert an initial-state ``occupation`` payload into active-site values.
+    @occupations.setter
+    def occupations(self, values) -> None:
+        self.occupation = Occupation(self.occupation.lattice_structure, values)
 
-        Initial-state files use site-state indices directly.
-        """
-        occupation_raw_data = np.array(occupation_raw_data)
+    @property
+    def lattice_structure(self) -> "LatticeStructure":
+        return self.occupation.lattice_structure
 
-        if active_site_order is not None:
-            if len(occupation_raw_data) == active_site_order.active_site_count:
-                occupation = occupation_raw_data
-                selected = list(range(active_site_order.active_site_count))
-            else:
-                occupation = np.array(
-                    active_site_order.select_active_values(occupation_raw_data.tolist())
-                )
-                selected = list(active_site_order.active_to_original)
-        else:
-            if select_sites is None:
-                raise ValueError(
-                    "select_sites or active_site_order is required to load occupations"
-                )
-            if supercell_shape is None:
-                raise ValueError(
-                    "supercell_shape is required when loading occupations with select_sites"
-                )
-
-            supercell_shape = tuple(int(value) for value in supercell_shape)
-            if len(supercell_shape) != 3:
-                raise ValueError("supercell_shape must have three components")
-
-            supercell_size = supercell_shape[0] * supercell_shape[1] * supercell_shape[2]
-            if len(occupation_raw_data) % supercell_size != 0:
-                raise ValueError(
-                    "The length of occupation data "
-                    f"{len(occupation_raw_data)} is incompatible with the supercell shape"
-                )
-
-            site_nums = int(len(occupation_raw_data) / supercell_size)
-            convert_to_dimension = (site_nums, *supercell_shape)
-            occupation = occupation_raw_data.reshape(convert_to_dimension)[
-                list(select_sites)
-            ].flatten("C")
-            selected = list(select_sites)
-
-        logger.debug("Selected active sites are %s", selected)
-        logger.debug(
-            "Occupation in compact active-site basis: %s", occupation
-        )
-
-        return occupation.tolist()
-
-    @classmethod
-    def from_file(
-        cls,
-        filepath: str,
-        supercell_shape: Sequence[int] | None = None,
-        select_sites: Sequence[int] | None = None,
-        active_site_order=None,
-        time: float = 0.0,
-        step: int = 0,
-    ) -> "State":
-        """Load state from a checkpoint or initial-state JSON file."""
-        suffix = Path(filepath).suffix.lower()
-        if suffix == ".h5":
-            return cls.load_checkpoint(filepath)
-        if suffix != ".json":
-            raise ValueError("State file format must be .json or .h5")
-
-        payload = loadfn(filepath, cls=None)
-        if not isinstance(payload, dict):
-            raise ValueError("State JSON file must contain an object")
-
-        if "occupations" in payload:
-            return cls.from_occupations(
-                payload["occupations"],
-                active_site_order=active_site_order,
-                time=payload.get("time", time),
-                step=payload.get("step", step),
-            )
-
-        if "occupation" in payload:
-            occupations = cls._initial_occupation_from_payload(
-                payload["occupation"],
-                supercell_shape=supercell_shape,
-                select_sites=select_sites,
-                active_site_order=active_site_order,
-            )
-            return cls(occupations=occupations, time=time, step=step)
-
-        raise ValueError(
-            "State JSON file must contain either 'occupations' or initial-state 'occupation'"
-        )
-
-    def apply_event(self, event: Event, dt: float) -> None:
-        """Apply one event transition and advance simulation counters."""
+    def apply_event(self, event: "Event", dt: float) -> None:
+        """Swap the hop's two sites and advance the time by ``dt`` and the step by one."""
+        values = self.occupation.values
         from_site, to_site = event.mobile_ion_indices
-        self.occupations[from_site], self.occupations[to_site] = (
-            self.occupations[to_site],
-            self.occupations[from_site],
-        )
+        values[from_site], values[to_site] = values[to_site], values[from_site]
         self.time += dt
         self.step += 1
 
-    def copy(self) -> "State":
-        """Return a deep copy of mutable state."""
-        return State(
-            occupations=self.occupations,
-            time=self.time,
-            step=self.step,
-        )
+    def copy(self) -> "SimulationState":
+        """An independent copy."""
+        return SimulationState(self.occupation.copy(), time=self.time, step=self.step)
 
     def as_dict(self) -> dict[str, Any]:
-        """Serialize core mutable state to a plain dictionary."""
         return {
-            "@module": self.__class__.__module__,
-            "@class": self.__class__.__name__,
-            "occupations": list(self.occupations),
-            "time": float(self.time),
-            "step": int(self.step),
+            "@module": type(self).__module__,
+            "@class": type(self).__name__,
+            "occupation": self.occupation.as_dict(),
+            "time": self.time,
+            "step": self.step,
         }
 
     @classmethod
-    def from_dict(cls, data: dict[str, Any]) -> "State":
-        """Create state from dictionary payload."""
+    def from_dict(cls, data: Mapping[str, Any], lattice_structure: "LatticeStructure") -> "SimulationState":
+        """Restore on ``lattice_structure``, which must have the same active sites."""
         return cls(
-            occupations=data["occupations"],
-            time=data["time"],
-            step=data["step"],
+            Occupation.from_dict(data["occupation"], lattice_structure),
+            time=data.get("time", 0.0),
+            step=data.get("step", 0),
         )
 
-    def save_checkpoint(self, filepath: str) -> None:
-        """Persist core mutable state to a checkpoint file (.json or .h5)."""
-        data = self.as_dict()
-
-        if filepath.endswith(".json"):
-            dumpfn(data, filepath, indent=2)
-            return
-
-        if filepath.endswith(".h5"):
-            try:
-                import h5py
-            except ImportError as exc:
-                raise ImportError("h5py required for HDF5 checkpoints") from exc
-
-            with h5py.File(filepath, "w") as fhandle:
-                for key, value in data.items():
-                    if key.startswith("@"):
-                        continue
-                    fhandle.create_dataset(key, data=value)
-            return
-
-        raise ValueError("Checkpoint format must be .json or .h5")
+    def to(self, filename: str | Path) -> None:
+        """Write the state to a JSON/YAML file (a checkpoint)."""
+        dumpfn(self.as_dict(), str(filename))
 
     @classmethod
-    def load_checkpoint(cls, filepath: str) -> "State":
-        """Restore core mutable state from a checkpoint file (.json or .h5)."""
-        if filepath.endswith(".json"):
-            return cls.from_file(filepath)
+    def from_file(cls, filename: str | Path, lattice_structure: "LatticeStructure") -> "SimulationState":
+        """Read a file written by ``to``."""
+        return cls.from_dict(load_raw_data(filename), lattice_structure)
 
-        if filepath.endswith(".h5"):
-            try:
-                import h5py
-            except ImportError as exc:
-                raise ImportError("h5py required for HDF5 checkpoints") from exc
-
-            with h5py.File(filepath, "r") as fhandle:
-                data = {
-                    "occupations": fhandle["occupations"][()].tolist(),
-                    "time": float(fhandle["time"][()]),
-                    "step": int(fhandle["step"][()]),
-                }
-            return cls.from_dict(data)
-
-        raise ValueError("Checkpoint format must be .json or .h5")
+    def __eq__(self, other) -> bool:
+        return (
+            isinstance(other, SimulationState)
+            and self.occupation == other.occupation
+            and (self.time, self.step) == (other.time, other.step)
+        )
 
     def __repr__(self) -> str:
-        """Return compact debug representation of simulation state."""
-        return f"State(time={self.time:.2e}, step={self.step}, n_sites={len(self.occupations)})"
+        return f"SimulationState(time={self.time:.4g} s, step={self.step}, {len(self.occupation)} active sites)"

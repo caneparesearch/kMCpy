@@ -12,7 +12,6 @@ from kmcpy.cli.sample import (
 from kmcpy.io.files import load_raw_data
 from kmcpy.models import BaseModel, LocalBarrierModel
 from kmcpy.simulator.simulation import validate_simulation_input
-from kmcpy.simulator.state import State
 
 
 @pytest.mark.unit
@@ -51,11 +50,7 @@ def test_write_sample_state_creates_loadable_state(tmp_path: Path):
     state_file = tmp_path / "initial_state.json"
 
     write_sample_state(state_file, occupations=[0, 1, 0])
-    state = State.from_file(str(state_file))
-
-    assert state.occupations == [0, 1, 0]
-    assert state.time == 0.0
-    assert state.step == 0
+    assert load_raw_data(state_file) == {"occupation": [0, 1, 0]}
 
 
 @pytest.mark.unit
@@ -69,11 +64,11 @@ def test_write_sample_set_creates_linked_artifacts(tmp_path: Path):
     validate_simulation_input(data)
     folder = paths["config"].parent
     model = BaseModel.load(folder / data["model"])
-    state = State.from_file(str(folder / data["occupation"]))
+    state = load_raw_data(folder / data["occupation"])
 
     assert isinstance(model, LocalBarrierModel)
     assert model.default_properties == {"barrier": 250.0}
-    assert state.occupations == [0, 1]
+    assert state == {"occupation": [0, 1]}
 
 
 @pytest.mark.unit
@@ -96,7 +91,7 @@ def test_sample_commands_from_top_level_cli(tmp_path: Path):
     assert kmcpy_main(["sample", "all", "--output-dir", str(sample_dir)]) == 0
 
     assert model_file.exists()
-    assert State.from_file(str(state_file)).occupations == [0, 1, 0]
+    assert load_raw_data(state_file) == {"occupation": [0, 1, 0]}
     assert (sample_dir / "input.yaml").exists()
     assert (sample_dir / "model.json").exists()
     assert (sample_dir / "initial_state.json").exists()

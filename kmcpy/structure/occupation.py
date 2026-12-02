@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections import Counter
+from pathlib import Path
 from typing import TYPE_CHECKING, Any, Mapping, Sequence
 
 import numpy as np
@@ -22,17 +23,23 @@ class Occupation:
     site, e.g. ``0`` = Na and ``1`` = vacancy for a site allowing
     ``["Na", "X"]``. Fixed sites are not included.
 
-    Create one with ``random`` or ``from_structure``, or from values
-    (e.g. ``Occupation(lattice, tracker.state.occupations)``), and pass it as a
-    simulation's ``state``.
+    Create one with ``random`` or ``from_structure``, from values
+    (``Occupation(lattice, [0, 1, ...])``), or from an input-file entry or
+    initial-state file (``from_dict``, ``from_file``); pass it as a
+    simulation's ``occupation``. Values of the full structure (fixed sites
+    included) are accepted too and reduced to the active sites.
     """
 
     def __init__(self, lattice_structure: "LatticeStructure", values: Sequence[int]):
-        allowed = lattice_structure.active_site_order.allowed_species_by_active_site
+        order = lattice_structure.active_site_order
+        allowed = order.allowed_species_by_active_site
         values = [int(value) for value in values]
+        if len(values) == order.original_site_count and len(values) != len(allowed):
+            values = [values[index] for index in order.active_to_original]
         if len(values) != len(allowed):
             raise ValueError(
-                f"Expected {len(allowed)} occupation values (one per active site), got {len(values)}"
+                f"Expected {len(allowed)} occupation values (one per active site) or "
+                f"{order.original_site_count} (one per site), got {len(values)}"
             )
         for site, (value, states) in enumerate(zip(values, allowed)):
             if not 0 <= value < len(states):
@@ -166,6 +173,13 @@ class Occupation:
         structure.remove_sites(vacancies)
         return structure
 
+    def copy(self) -> "Occupation":
+        """An independent copy on the same lattice structure."""
+        copy = object.__new__(Occupation)
+        copy.lattice_structure = self.lattice_structure
+        copy.values = list(self.values)
+        return copy
+
     def as_dict(self) -> dict[str, Any]:
         """Values and the fingerprint of the lattice's active sites."""
         return {
@@ -177,11 +191,61 @@ class Occupation:
 
     @classmethod
     def from_dict(cls, d: Mapping[str, Any], lattice_structure: "LatticeStructure") -> "Occupation":
-        """Restore on ``lattice_structure``, which must have the same active sites."""
-        fingerprint = d.get("active_site_fingerprint")
+        """An occupation on ``lattice_structure`` from ``as_dict`` or an input-file entry.
+
+        Accepted forms:
+
+        - ``{"values": [...]}`` (``as_dict``; its active-site fingerprint
+          must match), or ``{"occupations": [...]}``;
+        - ``{"type": "random", "fractions": {"Na": 0.75}, "seed": 1}``
+          (``random``);
+        - ``{"structure": <Structure.as_dict()>}`` (``from_structure``);
+        - an initial-state file's ``{"occupation": [...]}``.
+        """
+        d = {key: value for key, value in d.items() if not str(key).startswith("@")}
+        kind = d.pop("type", None)
+        if kind is not None:
+            if kind != "random":
+                raise ValueError(f"Unknown occupation type {kind!r}; the only type is 'random'")
+            unknown = sorted(set(d) - {"fractions", "seed"})
+            if unknown or "fractions" not in d:
+                raise ValueError(f"A random occupation takes fractions and seed, got {sorted(d)}")
+            return cls.random(lattice_structure, d["fractions"], seed=d.get("seed"))
+        if set(d) == {"structure"}:
+            structure = d["structure"]
+            if not isinstance(structure, Structure):
+                structure = Structure.from_dict(structure)
+            return cls.from_structure(lattice_structure, structure)
+        fingerprint = d.pop("active_site_fingerprint", None)
         if fingerprint and fingerprint != lattice_structure.active_site_order.fingerprint:
             raise ValueError("This occupation belongs to a lattice with different active sites")
-        return cls(lattice_structure, d["values"])
+        for key in ("values", "occupations", "occupation"):
+            if key in d:
+                values = d[key]
+                if isinstance(values, Mapping):  # a SimulationState's {"occupation": {"values": ...}}
+                    return cls.from_dict(values, lattice_structure)
+                return cls(lattice_structure, values)
+        raise ValueError(
+            f"Cannot read an occupation from keys {sorted(d)}: expected values, type: random, "
+            "structure, or occupation"
+        )
+
+    @classmethod
+    def from_file(cls, filename: str | Path, lattice_structure: "LatticeStructure") -> "Occupation":
+        """Read an initial-state file (JSON/YAML; any form ``from_dict`` accepts).
+
+        kMCpy initial-state files hold ``{"occupation": [...]}`` with one
+        species index per site of the supercell or per active site; a
+        ``SimulationState`` file works too.
+        """
+        from kmcpy.io.files import load_raw_data
+
+        data = load_raw_data(filename)
+        if not isinstance(data, Mapping):
+            if isinstance(data, Sequence):
+                return cls(lattice_structure, data)
+            raise ValueError(f"{filename} does not hold an occupation")
+        return cls.from_dict(data, lattice_structure)
 
     def __len__(self) -> int:
         return len(self.values)

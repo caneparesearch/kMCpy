@@ -48,7 +48,9 @@ SETTINGS_FIELDS = {
 
 
 # Modules whose required names are already exported guard the API now.
-REQUIRED_DONE = {"kmcpy.structure"}
+REQUIRED_DONE = {"kmcpy.structure", "kmcpy.simulator"}
+# Modules whose removed names are all gone.
+REMOVED_DONE = {"kmcpy.simulator"}
 
 
 def _params(modules, done):
@@ -61,8 +63,7 @@ def test_required_names_are_exported(module):
     assert set(REQUIRED[module]) <= exported, sorted(set(REQUIRED[module]) - exported)
 
 
-@target
-@pytest.mark.parametrize("module", sorted(REMOVED))
+@pytest.mark.parametrize("module", _params(REMOVED, REMOVED_DONE))
 def test_removed_names_are_gone(module):
     mod = importlib.import_module(module)
     present = [name for name in REMOVED[module] if hasattr(mod, name) or name in getattr(mod, "__all__", ())]

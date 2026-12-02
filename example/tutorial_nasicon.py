@@ -72,12 +72,11 @@ def main(argv=None):
         name=f"NASICON_{args.model}",
     )
 
-    # Optional: record an extra property during the run.
-    allowed = lattice.active_site_order.allowed_species_by_active_site
-    na_sites = [site for site, species in enumerate(allowed) if "X" in species]
-
+    # Optional: record an extra property during the run (state.occupation is
+    # an Occupation; state.occupations is its list of species indices).
     def na_fraction(state, step, sim_time):
-        return sum(state.occupations[site] == 0 for site in na_sites) / len(na_sites)
+        counts = state.occupation.counts()
+        return counts["Na"] / (counts["Na"] + counts["X"])
 
     simulation.attach(na_fraction, interval=50, name="na_fraction")
 
