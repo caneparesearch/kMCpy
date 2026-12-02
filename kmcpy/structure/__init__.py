@@ -4,22 +4,16 @@
 may hold) and ``Occupation`` one configuration of it. ``LocalLatticeStructure``
 and ``LocalEnvironmentEnumerator`` describe and enumerate the environment of a
 hop; ``ActiveSiteOrder``, ``SiteMapping``, and ``LocalSiteOrder`` fix the site
-order; ``Cluster``/``Orbit``/``ClusterMatcher`` and the basis classes are the
-cluster-expansion building blocks. Lower-level helpers stay in their modules
+order; ``Cluster``/``Orbit``/``ClusterMatcher`` are the cluster-expansion
+building blocks (the basis functions are in ``kmcpy.models``).
+``SimulationState`` (``kmcpy.structure.state``, exported by
+``kmcpy.simulator``) is the occupation of a run with its time and step. Lower-level helpers stay in their modules
 (``kmcpy.structure.sites``, ``.neighbors``, ...).
 """
 
 import importlib
 
 from .active_site_order import ActiveSiteOrder
-from .basis import (
-    BasisFunction,
-    BasisOccupation,
-    ChebyshevBasis,
-    OccupationBasis,
-    get_basis,
-    register_basis,
-)
 from .cluster import Cluster, ClusterMatcher, Orbit
 from .lattice_structure import LatticeStructure
 from .local_environment_enumerator import (
@@ -45,10 +39,4 @@ __all__ = [
     "Cluster",
     "Orbit",
     "ClusterMatcher",
-    "BasisFunction",
-    "BasisOccupation",
-    "OccupationBasis",
-    "ChebyshevBasis",
-    "register_basis",
-    "get_basis",
 ]

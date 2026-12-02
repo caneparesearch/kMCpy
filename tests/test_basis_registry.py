@@ -7,7 +7,7 @@ and the generalized Occupation class that works with any registered basis functi
 
 import pytest
 
-from kmcpy.structure.basis import (
+from kmcpy.models.basis import (
     BasisFunction,
     OccupationBasis,
     ChebyshevBasis,

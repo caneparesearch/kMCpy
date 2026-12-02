@@ -16,6 +16,7 @@ import numpy as np
 from pymatgen.core import Structure
 from scipy.spatial import cKDTree
 
+from kmcpy.models.basis import BasisFunction, ChebyshevBasis
 from kmcpy.models.lce_kernels import (
     correlation,
     decorated_correlation,
@@ -454,7 +455,7 @@ class LocalClusterSpace:
         )
         local_occ = occ[reference.site_indices]
         corr = np.empty(shape=len(self.cluster_site_indices))
-        self.fill_correlations(corr, local_occ.data)
+        self.fill_correlations(corr, local_occ)
         return occ, corr
 
     def get_corr_from_structure(
@@ -827,7 +828,9 @@ class LocalClusterSpace:
             local_lattice_structure.template_structure
         )
         self.reference_lattice = local_lattice_structure.template_structure.lattice.matrix.tolist()
-        self.basis = local_lattice_structure.basis
+        self.basis = ChebyshevBasis(
+            max_states=max(2, max(len(allowed) for allowed in local_lattice_structure.allowed_species if allowed))
+        )
         self.local_site_order = local_lattice_structure.local_site_order
         self.local_environment_signature = (
             local_lattice_structure.get_ordered_site_signature()
@@ -930,7 +933,6 @@ class LocalClusterSpace:
         """
         from pymatgen.core.sites import PeriodicSite
         from pymatgen.core.structure import Molecule
-        from kmcpy.structure.basis import BasisFunction, ChebyshevBasis
 
         data = {
             {"MigrationUnit_structure": "migration_unit_structure"}.get(key, key): value

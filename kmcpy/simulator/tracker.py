@@ -33,7 +33,7 @@ from kmcpy.event import event_direction
 from kmcpy.event.hop import INVALID_STATE
 
 if TYPE_CHECKING:
-    from kmcpy.simulator.state import SimulationState
+    from kmcpy.structure.state import SimulationState
 
 logger = logging.getLogger(__name__)
 

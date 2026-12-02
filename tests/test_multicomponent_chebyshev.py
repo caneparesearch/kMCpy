@@ -2,7 +2,7 @@ import numpy as np
 from pymatgen.core import Lattice, Structure
 
 from kmcpy.models.local_cluster_expansion import LocalClusterExpansion
-from kmcpy.structure.basis import ChebyshevBasis, BasisOccupation
+from kmcpy.models.basis import ChebyshevBasis
 from kmcpy.structure.lattice_structure import LatticeStructure
 from kmcpy.structure.local_lattice_structure import LocalLatticeStructure
 from kmcpy.structure import LocalEnvironmentEnumerator
@@ -46,10 +46,9 @@ def test_lattice_structure_maps_multicomponent_species_to_distinct_states():
 
     occ = model.get_occ_from_structure(structure)
 
-    assert model.basis.uses_state_indices
-    assert occ.array_equal([0, 2])
-    assert model.occupation_value_for_species(0, "Si") == 3
-    assert model.species_for_occupation_value(1, 2).symbol == "Mg"
+    assert occ.tolist() == [0, 2]
+    assert model.state_index_for_species(0, "Si") == 3
+    assert model.species_for_state_index(1, 2).symbol == "Mg"
 
 
 def test_local_environment_enumeration_allows_more_than_two_species():
@@ -116,6 +115,6 @@ def test_lce_expands_multicomponent_chebyshev_decorated_features():
     reloaded_corr = np.empty(len(reloaded.cluster_site_indices))
     reloaded.cluster_space.fill_correlations(
         reloaded_corr,
-        BasisOccupation([0, 2], basis=reloaded.basis, validate=False).data,
+        np.array([0, 2]),
     )
     np.testing.assert_allclose(reloaded_corr, corr)

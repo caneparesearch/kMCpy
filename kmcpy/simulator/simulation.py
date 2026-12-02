@@ -69,7 +69,7 @@ from kmcpy.models.base import BaseModel
 from kmcpy.models.registry import model_class_for_payload, model_class_for_type
 from kmcpy.simulator.property import BUILTIN_PROPERTY_FIELDS, make_property_spec
 from kmcpy.simulator.settings import SETTING_NAMES, SimulationSettings
-from kmcpy.simulator.state import SimulationState
+from kmcpy.structure.state import SimulationState
 from kmcpy.structure.lattice_structure import LatticeStructure
 from kmcpy.structure.occupation import Occupation
 
@@ -331,7 +331,7 @@ class Simulation:
 
 
 SIMULATION_SECTIONS = ("lattice_structure", "events", "model", "occupation", "run")
-_LATTICE_STRUCTURE_KEYS = {"structure", "site_mapping", "supercell_shape", "primitive", "basis_type"}
+_LATTICE_STRUCTURE_KEYS = {"structure", "site_mapping", "supercell_shape", "primitive"}
 
 # Fields of the flat 0.3/0.4 ``Configuration`` input format.
 _FLAT_SYSTEM_FIELDS = {
@@ -377,6 +377,9 @@ def upgrade_input(data: Mapping[str, Any]) -> dict[str, Any]:
             raise ValueError("Give one of occupation: and state: (the 0.4 name)")
         data["occupation"] = data.pop("state")
         notes.append("state: -> occupation:")
+    if isinstance(data.get("lattice_structure"), Mapping) and "basis_type" in data["lattice_structure"]:
+        data["lattice_structure"] = {k: v for k, v in data["lattice_structure"].items() if k != "basis_type"}
+        notes.append("lattice_structure.basis_type dropped (the cluster expansion uses the Chebyshev basis)")
     run = dict(data.get("run") or {})
     if "output_dir" in run:
         output_dir = run.pop("output_dir")
@@ -504,7 +507,6 @@ def lattice_structure_spec(lattice_structure: LatticeStructure) -> dict[str, Any
         "structure": lattice_structure.template_structure.as_dict(),
         "site_mapping": lattice_structure.site_mapping,
         "supercell_shape": list(lattice_structure.supercell_shape),
-        "basis_type": lattice_structure.basis_type,
     }
 
 
@@ -516,7 +518,6 @@ def lattice_structure_from_spec(spec: Mapping[str, Any], base: Path) -> LatticeS
         return LatticeStructure(
             Structure.from_dict(structure),
             spec.get("site_mapping"),
-            basis_type=spec.get("basis_type", "chebyshev"),
             supercell_shape=supercell_shape,
         )
     return LatticeStructure.from_cif(
@@ -524,7 +525,6 @@ def lattice_structure_from_spec(spec: Mapping[str, Any], base: Path) -> LatticeS
         site_mapping=spec.get("site_mapping"),
         primitive=bool(spec.get("primitive", False)),
         supercell_shape=supercell_shape,
-        basis_type=spec.get("basis_type", "chebyshev"),
     )
 
 

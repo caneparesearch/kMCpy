@@ -5,9 +5,19 @@ site-energy cluster expansions, built and fitted from NEB entries), its parts
 ``LocalClusterExpansion`` (a ``LocalClusterSpace`` plus coefficients), and ``SiteEnergyModel``/``ExternalSiteMapping`` for
 site energies from external codes. Models that are fitted have a ``fit``
 method; ``register_model`` (``kmcpy.register_model``) adds your own model types.
+The basis functions of the cluster expansions (``ChebyshevBasis``, ...) are
+here too.
 """
 
 from .base import BaseModel
+from .basis import (
+    BasisFunction,
+    BasisOccupation,
+    ChebyshevBasis,
+    OccupationBasis,
+    get_basis,
+    register_basis,
+)
 from .local_cluster_space import LocalClusterSpace
 from .local_cluster_expansion import LocalClusterExpansion
 from .local_barrier_model import BarrierRule, LocalBarrierModel
@@ -28,4 +38,10 @@ __all__ = [
     "SiteEnergyModel",
     "ExternalSiteMapping",
     "CompositeLCEModel",
+    "BasisFunction",
+    "BasisOccupation",
+    "ChebyshevBasis",
+    "OccupationBasis",
+    "get_basis",
+    "register_basis",
 ]

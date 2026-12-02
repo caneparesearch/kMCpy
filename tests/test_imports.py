@@ -66,14 +66,14 @@ def test_names_removed_in_0_4_are_gone():
     import kmcpy
     import kmcpy.event
     import kmcpy.structure
-    import kmcpy.structure.basis
+    import kmcpy.models.basis
 
     for module, name in (
         (kmcpy, "Configuration"),
         (kmcpy, "UNIT_CONVENTIONS"),
         (kmcpy.event, "HopStateLookup"),
         (kmcpy.structure, "enumerate_local_environments"),
-        (kmcpy.structure.basis, "Occupation"),
+        (kmcpy.models.basis, "Occupation"),
     ):
         assert not hasattr(module, name), name
     for old_module in ("kmcpy.api", "kmcpy.simulation", "kmcpy.io.neb.data"):

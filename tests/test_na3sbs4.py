@@ -78,8 +78,7 @@ class TestNa3SbS4(unittest.TestCase):
         )
         a = LocalClusterExpansion()
         local_lattice_structure = LocalLatticeStructure(template_structure=structure, center=0, cutoff=5,
-                                     site_mapping={"Na": ["Na", "X"], "Sb": "Sb", "S": "S"},
-                                     basis_type="chebyshev")
+                                     site_mapping={"Na": ["Na", "X"], "Sb": "Sb", "S": "S"})
         a.build(
             local_lattice_structure=local_lattice_structure,
             cutoff_cluster=[6, 6, 0],

@@ -10,7 +10,7 @@ import kmcpy
 from kmcpy.simulator.engine import KMCEngine
 from kmcpy import CompositeLCEModel, NEBEntry
 from kmcpy.models.local_cluster_expansion import LocalClusterExpansion
-from kmcpy.simulator.state import SimulationState
+from kmcpy.structure.state import SimulationState
 from kmcpy.structure import LocalEnvironmentEnumerator, LocalLatticeStructure, Occupation
 
 CIF = Path(__file__).parent / "files" / "EntryWithCollCode15546_Na4Zr2Si3O12_573K.cif"

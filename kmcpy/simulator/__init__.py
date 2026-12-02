@@ -8,7 +8,7 @@ simulation runs.
 """
 
 from kmcpy.simulator.settings import SimulationSettings
-from kmcpy.simulator.state import SimulationState
+from kmcpy.structure.state import SimulationState
 
 __all__ = [
     "Simulation",

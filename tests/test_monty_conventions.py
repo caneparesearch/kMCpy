@@ -4,7 +4,7 @@ from monty.serialization import dumpfn, loadfn
 from kmcpy.models.fitting.fitter import LCEFitter
 from kmcpy.models.local_barrier_model import LocalBarrierModel
 from kmcpy.models.parameters import LCEModelParamHistory, LCEModelParameters
-from kmcpy.structure.basis import ChebyshevBasis
+from kmcpy.models.basis import ChebyshevBasis
 from kmcpy.structure.local_site_order import LocalSiteOrder
 
 

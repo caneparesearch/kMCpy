@@ -53,7 +53,7 @@ import numpy as np
 
 from kmcpy.event import Event, event_direction
 from kmcpy.models.base import BaseModel
-from kmcpy.simulator.state import SimulationState
+from kmcpy.structure.state import SimulationState
 from kmcpy.units import BOLTZMANN_CONSTANT_MEV_PER_K as K_B_MEV_PER_K
 
 if TYPE_CHECKING:

@@ -13,7 +13,7 @@ from kmcpy.models.lce_kernels import (
     LCEKernelInputs,
 )
 from kmcpy.event import Event
-from kmcpy.simulator.state import SimulationState
+from kmcpy.structure.state import SimulationState
 from kmcpy.structure.local_lattice_structure import LocalLatticeStructure
 
 logger = logging.getLogger(__name__) 

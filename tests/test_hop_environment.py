@@ -331,7 +331,7 @@ def _check_neb_reading_matches_kmc(model, supercell, mobile, seed=3):
     Both directions are checked; the KRA must agree, and the site part up
     to the direction of each reading.
     """
-    from kmcpy.simulator.state import SimulationState
+    from kmcpy.structure.state import SimulationState
 
     events = model.hop_events().generate(supercell)
     order = supercell.active_site_order

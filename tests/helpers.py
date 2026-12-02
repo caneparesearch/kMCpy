@@ -4,7 +4,7 @@ from functools import lru_cache
 
 from pymatgen.core import Lattice, Structure
 
-from kmcpy.simulator.state import SimulationState
+from kmcpy.structure.state import SimulationState
 from kmcpy.structure import LatticeStructure, Occupation
 
 _SPECIES = ("Li", "Na", "K", "Rb", "Cs", "Fr")

@@ -79,8 +79,6 @@ class LocalLatticeStructure(LatticeStructure):
     def __init__(self, template_structure:Structure, 
                  center, cutoff, 
                  site_mapping=None,
-                 basis_type = 'chebyshev',
-                 is_write_basis=False, 
                  local_site_order=None,
                  exclude_center_site=None):
         # Work on a copy so local environment construction never mutates the caller's structure.
@@ -102,11 +100,9 @@ class LocalLatticeStructure(LatticeStructure):
         if exclude_center_site is not None:
             order = order.with_exclude_center_site(exclude_center_site)
 
-        super().__init__(template_structure=working_structure, site_mapping=site_mapping,
-                         basis_type=basis_type)
+        super().__init__(template_structure=working_structure, site_mapping=site_mapping)
         self.active_site_order = active_site_order
         self.cutoff = cutoff
-        self.is_write_basis = is_write_basis
         self.local_site_order = order
 
         self.center_site, self.center_index = resolve_center_site(
@@ -130,15 +126,6 @@ class LocalLatticeStructure(LatticeStructure):
 
         local_env_structure = Molecule.from_sites(local_env_structure_sites)
         local_env_structure.translate_sites(np.arange(0, len(local_env_structure), 1).tolist(), -1 * self.center_site.coords)
-        if is_write_basis:
-            from pymatgen.symmetry.analyzer import PointGroupAnalyzer
-            logger.info("Local environment: ")
-            logger.info(local_env_structure)
-            local_env_structure.to(fmt="xyz", filename="local_env.xyz")
-            logger.info(
-            "The point group of local environment is: %s",
-            PointGroupAnalyzer(local_env_structure).sch_symbol,
-            )
         self.structure = local_env_structure
         self.local_environment_signature = ordered_site_signature(self.structure)
         self.local_environment_hash = ordered_site_hash(self.local_environment_signature)
@@ -262,8 +249,7 @@ class LocalLatticeStructure(LatticeStructure):
 
     @classmethod
     def from_lattice_structure(cls, lattice_structure: LatticeStructure, center, cutoff,
-                               site_mapping=None, basis_type='chebyshev',
-                               is_write_basis=False,
+                               site_mapping=None,
                                local_site_order=None, exclude_center_site=None):
         """
         Create a LocalLatticeStructure from an existing LatticeStructure.
@@ -276,8 +262,6 @@ class LocalLatticeStructure(LatticeStructure):
                 first mobile-ion site).
             cutoff (float): Cutoff distance for the local environment.
             site_mapping (dict): Mapping of species to sites.
-            basis_type (str): Type of basis to use.
-            is_write_basis (bool): Whether to write the basis to a file.
         
         Returns:
             LocalLatticeStructure: The created local lattice structure.
@@ -294,8 +278,6 @@ class LocalLatticeStructure(LatticeStructure):
                 if site_mapping is not None
                 else lattice_structure.site_mapping
             ),
-            basis_type=basis_type,
-            is_write_basis=is_write_basis,
             local_site_order=local_site_order,
             exclude_center_site=exclude_center_site,
         )
@@ -313,7 +295,6 @@ class LocalLatticeStructure(LatticeStructure):
         hop: tuple[str, str],
         cutoff: float,
         local_site_order=None,
-        basis_type: str = "chebyshev",
     ) -> "LocalLatticeStructure":
         """The local environment of a hop: sites within ``cutoff`` of either end.
 
@@ -344,7 +325,6 @@ class LocalLatticeStructure(LatticeStructure):
             center=list(template.lattice.get_fractional_coords(midpoint)),
             cutoff=cutoff + np.linalg.norm(hop_vector) / 2,
             site_mapping=lattice_structure.site_mapping,
-            basis_type=basis_type,
             local_site_order=EVENT_SITE_ORDER if local_site_order is None else local_site_order,
         )
         # Keep the sites within cutoff of either end, without the ends themselves.

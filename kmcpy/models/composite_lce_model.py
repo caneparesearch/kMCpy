@@ -24,7 +24,7 @@ from kmcpy.event.generators import hop_target_labels
 from kmcpy.event.hop import DEFAULT_HOP_STATE_CODES
 from kmcpy.structure.local_lattice_structure import LocalLatticeStructure
 from kmcpy.structure.species import species_label
-from kmcpy.simulator.state import SimulationState
+from kmcpy.structure.state import SimulationState
 from kmcpy.units import BOLTZMANN_CONSTANT_MEV_PER_K
 
 if TYPE_CHECKING:

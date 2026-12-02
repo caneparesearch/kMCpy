@@ -100,7 +100,6 @@ def main():
     lce_parser.add_argument("cutoff_for_pair_cluster", default=6, type=int)
     lce_parser.add_argument("cutoff_for_triplet_cluster", default=6, type=int)
     lce_parser.add_argument("cutoff_for_quadruplet_cluster", default=0, type=int)
-    lce_parser.add_argument("--is_write_basis", action="store_true")
     lce_parser.add_argument(
         "local_cluster_expansion_json",
         default="~/Documents/GitHub/kmcPy_dev/test/v3_nasicon_bulk/lce.json",
@@ -242,8 +241,6 @@ def main():
             center=center,
             cutoff=float(args.cutoff_region),
             site_mapping=args.site_mapping,
-            basis_type="chebyshev",
-            is_write_basis=args.is_write_basis,
         )
         a = LocalClusterExpansion()
         a.build(

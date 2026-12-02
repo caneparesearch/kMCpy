@@ -14,7 +14,6 @@ from typing import Any, Iterable, Mapping, Sequence
 import numpy as np
 from pymatgen.core import DummySpecies, PeriodicSite, Structure
 
-from kmcpy.structure.basis import BasisOccupation
 from kmcpy.structure.lattice_structure import LatticeStructure
 from kmcpy.structure.local_lattice_structure import resolve_center_site
 from kmcpy.structure.local_site_order import LocalSiteOrder
@@ -28,11 +27,15 @@ from kmcpy.structure.species import (
 
 @dataclass(frozen=True)
 class LocalEnvironmentEnumeration:
-    """One ordered local environment assignment."""
+    """One ordered local environment assignment.
+
+    Occupations hold one species index per active site (``local_occupation``:
+    per local site).
+    """
 
     structure: Structure
-    full_occupation: BasisOccupation
-    local_occupation: BasisOccupation
+    full_occupation: np.ndarray
+    local_occupation: np.ndarray
     local_site_indices: tuple[int, ...]
     variable_site_indices: tuple[int, ...]
     species_by_site: dict[int, str]
@@ -45,13 +48,14 @@ class NEBEndpointPair:
     """Initial and final structures for one mobile-ion hop.
 
     ``initial`` and ``final`` list the same atoms in the same order; only the
-    hopping ion's position differs.
+    hopping ion's position differs. The occupations hold one species index
+    per active site.
     """
 
     initial: Structure
     final: Structure
-    initial_occupation: BasisOccupation
-    final_occupation: BasisOccupation
+    initial_occupation: np.ndarray
+    final_occupation: np.ndarray
     mobile_ion_indices: tuple[int, int]
     metadata: dict[str, Any] = field(default_factory=dict)
 
@@ -205,7 +209,7 @@ class LocalEnvironmentEnumerator:
 
             occupation = base_occupation.copy()
             for site_index, specie in zip(variable_sites, choices):
-                occupation[site_index] = lattice.occupation_value_for_species(
+                occupation[site_index] = lattice.state_index_for_species(
                     site_index,
                     specie,
                 )
@@ -225,11 +229,10 @@ class LocalEnvironmentEnumerator:
 
     def endpoint_pair(
         self,
-        local_environment_enumeration: LocalEnvironmentEnumeration | BasisOccupation | Sequence[int],
+        local_environment_enumeration: LocalEnvironmentEnumeration | Sequence[int],
         mobile_ion_indices: Any | Sequence[int],
     ) -> NEBEndpointPair:
         """Generate ordered initial and final endpoint structures for one hop."""
-        lattice = self.active_lattice_structure
         from_site, to_site = _mobile_ion_indices(mobile_ion_indices)
         self.active_site_order.validate_active_indices(
             (from_site, to_site), field_name="mobile_ion_indices"
@@ -248,10 +251,13 @@ class LocalEnvironmentEnumerator:
         if not species_equivalent(from_species, to_species):
             raise ValueError("hop sites must have the same first allowed mobile species")
 
+        # The mobile species is the first allowed species of both hop sites.
         initial_occupation = initial_occupation.copy()
-        initial_occupation[from_site] = lattice.basis.match_value
-        initial_occupation[to_site] = lattice.basis.mismatch_value
-        final_occupation = initial_occupation.flip([from_site, to_site])
+        initial_occupation[from_site] = 0
+        initial_occupation[to_site] = self._vacancy_index(to_site)
+        final_occupation = initial_occupation.copy()
+        final_occupation[from_site] = self._vacancy_index(from_site)
+        final_occupation[to_site] = 0
 
         initial, final = self._ordered_endpoint_structures(
             initial_occupation, final_occupation, from_site, to_site
@@ -334,7 +340,7 @@ class LocalEnvironmentEnumerator:
         self,
         base_structure: Structure | None,
         tol: float,
-    ) -> BasisOccupation:
+    ) -> np.ndarray:
         lattice = self.active_lattice_structure
         if base_structure is not None:
             active_base_structure = self.active_site_order.filter_active_structure(
@@ -344,12 +350,7 @@ class LocalEnvironmentEnumerator:
                 active_base_structure,
                 tol=tol,
             )
-        data = np.full(
-            len(lattice.template_structure),
-            lattice.basis.match_value,
-            dtype=type(lattice.basis.match_value),
-        )
-        return BasisOccupation(data, basis=lattice.basis, validate=False)
+        return np.zeros(len(lattice.template_structure), dtype=np.int64)
 
     def _resolve_variable_site_indices(
         self,
@@ -409,7 +410,7 @@ class LocalEnvironmentEnumerator:
 
     def _enumerate_with_transformation(
         self,
-        base_occupation: BasisOccupation,
+        base_occupation: np.ndarray,
         local_site_indices: tuple[int, ...],
         variable_site_indices: tuple[int, ...],
         variable_species: Sequence[Any] | None,
@@ -458,7 +459,7 @@ class LocalEnvironmentEnumerator:
 
     def _build_disordered_structure(
         self,
-        base_occupation: BasisOccupation,
+        base_occupation: np.ndarray,
         variable_site_indices: tuple[int, ...],
         variable_species: Sequence[Any] | None,
     ) -> Structure:
@@ -472,7 +473,7 @@ class LocalEnvironmentEnumerator:
                     self._allowed_choices(site_index, variable_species)
                 )
             else:
-                specie = lattice.species_for_occupation_value(
+                specie = lattice.species_for_state_index(
                     site_index,
                     base_occupation[site_index],
                 )
@@ -490,7 +491,7 @@ class LocalEnvironmentEnumerator:
 
     def _build_enumeration(
         self,
-        occupation: BasisOccupation,
+        occupation: np.ndarray,
         local_site_indices: tuple[int, ...],
         variable_site_indices: tuple[int, ...],
         species_by_site: dict[int, str],
@@ -509,8 +510,8 @@ class LocalEnvironmentEnumerator:
 
     def _ordered_endpoint_structures(
         self,
-        initial_occupation: BasisOccupation,
-        final_occupation: BasisOccupation,
+        initial_occupation: np.ndarray,
+        final_occupation: np.ndarray,
         from_site: int,
         to_site: int,
     ) -> tuple[Structure, Structure]:
@@ -528,7 +529,7 @@ class LocalEnvironmentEnumerator:
                 final_sites.append(_periodic_site_from_site(template_site, template_site.specie))
                 continue
 
-            initial_species = lattice.species_for_occupation_value(
+            initial_species = lattice.species_for_state_index(
                 active_site_index,
                 initial_occupation[active_site_index],
             )
@@ -538,12 +539,12 @@ class LocalEnvironmentEnumerator:
             initial_sites.append(_periodic_site_from_site(template_site, initial_species))
             if active_site_index == from_site:
                 final_template_site = full_structure[original_to_site]
-                final_species = lattice.species_for_occupation_value(
+                final_species = lattice.species_for_state_index(
                     to_site, final_occupation[to_site]
                 )
             else:
                 final_template_site = template_site
-                final_species = lattice.species_for_occupation_value(
+                final_species = lattice.species_for_state_index(
                     active_site_index,
                     final_occupation[active_site_index],
                 )
@@ -555,7 +556,7 @@ class LocalEnvironmentEnumerator:
             raise ValueError("initial and final endpoints have different site counts")
         return Structure.from_sites(initial_sites), Structure.from_sites(final_sites)
 
-    def _structure_from_occupation(self, occupation: BasisOccupation) -> Structure:
+    def _structure_from_occupation(self, occupation: np.ndarray) -> Structure:
         full_structure = self.active_site_order.full_structure_with_properties()
         original_to_active = self.active_site_order.original_to_active
         sites = []
@@ -564,7 +565,7 @@ class LocalEnvironmentEnumerator:
             if active_site_index is None:
                 sites.append(_periodic_site_from_site(template_site, template_site.specie))
                 continue
-            species = self.active_lattice_structure.species_for_occupation_value(
+            species = self.active_lattice_structure.species_for_state_index(
                 active_site_index, occupation[active_site_index]
             )
             if is_vacancy_species(species):
@@ -574,33 +575,38 @@ class LocalEnvironmentEnumerator:
 
     def _occupation_from(
         self,
-        local_environment_enumeration: LocalEnvironmentEnumeration | BasisOccupation | Sequence[int],
-    ) -> BasisOccupation:
+        local_environment_enumeration: LocalEnvironmentEnumeration | Sequence[int],
+    ) -> np.ndarray:
         if isinstance(local_environment_enumeration, LocalEnvironmentEnumeration):
             return local_environment_enumeration.full_occupation.copy()
-        values = (
-            local_environment_enumeration.data
-            if isinstance(local_environment_enumeration, BasisOccupation)
-            else local_environment_enumeration
+        values = np.asarray(
+            self.active_site_order.select_active_values(local_environment_enumeration),
+            dtype=np.int64,
         )
-        return BasisOccupation(
-            self.active_site_order.select_active_values(values),
-            basis=self.active_lattice_structure.basis,
-            validate=True,
-        )
+        for site, (value, allowed) in enumerate(zip(values, self.active_lattice_structure.allowed_species)):
+            if not 0 <= value < len(allowed):
+                raise ValueError(f"Site {site} allows states 0..{len(allowed) - 1}, got {value}")
+        return values
 
     def _species_by_site(
         self,
-        occupation: BasisOccupation,
+        occupation: np.ndarray,
         site_indices: Sequence[int],
     ) -> dict[int, str]:
         lattice = self.active_lattice_structure
         return {
             int(site_index): species_label(
-                lattice.species_for_occupation_value(int(site_index), occupation[int(site_index)])
+                lattice.species_for_state_index(int(site_index), occupation[int(site_index)])
             )
             for site_index in site_indices
         }
+
+    def _vacancy_index(self, site_index: int) -> int:
+        allowed = self.active_lattice_structure.allowed_species[site_index]
+        for state_index, specie in enumerate(allowed):
+            if is_vacancy_species(specie):
+                return state_index
+        raise ValueError(f"Hop site {site_index} allows no vacancy")
 
     def _first_allowed_species(self, site_index: int) -> Any:
         allowed = self.active_lattice_structure.allowed_species[site_index]

@@ -36,8 +36,8 @@ def test_get_occ_from_structure_perfect_match(simple_lattice_model):
     model = simple_lattice_model
     structure = model.template_structure.copy()
     occ = model.get_occ_from_structure(structure)
-    expected_occ = [model.basis.occupied_value] * 2
-    assert occ.array_equal(expected_occ), f"Expected {expected_occ}, got {occ.values}"
+    expected_occ = [0] * 2
+    assert np.array_equal(occ, expected_occ), f"Expected {expected_occ}, got {occ.tolist()}"
 
 def test_get_occ_from_structure_with_vacancy(simple_lattice_model):
     """Test get_occ_from_structure with a vacancy."""
@@ -46,8 +46,8 @@ def test_get_occ_from_structure_with_vacancy(simple_lattice_model):
     structure.remove_sites([0])  # Remove one Na to create a vacancy
     occ = model.get_occ_from_structure(structure)
     # Site 0 is now vacant (removed), site 1 is still occupied
-    expected_occ = [model.basis.vacant_value, model.basis.occupied_value]
-    assert occ.array_equal(expected_occ), f"Expected {expected_occ}, got {occ.values}"
+    expected_occ = [1, 0]
+    assert np.array_equal(occ, expected_occ), f"Expected {expected_occ}, got {occ.tolist()}"
 
 def test_get_occ_from_structure_multiple_vacancies(simple_lattice_model):
     """Test get_occ_from_structure with multiple vacancies."""
@@ -56,8 +56,8 @@ def test_get_occ_from_structure_multiple_vacancies(simple_lattice_model):
     structure.remove_sites([0, 1])  # Remove both Na to create vacancies
     occ = model.get_occ_from_structure(structure)
     # Both sites should be vacant
-    expected_occ = [model.basis.vacant_value, model.basis.vacant_value]
-    assert occ.array_equal(expected_occ), f"Expected {expected_occ}, got {occ.values}"
+    expected_occ = [1, 1]
+    assert np.array_equal(occ, expected_occ), f"Expected {expected_occ}, got {occ.tolist()}"
 
 def test_get_occ_from_structure_supercell(simple_lattice_model):
     """Test get_occ_from_structure with a supercell."""
@@ -66,8 +66,8 @@ def test_get_occ_from_structure_supercell(simple_lattice_model):
     supercell_structure.make_supercell([2, 1, 1])
     occ = model.get_occ_from_structure(supercell_structure, sc_matrix=np.array([[2, 0, 0], [0, 1, 0], [0, 0, 1]]))
     # All sites should be occupied in the supercell
-    expected_occ = [model.basis.occupied_value] * 4
-    assert occ.array_equal(expected_occ), f"Expected {expected_occ}, got {occ.values}"
+    expected_occ = [0] * 4
+    assert np.array_equal(occ, expected_occ), f"Expected {expected_occ}, got {occ.tolist()}"
 
 def test_get_occ_from_structure_supercell_with_vacancies(simple_lattice_model):
     """Test get_occ_from_structure with a supercell that has vacancies."""
@@ -78,12 +78,12 @@ def test_get_occ_from_structure_supercell_with_vacancies(simple_lattice_model):
     occ = model.get_occ_from_structure(supercell_structure, sc_matrix=np.array([[2, 0, 0], [0, 1, 0], [0, 0, 1]]))
     # Sites 0 and 2 remain occupied, sites 1 and 3 become vacant
     expected_occ = [
-        model.basis.occupied_value,   # Site 0: occupied
-        model.basis.vacant_value,     # Site 1: vacant (removed)
-        model.basis.occupied_value,   # Site 2: occupied
-        model.basis.vacant_value      # Site 3: vacant (removed)
+        0,   # Site 0: occupied
+        1,     # Site 1: vacant (removed)
+        0,   # Site 2: occupied
+        1      # Site 3: vacant (removed)
     ]
-    assert occ.array_equal(expected_occ), f"Expected {expected_occ}, got {occ.values}"
+    assert np.array_equal(occ, expected_occ), f"Expected {expected_occ}, got {occ.tolist()}"
 
 def test_get_occ_from_structure_complex_structure(complex_lattice_model):
     """Test get_occ_from_structure with a more complex structure."""
@@ -91,8 +91,8 @@ def test_get_occ_from_structure_complex_structure(complex_lattice_model):
     structure = model.template_structure.copy()
     occ = model.get_occ_from_structure(structure)
     # All sites should be occupied since no vacancies
-    expected_occ = [model.basis.occupied_value] * 5
-    assert occ.array_equal(expected_occ), f"Expected {expected_occ}, got {occ.values}"
+    expected_occ = [0] * 5
+    assert np.array_equal(occ, expected_occ), f"Expected {expected_occ}, got {occ.tolist()}"
 
 def test_get_occ_from_structure_complex_with_vacancies(complex_lattice_model):
     """Test get_occ_from_structure with a complex structure with selective vacancies."""
@@ -103,28 +103,23 @@ def test_get_occ_from_structure_complex_with_vacancies(complex_lattice_model):
     occ = model.get_occ_from_structure(structure)
     
     expected_occ = [
-        model.basis.occupied_value,   # Na at [0,0,0]: occupied
-        model.basis.vacant_value,     # O at [0.25,0,0]: vacant (removed)
-        model.basis.occupied_value,   # Na at [0.5,0.5,0]: occupied
-        model.basis.occupied_value,   # Cl at [0.5,0,0]: occupied
-        model.basis.vacant_value      # Cl at [0.5,0.5,0.5]: vacant (removed)
+        0,   # Na at [0,0,0]: occupied
+        1,     # O at [0.25,0,0]: vacant (removed)
+        0,   # Na at [0.5,0.5,0]: occupied
+        0,   # Cl at [0.5,0,0]: occupied
+        1      # Cl at [0.5,0.5,0.5]: vacant (removed)
     ]
-    assert occ.array_equal(expected_occ), f"Expected {expected_occ}, got {occ.values}"
+    assert np.array_equal(occ, expected_occ), f"Expected {expected_occ}, got {occ.tolist()}"
 
-def test_get_occ_from_structure_basis_consistency(simple_lattice_model):
-    """Test that the occupation uses the correct basis values."""
+def test_get_occ_from_structure_returns_species_indices(simple_lattice_model):
+    """Occupied sites get index 0 (Na), the removed site its vacancy index 1."""
     model = simple_lattice_model
     structure = model.template_structure.copy()
     structure.remove_sites([0])  # Remove one site
     occ = model.get_occ_from_structure(structure)
-    
-    # Check that the values match the basis
-    assert all(val in model.basis.valid_values for val in occ.values), \
-        f"Occupation values {occ.values} not all in valid basis values {model.basis.valid_values}"
-    
-    # Check specific values
-    assert occ[0] == model.basis.vacant_value, f"Site 0 should be vacant ({model.basis.vacant_value}), got {occ[0]}"
-    assert occ[1] == model.basis.occupied_value, f"Site 1 should be occupied ({model.basis.occupied_value}), got {occ[1]}"
+
+    assert occ.dtype == np.int64
+    assert occ.tolist() == [1, 0]
 
 def test_get_occ_from_structure_error_handling(simple_lattice_model):
     """Test error handling for incompatible structures."""
@@ -151,8 +146,8 @@ def test_get_occ_from_structure_automatic_supercell_detection(simple_lattice_mod
     occ = model.get_occ_from_structure(supercell_structure)
 
     # Should have 8 sites all occupied
-    expected_occ = [model.basis.occupied_value] * 8
-    assert occ.array_equal(expected_occ), f"Expected {expected_occ}, got {occ.values}"
+    expected_occ = [0] * 8
+    assert np.array_equal(occ, expected_occ), f"Expected {expected_occ}, got {occ.tolist()}"
 
 def test_get_occ_from_structure_partial_occupancy_supercell(simple_lattice_model):
     """Test supercell with partial occupancy (some vacancies)."""
@@ -168,16 +163,16 @@ def test_get_occ_from_structure_partial_occupancy_supercell(simple_lattice_model
     
     # Should have alternating occupied/vacant pattern
     expected_occ = [
-        model.basis.occupied_value,   # Site 0: occupied
-        model.basis.vacant_value,     # Site 1: vacant
-        model.basis.occupied_value,   # Site 2: occupied  
-        model.basis.vacant_value,     # Site 3: vacant
-        model.basis.occupied_value,   # Site 4: occupied
-        model.basis.vacant_value,     # Site 5: vacant
-        model.basis.occupied_value,   # Site 6: occupied
-        model.basis.vacant_value      # Site 7: vacant
+        0,   # Site 0: occupied
+        1,     # Site 1: vacant
+        0,   # Site 2: occupied  
+        1,     # Site 3: vacant
+        0,   # Site 4: occupied
+        1,     # Site 5: vacant
+        0,   # Site 6: occupied
+        1      # Site 7: vacant
     ]
-    assert occ.array_equal(expected_occ), f"Expected {expected_occ}, got {occ.values}"
+    assert np.array_equal(occ, expected_occ), f"Expected {expected_occ}, got {occ.tolist()}"
 
 def test_get_occ_from_structure_explicit_site_mapping(simple_lattice_model):
     """Test explicit structure-site to template-site mapping for a supercell."""
@@ -199,10 +194,10 @@ def test_get_occ_from_structure_explicit_site_mapping(simple_lattice_model):
         structure_site_mapping=selected_indices,
     )
 
-    expected_occ = [model.basis.vacant_value] * len(supercell_template)
+    expected_occ = [1] * len(supercell_template)
     for index in selected_indices:
-        expected_occ[index] = model.basis.occupied_value
-    assert occ.array_equal(expected_occ), f"Expected {expected_occ}, got {occ.values}"
+        expected_occ[index] = 0
+    assert np.array_equal(occ, expected_occ), f"Expected {expected_occ}, got {occ.tolist()}"
 
 def test_get_occ_from_structure_explicit_site_mapping_validation(simple_lattice_model):
     """Test validation errors for explicit site mappings."""
@@ -230,7 +225,7 @@ def test_get_occ_from_structure_matches_periodic_boundary():
 
     occ = model.get_occ_from_structure(wrapped_structure, tol=0.01)
 
-    assert occ.array_equal([model.basis.occupied_value])
+    assert np.array_equal(occ, [0])
 
 def test_get_occ_from_structure_tolerance_sensitivity(simple_lattice_model):
     """Test that tolerance settings work correctly."""
@@ -242,33 +237,12 @@ def test_get_occ_from_structure_tolerance_sensitivity(simple_lattice_model):
     
     # Should work with default tolerance
     occ = model.get_occ_from_structure(structure, tol=0.1)
-    expected_occ = [model.basis.occupied_value] * 2
-    assert occ.array_equal(expected_occ), f"Expected {expected_occ}, got {occ.values}"
+    expected_occ = [0] * 2
+    assert np.array_equal(occ, expected_occ), f"Expected {expected_occ}, got {occ.tolist()}"
     
     # Should fail with very tight tolerance
     with pytest.raises(ValueError, match="No mapping found"):
         model.get_occ_from_structure(structure, tol=0.0001)
-
-def test_get_occ_from_structure_basis_type_consistency(simple_lattice_model):
-    """Test that different basis types work consistently."""
-    model = simple_lattice_model
-    structure = model.template_structure.copy()
-    structure.remove_sites([0])  # Create vacancy at site 0
-    
-    occ = model.get_occ_from_structure(structure)
-    
-    # Check that the occupation object has the correct basis
-    assert occ.basis == model.basis.name, f"Expected basis {model.basis.name}, got {occ.basis}"
-    
-    # Check values are from the correct basis
-    assert occ[0] == model.basis.vacant_value
-    assert occ[1] == model.basis.occupied_value
-    
-    # Test conversion to different basis
-    if model.basis.name == 'chebyshev':
-        occ_converted = occ.to_basis('occupation')
-        assert occ_converted[0] == 0  # vacant in occupation basis
-        assert occ_converted[1] == 1  # occupied in occupation basis
 
 def test_get_occ_from_structure_like_test_py_example(complex_lattice_model):
     """Test similar to the working example in test.py."""
@@ -285,11 +259,11 @@ def test_get_occ_from_structure_like_test_py_example(complex_lattice_model):
     
     # Check that we get reasonable results
     assert len(occ) == len(model.template_structure) * 4  # 2x2x1 supercell = 4x template sites
-    assert all(val in model.basis.valid_values for val in occ.values)
-    
+    assert set(occ.tolist()) <= {0, 1}
+
     # Count occupied vs vacant sites
-    n_occupied = occ.count_occupied()
-    n_vacant = occ.count_vacant()
+    n_occupied = int(np.count_nonzero(occ == 0))
+    n_vacant = int(np.count_nonzero(occ == 1))
     assert n_occupied + n_vacant == len(occ)
     assert n_occupied > 0  # Should have some occupied sites
 
@@ -310,19 +284,15 @@ def test_get_occ_from_structure_different_species_subset(complex_lattice_model):
     # Should have 5 sites total (template size)
     assert len(occ) == 5
     
-    # Should have 3 occupied sites and 2 vacant
-    assert occ.count_occupied() == 3
-    assert occ.count_vacant() == 2
-    
     # Check specific pattern
     expected_pattern = [
-        model.basis.occupied_value,   # Na at [0,0,0] 
-        model.basis.vacant_value,     # O at [0.25,0,0] - not in input
-        model.basis.vacant_value,     # Na at [0.5,0.5,0] - not in input
-        model.basis.occupied_value,   # Cl at [0.5,0,0]
-        model.basis.occupied_value    # Cl at [0.5,0.5,0.5]
+        0,   # Na at [0,0,0] 
+        1,     # O at [0.25,0,0] - not in input
+        1,     # Na at [0.5,0.5,0] - not in input
+        0,   # Cl at [0.5,0,0]
+        0    # Cl at [0.5,0.5,0.5]
     ]
-    assert occ.array_equal(expected_pattern), f"Expected {expected_pattern}, got {occ.values}"
+    assert np.array_equal(occ, expected_pattern), f"Expected {expected_pattern}, got {occ.tolist()}"
 
 
 def test_get_occ_from_structure_allowed_substitution_is_mismatch():
@@ -336,25 +306,24 @@ def test_get_occ_from_structure_allowed_substitution_is_mismatch():
 
     occ = model.get_occ_from_structure(substituted_structure)
 
-    assert occ.array_equal([model.basis.mismatch_value])
+    assert np.array_equal(occ, [1])
 
 
-def test_get_occ_from_structure_chebyshev_state_indices():
+def test_get_occ_from_structure_state_indices():
     lattice = Lattice.cubic(5.0)
     template_structure = Structure(lattice, ["Si"], [[0, 0, 0]])
     model = LatticeStructure(
         template_structure=template_structure,
         site_mapping={"Si": ["Si", "P"]},
-        basis_type="chebyshev",
     )
 
     matching_structure = Structure(lattice, ["Si"], [[0, 0, 0]])
     substituted_structure = Structure(lattice, ["P"], [[0, 0, 0]])
     vacant_structure = Structure(lattice, [], [])
 
-    assert model.get_occ_from_structure(matching_structure).array_equal([0])
-    assert model.get_occ_from_structure(substituted_structure).array_equal([1])
-    assert model.get_occ_from_structure(vacant_structure).array_equal([1])
+    assert np.array_equal(model.get_occ_from_structure(matching_structure), [0])
+    assert np.array_equal(model.get_occ_from_structure(substituted_structure), [1])
+    assert np.array_equal(model.get_occ_from_structure(vacant_structure), [1])
 
 
 def test_get_occ_from_structure_rejects_unallowed_species():

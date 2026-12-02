@@ -75,7 +75,7 @@ _COMPRESSION = {"compression": "gzip", "compression_opts": 4}
 def _versions() -> dict[str, str]:
     import numba
 
-    from kmcpy import __version__
+    from kmcpy._version import __version__
 
     return {
         "kmcpy": __version__,

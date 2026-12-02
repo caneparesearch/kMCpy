@@ -263,7 +263,7 @@ def test_upgrade_input_converts_old_inputs():
             assert upgrade_input(data) == expected
 
     sections = {
-        "lattice_structure": {"structure": "x.cif"},
+        "lattice_structure": {"structure": "x.cif", "basis_type": "chebyshev"},
         "model": "model.json",
         "state": "state.json",
         "run": {"temperature": 300, "output_dir": "results", "name": "a"},
@@ -271,6 +271,7 @@ def test_upgrade_input_converts_old_inputs():
     with pytest.warns(UserWarning, match="state: -> occupation:"):
         upgraded = upgrade_input(sections)
     assert upgraded["occupation"] == "state.json" and "state" not in upgraded
+    assert upgraded["lattice_structure"] == {"structure": "x.cif"}
     assert upgraded["run"] == {"temperature": 300, "output": str(Path("results") / "a.h5"), "name": "a"}
 
     current = upgrade_input(upgraded)

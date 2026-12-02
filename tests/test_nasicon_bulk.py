@@ -162,8 +162,7 @@ class TestNASICONbulk(unittest.TestCase):
             filename=f"{file_path}/EntryWithCollCode15546_Na4Zr2Si3O12_573K.cif",
             primitive=True,
         )
-        local_lattice_structure = LocalLatticeStructure(template_structure=structure,center=0, cutoff=4.0,site_mapping={"Na": ["Na", "X"],"Zr":"Zr","Si":["Si","P"],"O":"O"},
-                                     basis_type = "chebyshev", is_write_basis=True)
+        local_lattice_structure = LocalLatticeStructure(template_structure=structure,center=0, cutoff=4.0,site_mapping={"Na": ["Na", "X"],"Zr":"Zr","Si":["Si","P"],"O":"O"})
         a = LocalClusterExpansion()
         a.build(local_lattice_structure=local_lattice_structure,
             cutoff_cluster=[6, 6, 0],

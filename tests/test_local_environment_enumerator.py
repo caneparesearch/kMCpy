@@ -12,7 +12,6 @@ from kmcpy.structure import (
     NEBEndpointPair,
     LocalEnvironmentEnumerator,
 )
-from kmcpy.structure.basis import BasisOccupation
 
 
 def _chemical_lattice_model():
@@ -64,8 +63,8 @@ def test_enumerates_local_environments_in_deterministic_order():
         "1:P|2:P",
     ]
     assert all(isinstance(result, LocalEnvironmentEnumeration) for result in results)
-    assert results[0].full_occupation.array_equal([0, 0, 0])
-    assert results[-1].full_occupation.array_equal([0, 1, 1])
+    assert np.array_equal(results[0].full_occupation, [0, 0, 0])
+    assert np.array_equal(results[-1].full_occupation, [0, 1, 1])
     assert results[1].local_site_indices == tuple(results[1].local_site_indices)
     assert results[1].variable_site_indices == (1, 2)
 
@@ -97,8 +96,8 @@ def test_enumeration_handles_vacancy_sites():
 
     assert [result.label for result in results] == ["0:Na|1:X", "0:X|1:Na"]
     assert [len(result.structure) for result in results] == [3, 3]
-    assert results[0].full_occupation.array_equal([0, 1, 0])
-    assert results[1].full_occupation.array_equal([1, 0, 0])
+    assert np.array_equal(results[0].full_occupation, [0, 1, 0])
+    assert np.array_equal(results[1].full_occupation, [1, 0, 0])
 
 
 def test_enumeration_infers_fixed_sites_from_mapping():
@@ -146,15 +145,15 @@ def test_enumeration_uses_provided_pymatgen_transformation():
 
 def test_neb_endpoint_pair_uses_mobile_ion_indices_and_preserves_atom_order():
     model = _mobile_lattice_model()
-    occupation = BasisOccupation([0, 0, 1, 0], basis=model.basis)
+    occupation = [0, 0, 1, 0]
     generated_event = Event(mobile_ion_indices=(0, 2), local_env_indices=(0, 1, 2))
 
     pair = LocalEnvironmentEnumerator(model).endpoint_pair(occupation, generated_event)
 
     assert isinstance(pair, NEBEndpointPair)
     assert pair.mobile_ion_indices == (0, 2)
-    assert pair.initial_occupation.array_equal([0, 0, 1])
-    assert pair.final_occupation.array_equal([1, 0, 0])
+    assert np.array_equal(pair.initial_occupation, [0, 0, 1])
+    assert np.array_equal(pair.final_occupation, [1, 0, 0])
     assert [site.species_string for site in pair.initial] == ["Na", "Na", "Cl"]
     assert [site.species_string for site in pair.final] == ["Na", "Na", "Cl"]
     np.testing.assert_allclose(pair.initial.cart_coords[0], [0, 0, 0])
@@ -176,10 +175,10 @@ def test_neb_endpoint_pair_accepts_enumeration_and_index_tuple():
     pair = LocalEnvironmentEnumerator(model).endpoint_pair(enumeration, (1, 2))
 
     assert pair.mobile_ion_indices == (1, 2)
-    assert pair.initial_occupation[1] == model.basis.match_value
-    assert pair.initial_occupation[2] == model.basis.mismatch_value
-    assert pair.final_occupation[1] == model.basis.mismatch_value
-    assert pair.final_occupation[2] == model.basis.match_value
+    assert pair.initial_occupation[1] == 0
+    assert pair.initial_occupation[2] == 1
+    assert pair.final_occupation[1] == 1
+    assert pair.final_occupation[2] == 0
 
 
 def test_enumerate_neb_endpoint_pairs_merges_enumeration_and_endpoint_building():
@@ -200,15 +199,15 @@ def test_enumerate_neb_endpoint_pairs_merges_enumeration_and_endpoint_building()
         "1:X|2:Na",
     ]
     assert all(pair.mobile_ion_indices == (1, 2) for pair in pairs)
-    assert all(pair.initial_occupation[1] == model.basis.match_value for pair in pairs)
-    assert all(pair.initial_occupation[2] == model.basis.mismatch_value for pair in pairs)
-    assert all(pair.final_occupation[1] == model.basis.mismatch_value for pair in pairs)
-    assert all(pair.final_occupation[2] == model.basis.match_value for pair in pairs)
+    assert all(pair.initial_occupation[1] == 0 for pair in pairs)
+    assert all(pair.initial_occupation[2] == 1 for pair in pairs)
+    assert all(pair.final_occupation[1] == 1 for pair in pairs)
+    assert all(pair.final_occupation[2] == 0 for pair in pairs)
 
 
 def test_neb_endpoint_pair_rejects_invalid_hops():
     model = _mobile_lattice_model()
-    occupation = BasisOccupation([0, 0, 1, 0], basis=model.basis)
+    occupation = [0, 0, 1, 0]
 
     with pytest.raises(ValueError, match="two distinct"):
         LocalEnvironmentEnumerator(model).endpoint_pair(occupation, (0, 0))
@@ -217,7 +216,7 @@ def test_neb_endpoint_pair_rejects_invalid_hops():
         LocalEnvironmentEnumerator(model).endpoint_pair(occupation, (0, 3))
 
     chemical_model = _chemical_lattice_model()
-    chemical_occupation = BasisOccupation([0, 0, 0], basis=chemical_model.basis)
+    chemical_occupation = [0, 0, 0]
     with pytest.raises(ValueError, match="same first allowed mobile species"):
         LocalEnvironmentEnumerator(chemical_model).endpoint_pair(chemical_occupation, (0, 1))
 

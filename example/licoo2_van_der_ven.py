@@ -294,7 +294,7 @@ def self_check(model, supercell, events, seed: int = 0, temperature: float = 300
     """Detailed balance: rate(A->B) / rate(B->A) = exp(-(E_B - E_A) / kT) for every hop."""
     from types import SimpleNamespace
 
-    from kmcpy.simulator.state import SimulationState
+    from kmcpy.structure.state import SimulationState
 
     rng = np.random.default_rng(seed)
     config = SimpleNamespace(temperature=temperature, attempt_frequency=1e13)

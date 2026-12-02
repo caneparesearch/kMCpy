@@ -17,7 +17,7 @@ from kmcpy.units import (
 )
 
 if TYPE_CHECKING:
-    from kmcpy.simulator.state import SimulationState
+    from kmcpy.structure.state import SimulationState
 
 
 @dataclass

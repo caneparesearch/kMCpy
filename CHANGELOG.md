@@ -56,6 +56,24 @@ one HDF5 file during the run. Runs can record their trajectory.
   `RandomOccupation` and `register_state_builder` are removed; the
   occupation slot still takes an object with `build(lattice_structure)`,
   which now returns an `Occupation`.
+- `SimulationState` moved to `kmcpy.structure.state` (still exported from
+  `kmcpy.simulator`). The basis classes (`ChebyshevBasis`,
+  `OccupationBasis`, `BasisOccupation`, `get_basis`, `register_basis`)
+  moved from `kmcpy.structure` to `kmcpy.models` (`kmcpy.models.basis`);
+  model files that name the old module still load.
+- `LatticeStructure` and `LocalLatticeStructure` no longer take
+  `basis_type` (and `LocalLatticeStructure` no longer takes
+  `is_write_basis`); the cluster expansion always uses the Chebyshev basis.
+  `basis_type` in an input file's `lattice_structure:` section is dropped
+  with a warning.
+- `LatticeStructure.get_occ_from_structure` returns an integer array of
+  species indices instead of a `BasisOccupation`, and so do the occupations
+  of local-environment enumerations and NEB endpoint pairs.
+  `occupation_value_for_species` / `species_for_occupation_value` are
+  renamed `state_index_for_species` / `species_for_state_index`.
+- NEB endpoint pairs on sites with more than two allowed species leave the
+  destination site empty (its vacancy) instead of putting the second
+  allowed species there.
 
 ### New features
 

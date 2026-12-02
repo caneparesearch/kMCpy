@@ -4,7 +4,6 @@ from typing import Any, Mapping, Sequence
 from monty.serialization import dumpfn, loadfn
 from pymatgen.core.structure import Structure
 import numpy as np
-from kmcpy.structure.basis import BasisOccupation, get_basis
 from abc import ABC
 import logging
 import warnings
@@ -38,7 +37,6 @@ class LatticeStructure(ABC):
     '''
     def __init__(self, template_structure: Structure,
                  site_mapping: Mapping[Any, Any] | None = None,
-                 basis_type: str = 'chebyshev',
                  supercell_shape: Sequence[int] = (1, 1, 1)):
         '''
         Args:
@@ -55,10 +53,6 @@ class LatticeStructure(ABC):
                 Entries override possibilities derived from partial
                 occupancies; species that are not listed are fixed. The order
                 of the allowed species defines the state indices.
-            basis_type: Occupation basis for cluster expansions. For
-                'chebyshev', occupations store species-state indices and the
-                LCE evaluates q - 1 Chebyshev site functions for q allowed
-                species.
             supercell_shape: Repetitions of the template that are simulated
                 (see ``make_supercell``).
         '''
@@ -81,20 +75,6 @@ class LatticeStructure(ABC):
             )
         ]
 
-        # Initialize basis using the registry.
-        max_states = max(
-            2,
-            max(len(species) for species in self.allowed_species if species),
-        )
-        try:
-            if basis_type == "chebyshev":
-                self.basis = get_basis(basis_type, max_states=max_states)
-            else:
-                self.basis = get_basis(basis_type)
-            self.basis_type = basis_type
-        except ValueError as e:
-            raise ValueError(f'Basis type {basis_type} not supported. {e}')
-
         self.active_site_order = self._active_site_order_or_none(self.supercell_shape)
 
     @classmethod
@@ -104,7 +84,6 @@ class LatticeStructure(ABC):
         site_mapping: Mapping[Any, Any] | None = None,
         primitive: bool = False,
         supercell_shape: Sequence[int] = (1, 1, 1),
-        basis_type: str = "chebyshev",
     ) -> "LatticeStructure":
         """Load the lattice from a CIF, keeping its site labels.
 
@@ -118,7 +97,6 @@ class LatticeStructure(ABC):
         return cls(
             structure,
             site_mapping,
-            basis_type=basis_type,
             supercell_shape=supercell_shape,
         )
 
@@ -150,7 +128,6 @@ class LatticeStructure(ABC):
             return LatticeStructure(
                 self.template_structure,
                 self.site_mapping,
-                basis_type=self.basis_type,
                 supercell_shape=supercell_shape,
             )
         # Build the new order first, so a failure leaves this lattice unchanged.
@@ -235,7 +212,6 @@ class LatticeStructure(ABC):
         active_lattice_structure = LatticeStructure(
             active_site_order.active_structure(),
             self.site_mapping.copy(),
-            self.basis_type,
         )
         active_lattice_structure.source_active_site_order = active_site_order
         return active_lattice_structure
@@ -246,10 +222,10 @@ class LatticeStructure(ABC):
         tol=0.1,
         sc_matrix=None,
         structure_site_mapping=None,
-    ) -> BasisOccupation:
+    ) -> np.ndarray:
         """
-        get_occ_from_structure() returns an Occupation object based on a
-        comparison with the instance's template_structure.
+        Species index of every site of the template (or of the supercell of
+        the template that ``structure`` is), read from ``structure``.
 
         The supercell relationship is inferred from lattice vectors unless
         ``sc_matrix`` is provided. Site mapping is inferred from fractional
@@ -267,7 +243,8 @@ class LatticeStructure(ABC):
                 this skips automatic site matching.
 
         Returns:
-            BasisOccupation: The occupation object for the structure with proper basis.
+            np.ndarray: One species index per site of the (supercell) template;
+            sites without an atom get their vacancy index.
         """
         # 1. Determine supercell matrix if not provided
         if sc_matrix is None:
@@ -316,16 +293,16 @@ class LatticeStructure(ABC):
         # Initialize missing sites as the vacancy state when available.
         occ_data = np.array(
             [
-                self._missing_occupation_value(allowed_species)
+                self._missing_state_index(allowed_species)
                 for allowed_species in supercell_allowed_species
             ],
-            dtype=type(self.basis.match_value),
+            dtype=np.int64,
         )
 
         # Handle empty structure case (all sites are vacant)
         if len(structure) == 0:
             logger.debug("Empty structure - all sites are vacant")
-            return BasisOccupation(occ_data, basis=self.basis, validate=False)
+            return occ_data
         
         # 3. Validate structure compatibility
         # Check lattice compatibility
@@ -378,7 +355,7 @@ class LatticeStructure(ABC):
 
             actual_species = structure[structure_site_index].specie
             try:
-                occ_data[template_site_index] = self.occupation_value_for_species(
+                occ_data[template_site_index] = self.state_index_for_species(
                     template_site_index,
                     actual_species,
                     allowed_species=allowed_species,
@@ -392,8 +369,7 @@ class LatticeStructure(ABC):
         
         logger.debug(f"Occupation vector: {occ_data}")
         
-        # Return Occupation object
-        return BasisOccupation(occ_data, basis=self.basis, validate=False)
+        return occ_data
 
     @staticmethod
     def _infer_structure_site_mapping(
@@ -425,22 +401,23 @@ class LatticeStructure(ABC):
             )
         return template_site_indices
 
-    def _missing_occupation_value(self, allowed_species):
+    @staticmethod
+    def _missing_state_index(allowed_species) -> int:
+        """Index of a site without an atom: its vacancy, else its second species (1 for fixed sites)."""
         if not allowed_species:
-            return self.basis.mismatch_value
+            return 1
         for state_index, specie in enumerate(allowed_species):
             if is_vacancy_species(specie):
-                return self.basis.state_value(state_index, len(allowed_species))
-        fallback_state = 1 if len(allowed_species) > 1 else 0
-        return self.basis.state_value(fallback_state, len(allowed_species))
+                return state_index
+        return 1 if len(allowed_species) > 1 else 0
 
-    def occupation_value_for_species(
+    def state_index_for_species(
         self,
         site_index: int,
         specie,
         allowed_species=None,
-    ):
-        """Return the occupation value for a species at a template site."""
+    ) -> int:
+        """Index of ``specie`` among the allowed species of a template site."""
         allowed_species = (
             self.allowed_species[int(site_index)]
             if allowed_species is None
@@ -450,32 +427,29 @@ class LatticeStructure(ABC):
             raise ValueError(f"No allowed species defined for site {site_index}")
         for state_index, allowed in enumerate(allowed_species):
             if species_equivalent(specie, allowed):
-                return self.basis.state_value(state_index, len(allowed_species))
+                return state_index
         raise ValueError(f"Species {specie} is not allowed at site {site_index}")
 
-    def species_for_occupation_value(self, site_index: int, value):
-        """Return the allowed species represented by an occupation value."""
+    def species_for_state_index(self, site_index: int, state_index: int):
+        """The allowed species with index ``state_index`` at a template site."""
         allowed_species = self.allowed_species[int(site_index)]
         if not allowed_species:
             raise ValueError(f"No allowed species defined for site {site_index}")
-        for state_index, specie in enumerate(allowed_species):
-            if value == self.basis.state_value(state_index, len(allowed_species)):
-                return specie
-        raise ValueError(f"Unsupported occupation value {value} at site {site_index}")
+        if not 0 <= int(state_index) < len(allowed_species):
+            raise ValueError(f"Site {site_index} allows states 0..{len(allowed_species) - 1}, got {state_index}")
+        return allowed_species[int(state_index)]
         
     def copy(self):
         '''Create a copy of the LatticeStructure'''
         return LatticeStructure(self.template_structure.copy(),
                                 self.site_mapping.copy(),
-                                self.basis_type,
                                 supercell_shape=self.supercell_shape)
     
     def __str__(self):
         return f"""LatticeStructure with {len(self.template_structure)} sites
         Template structure:\n {self.template_structure}
         Allowed species: {self.allowed_species}
-        Site mapping: {self.site_mapping}
-        Basis type: {self.basis_type}"""
+        Site mapping: {self.site_mapping}"""
     
     def __repr__(self):
         return self.__str__()
@@ -489,7 +463,6 @@ class LatticeStructure(ABC):
             "@class": self.__class__.__name__,
             "template_structure": self.template_structure.as_dict(),
             "site_mapping": self.site_mapping,
-            "basis_type": self.basis_type,
             "supercell_shape": list(self.supercell_shape),
         }
 
@@ -498,7 +471,6 @@ class LatticeStructure(ABC):
         return cls(
             Structure.from_dict(data["template_structure"]),
             data.get("site_mapping"),
-            basis_type=data.get("basis_type", "chebyshev"),
             supercell_shape=tuple(data.get("supercell_shape", (1, 1, 1))),
         )
 

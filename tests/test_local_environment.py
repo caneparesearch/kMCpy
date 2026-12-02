@@ -1,3 +1,4 @@
+import numpy as np
 import pytest
 from pymatgen.core import Structure, Lattice
 from kmcpy.structure.lattice_structure import LatticeStructure
@@ -110,11 +111,9 @@ def test_get_local_occupation(global_lattice_model_and_env):
     local_occ = full_occ[local_env.site_indices]
     
     # The local environment is perfect (identical to template), so all sites should be occupied
-    expected_local_occ = [
-        global_model.basis.occupied_value
-    ]
+    expected_local_occ = [0]
     
-    assert local_occ.array_equal(expected_local_occ)
+    assert np.array_equal(local_occ, expected_local_occ)
 
 def test_get_local_occupation_with_vacancy(global_lattice_model_and_env):
     """Test local occupation when there's a vacancy in the local environment."""
@@ -130,11 +129,9 @@ def test_get_local_occupation_with_vacancy(global_lattice_model_and_env):
     full_occ = active_model.get_occ_from_structure(active_structure)
     local_occ = full_occ[local_env.site_indices]
 
-    expected_local_occ = [
-        global_model.basis.vacant_value
-    ]
+    expected_local_occ = [1]
     
-    assert local_occ.array_equal(expected_local_occ)
+    assert np.array_equal(local_occ, expected_local_occ)
 
 
 def test_local_lattice_structure_does_not_mutate_input_structure():
@@ -190,10 +187,7 @@ def test_local_lattice_structure_removes_fixed_sites_from_active_space():
     occ = local_lattice.get_occ_from_structure(active_structure)
 
     assert len(local_lattice.allowed_species) == len(local_lattice.template_structure)
-    assert occ.array_equal([
-        local_lattice.basis.match_value,
-        local_lattice.basis.mismatch_value,
-    ])
+    assert np.array_equal(occ, [0, 1])
 
 
 def test_local_lattice_structure_accepts_neutral_mapping_for_oxidized_template():
@@ -228,10 +222,7 @@ def test_local_lattice_structure_accepts_neutral_mapping_for_oxidized_template()
     occ = local_lattice.get_occ_from_structure(active_structure)
 
     assert all(species is not None for species in local_lattice.allowed_species)
-    assert occ.array_equal([
-        local_lattice.basis.match_value,
-        local_lattice.basis.mismatch_value,
-    ])
+    assert np.array_equal(occ, [0, 1])
 
 
 def test_local_lattice_structure_infers_fixed_oxidized_species():

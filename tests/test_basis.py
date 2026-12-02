@@ -1,5 +1,5 @@
 """
-Unit tests for basis functions and Occupation class in kmcpy.structure.basis.
+Unit tests for basis functions and Occupation class in kmcpy.models.basis.
 
 This test suite covers:
 - OccupationBasis and ChebyshevBasis functionality
@@ -10,7 +10,7 @@ This test suite covers:
 
 import pytest
 import numpy as np
-from kmcpy.structure.basis import OccupationBasis, ChebyshevBasis, BasisOccupation
+from kmcpy.models.basis import OccupationBasis, ChebyshevBasis, BasisOccupation
 
 
 class TestOccupationBasis:

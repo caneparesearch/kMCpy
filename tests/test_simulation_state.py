@@ -3,7 +3,7 @@
 import pytest
 
 from kmcpy.event import Event
-from kmcpy.simulator.state import SimulationState
+from kmcpy.structure.state import SimulationState
 from kmcpy.structure import Occupation
 from tests.helpers import line_lattice, make_state
 
