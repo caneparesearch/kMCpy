@@ -52,20 +52,37 @@ def build_rate_tree(rates):
 
 
 @nb.njit(cache=True)
-def update_rate_tree(tree, rates, indices):
+def update_rate_tree(tree, rates, indices, nodes):
     """Copy ``rates[indices]`` into the leaves of ``tree`` and recompute their ancestors.
 
     Each node is recomputed from its children, so the tree depends only on
-    the current rates, not on the order of earlier updates.
+    the current rates, not on the order of earlier updates. Leaves whose
+    rate did not change are skipped, and the ancestors are recomputed one
+    level at a time. For ascending ``indices`` (as dependencies are) a node
+    shared by several changed leaves is recomputed once; otherwise it may be
+    recomputed again, with the same result. ``nodes`` is an ``int64`` work
+    array at least as long as ``indices``.
     """
     size = len(tree) // 2
+    count = 0
     for index in indices:
-        tree[size + index] = rates[index]
-    for index in indices:
-        node = (size + index) // 2
-        while node >= 1:
-            tree[node] = tree[2 * node] + tree[2 * node + 1]
-            node //= 2
+        leaf = size + index
+        if tree[leaf] != rates[index]:
+            tree[leaf] = rates[index]
+            nodes[count] = leaf // 2
+            count += 1
+    # All leaves are at the same depth, so every node in nodes[:count] is too.
+    while count > 0 and nodes[0] >= 1:
+        unique = 0
+        previous = -1
+        for position in range(count):
+            node = nodes[position]
+            if node != previous:
+                tree[node] = tree[2 * node] + tree[2 * node + 1]
+                nodes[unique] = node // 2
+                unique += 1
+                previous = node
+        count = unique
 
 
 @nb.njit(cache=True)
@@ -116,7 +133,7 @@ class RateSums:
         if len(indices) == 0:
             return
         if self.mode == "tree":
-            update_rate_tree(self.tree, rates, indices)
+            update_rate_tree(self.tree, rates, indices, np.empty(len(indices), dtype=np.int64))
         else:
             cumulative_sum_from(rates, self.cumulative, indices.min())
 

@@ -10,6 +10,13 @@
   from 2.0 s to 0.02 s. The compiled steps for the built-in LCE kernel are a
   cached function; steps for other kernels still compile in each process.
   Seeded results are unchanged.
+- An active-site order builds its supercell structure once and hands out
+  copies, instead of building it again for every `active_structure()` or
+  `full_structure_with_properties()` call. Building a simulation of an
+  8x8x8 NASICON cell takes 0.45 s instead of 1.4 s.
+- Rate-tree updates skip events whose rate did not change (blocked hops
+  stay at 0 Hz) and recompute each shared ancestor once for ascending
+  event indices. Seeded results are unchanged.
 - Compiled KMC steps no longer slow down with frequent property sampling.
   The tracker keeps its ion-at-site index between compiled stretches
   instead of rebuilding it each time, and a stretch that would be a single

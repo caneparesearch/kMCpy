@@ -228,8 +228,13 @@ def test_rate_tree_updates_match_a_rebuilt_tree():
         changed = rng.choice(37, size=rng.integers(1, 8), replace=False).astype(np.int64)
         rates[changed] = rng.random(len(changed)) * 10.0 ** rng.integers(-5, 13, len(changed))
         rates[changed[::3]] = 0.0
-        update_rate_tree(tree, rates, changed)
-    np.testing.assert_array_equal(tree, build_rate_tree(rates))
+        # Listed events whose rate did not change, and repeated indices.
+        listed = np.concatenate([changed, rng.integers(0, 37, 3), changed[:2]]).astype(np.int64)
+        update_rate_tree(tree, rates, listed, np.empty(len(listed), dtype=np.int64))
+        np.testing.assert_array_equal(tree, build_rate_tree(rates))
+    single = build_rate_tree(np.array([2.0]))
+    update_rate_tree(single, np.array([5.0]), np.array([0, 0]), np.empty(2, dtype=np.int64))
+    assert single.tolist() == [0.0, 5.0]
 
 
 @pytest.mark.unit

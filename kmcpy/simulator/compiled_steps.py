@@ -73,6 +73,7 @@ def run_steps(
     hop_displacement,
     executed,
     rate_buffer,
+    node_buffer,
 ):
     """Run up to ``max_steps`` KMC steps; return ``(status, steps, time, step, total_rate)``.
 
@@ -144,7 +145,7 @@ def run_steps(
             for position in range(stop - start):
                 rates[updated[position]] = new_rates[position]
             if use_tree:
-                update_rate_tree(rate_tree, rates, updated)
+                update_rate_tree(rate_tree, rates, updated, node_buffer)
             else:
                 cumulative_sum_from(rates, cumulative_rates, first_dependency[event])
 
@@ -181,6 +182,7 @@ def run_composite_lce_steps(
     hop_displacement,
     executed,
     rate_buffer,
+    node_buffer,
 ):
     """``run_steps`` with the built-in LCE kernel, cached between processes."""
     return run_steps(
@@ -211,6 +213,7 @@ def run_composite_lce_steps(
         hop_displacement,
         executed,
         rate_buffer,
+        node_buffer,
     )
 
 
@@ -240,6 +243,7 @@ class CompiledSteps:
             dtype=np.int64,
         )
         self.rate_buffer = np.empty(int(np.diff(self.dependency_offsets).max(initial=0)), dtype=np.float64)
+        self.node_buffer = np.empty(len(self.rate_buffer), dtype=np.int64)
         self._end_sites = list(zip(self.from_sites.tolist(), self.to_sites.tolist()))
         self._hop_displacement = None
 
@@ -346,6 +350,7 @@ class CompiledSteps:
                 *arrays,
                 executed,
                 self.rate_buffer,
+                self.node_buffer,
             )
             self._write_back(state, occupations, executed[:done], time, step)
             compiled.steps_applied(state)
