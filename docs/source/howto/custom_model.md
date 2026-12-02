@@ -1,7 +1,7 @@
 # Write A Custom Model
 
 Most users should start with `RuleBarrierModel`, `LocalClusterExpansion`, or
-`SiteEnergyModel`. Write a custom model only when those do not represent the
+`ExternalDeltaEModel`. Write a custom model only when those do not represent the
 scientific quantity you need.
 
 ## Which Base Class

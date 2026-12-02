@@ -8,8 +8,8 @@ import kmcpy.models as model_module
 from kmcpy.models.lce_barrier_model import LCEBarrierModel
 from kmcpy.models.rule_barrier_model import RuleBarrierModel
 from kmcpy.models.local_cluster_expansion import LocalClusterExpansion
-from kmcpy.models.site_energy import (
-    SiteEnergyModel,
+from kmcpy.models.external_delta_e import (
+    ExternalDeltaEModel,
 )
 from kmcpy.structure.local_lattice_structure import LocalLatticeStructure
 from pymatgen.core import Lattice, Structure
@@ -279,23 +279,23 @@ def test_composite_lce_model_to_is_model_file_compatible(tmp_path):
     )
 
 
-def test_composite_lce_model_serializes_site_energy_model():
+def test_lce_barrier_model_serializes_an_external_delta_e_model():
     root = Path(__file__).parent / "files" / "input"
     model = LCEBarrierModel.from_file(str(root / "model.json"))
-    model.delta_e_model = SiteEnergyModel(
-        compute_ref="kmcpy.models.site_energy:constant_site_energy_difference",
+    model.delta_e_model = ExternalDeltaEModel(
+        delta_ref="kmcpy.models.external_delta_e:constant_delta_e",
         units="eV",
-        compute_kwargs={"value": 0.04},
+        delta_kwargs={"value": 0.04},
     )
 
     payload = model.as_dict()
     reloaded = LCEBarrierModel.from_dict(payload)
 
-    assert payload["delta_e"]["model_type"] == "site_energy"
+    assert payload["delta_e"]["model_type"] == "external_delta_e"
     assert payload["delta_e"]["delta_convention"] == "after_minus_before"
-    assert isinstance(reloaded.delta_e_model, SiteEnergyModel)
+    assert isinstance(reloaded.delta_e_model, ExternalDeltaEModel)
     assert reloaded.delta_e_model.units == "eV"
-    assert reloaded.delta_e_model.compute_kwargs == {"value": 0.04}
+    assert reloaded.delta_e_model.delta_kwargs == {"value": 0.04}
 
 
 def test_local_barrier_model_from_file_is_repeatable(tmp_path):
@@ -313,7 +313,7 @@ def test_exported_concrete_models_expose_pymatgen_style_constructors():
         model_module.LocalClusterExpansion,
         model_module.LCEBarrierModel,
         model_module.RuleBarrierModel,
-        model_module.SiteEnergyModel,
+        model_module.ExternalDeltaEModel,
     ]
     for model_cls in concrete_models:
         assert callable(getattr(model_cls, "from_dict"))

@@ -26,7 +26,7 @@ For the main workflow, start with the [tutorial overview](../tutorial/index.md).
 
 - [Control local site order](local_site_order.md): keep LCE feature order
   compatible with fitted coefficients.
-- [Use site-energy-difference models](external_site_energy.md): connect direct
+- [Use energy changes from external codes](external_site_energy.md): connect direct
   callables or mapped external codes without converting the full occupation
   every kMC step.
 - [Enumerate local environments](local_environment_enumeration.md): generate

@@ -5,7 +5,7 @@ from pathlib import Path
 import pytest
 from monty.serialization import dumpfn, loadfn
 
-from kmcpy.models import RateModel, RuleBarrierModel, SiteEnergyModel
+from kmcpy.models import RateModel, RuleBarrierModel, ExternalDeltaEModel
 from kmcpy.models.base import MODEL_FILETYPE
 
 
@@ -15,10 +15,10 @@ def _barrier_model() -> RuleBarrierModel:
     return model
 
 
-def _site_energy_model() -> SiteEnergyModel:
-    return SiteEnergyModel(
-        compute_ref="kmcpy.models.site_energy:constant_site_energy_difference",
-        compute_kwargs={"value": 0.02},
+def _external_delta_e_model() -> ExternalDeltaEModel:
+    return ExternalDeltaEModel(
+        delta_ref="kmcpy.models.external_delta_e:constant_delta_e",
+        delta_kwargs={"value": 0.02},
         name="site",
     )
 
@@ -29,7 +29,8 @@ def _site_energy_model() -> SiteEnergyModel:
     [
         (_barrier_model(), "rule_barrier", "rule_barrier"),
         (_barrier_model(), "local_barrier", "local_barrier"),  # before 0.5
-        (_site_energy_model(), "site_energy", "site_energy"),
+        (_external_delta_e_model(), "external_delta_e", "external_delta_e"),
+        (_external_delta_e_model(), "site_energy", "site_energy"),  # before 0.5
     ],
 )
 def test_envelope_model_files_load_by_class_and_by_dispatch(
@@ -65,7 +66,7 @@ def test_envelope_with_wrong_model_type_is_rejected(tmp_path):
 
 @pytest.mark.unit
 def test_to_and_from_file_round_trip(tmp_path):
-    for model in (_barrier_model(), _site_energy_model()):
+    for model in (_barrier_model(), _external_delta_e_model()):
         model_file = tmp_path / f"{model.name}.json"
         model.to(str(model_file))
         assert type(model).from_file(str(model_file)).as_dict() == model.as_dict()

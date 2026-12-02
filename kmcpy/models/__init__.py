@@ -2,8 +2,9 @@
 
 ``RuleBarrierModel`` (direct barrier rules), ``LCEBarrierModel`` (KRA and
 site-energy cluster expansions, built and fitted from NEB entries), its parts
-``LocalClusterExpansion`` (a ``LocalClusterSpace`` plus coefficients), and ``SiteEnergyModel``/``ExternalSiteMapping`` for
-site energies from external codes. Models that are fitted have a ``fit``
+``LocalClusterExpansion`` (a ``LocalClusterSpace`` plus coefficients), and
+``ExternalDeltaEModel``/``ExternalSiteMapping`` for energy changes from
+external codes. Models that are fitted have a ``fit``
 method; ``register_model`` (``kmcpy.register_model``) adds your own model types.
 The basis functions of the cluster expansions (``ChebyshevBasis``, ...) are
 here too.
@@ -22,10 +23,7 @@ from .local_cluster_space import LocalClusterSpace
 from .local_cluster_expansion import LocalClusterExpansion
 from .rule_barrier_model import BarrierRule, RuleBarrierModel
 from .external_site_mapping import ExternalSiteMapping
-from .site_energy import (
-    MappedOccupationChange,
-    SiteEnergyModel,
-)
+from .external_delta_e import ExternalDeltaEModel, MappedOccupationChange
 from .lce_barrier_model import LCEBarrierModel
 
 __all__ = [
@@ -38,7 +36,7 @@ __all__ = [
     "RuleBarrierModel",
     "BarrierRule",
     "MappedOccupationChange",
-    "SiteEnergyModel",
+    "ExternalDeltaEModel",
     "ExternalSiteMapping",
     "LCEBarrierModel",
     "BasisFunction",

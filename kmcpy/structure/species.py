@@ -78,7 +78,7 @@ class SiteMapping:
 
     This is the physical species mapping used by ``LatticeStructure``,
     ``ActiveSiteOrder``, and ``EventGenerator``. It is unrelated to the
-    external-site ``site_mapping`` of ``SiteEnergyModel``.
+    ``external_sites`` of ``ExternalDeltaEModel``.
     """
 
     def __init__(self, site_mapping: "Mapping[Any, Any] | SiteMapping"):

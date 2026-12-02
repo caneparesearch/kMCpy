@@ -13,7 +13,7 @@ from kmcpy.models.lce_kernels import (
     typed_nested_indices,
 )
 from kmcpy.models.local_cluster_expansion import LocalClusterExpansion
-from kmcpy.models.site_energy import SiteEnergyModel
+from kmcpy.models.external_delta_e import ExternalDeltaEModel
 from tests.helpers import make_state
 
 
@@ -170,14 +170,14 @@ def test_event_lib_dependency_cache_follows_regenerated_matrix():
 
 
 @pytest.mark.unit
-def test_site_energy_rejects_unused_compute_kwargs_on_every_call():
-    def compute_fn(changes):
+def test_external_delta_e_rejects_unused_delta_kwargs_on_every_call():
+    def delta_fn(changes):
         return 0.0
 
-    model = SiteEnergyModel(
-        compute_fn=compute_fn,
-        compute_kwargs={"not_a_parameter": 1.0},
-        site_mapping=[0, 1],
+    model = ExternalDeltaEModel(
+        delta_fn=delta_fn,
+        delta_kwargs={"not_a_parameter": 1.0},
+        external_sites=[0, 1],
     )
     state = make_state([0, 1])
     event = HopEvent(mobile_site_indices=(0, 1), local_site_indices=())

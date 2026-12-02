@@ -1,6 +1,6 @@
 """Mapping from kMCpy active sites and states to an external occupation array.
 
-External site-energy codes (smol, CLEASE, ASE, project code) keep their own
+External energy codes (smol, CLEASE, ASE, project code) keep their own
 site order and occupation encoding. ``ExternalSiteMapping`` translates a
 kMCpy active-site index and state index into an external site index and
 occupation value, using dense lookup arrays built once by ``prepare``.
@@ -58,7 +58,7 @@ class ExternalSiteMapping:
     """How kMCpy active sites and state indices map onto an external occupation.
 
     Parameters:
-        site_mapping: ``{kmcpy_site: external_site}`` or a sequence indexed by
+        external_sites: ``{kmcpy_site: external_site}`` or a sequence indexed by
             kMCpy site. ``None`` maps each active site to the same index.
         state_mapping: ``{state_index: external_value}`` (or a sequence) used for
             every site. ``None`` passes state indices through unchanged.
@@ -73,7 +73,7 @@ class ExternalSiteMapping:
             the mapped values when omitted.
     """
 
-    site_mapping: dict[int, int] | None = None
+    external_sites: dict[int, int] | None = None
     state_mapping: dict[int, Any] | None = None
     state_mapping_by_site: dict[int, dict[int, Any]] | None = None
     initial_occupation: np.ndarray | None = None
@@ -89,7 +89,7 @@ class ExternalSiteMapping:
     )
 
     def __post_init__(self) -> None:
-        self.site_mapping = self._int_mapping(self.site_mapping, int)
+        self.external_sites = self._int_mapping(self.external_sites, int)
         self.state_mapping = self._int_mapping(self.state_mapping, lambda value: value)
         self.state_mapping_by_site = self._state_mapping_by_site(self.state_mapping_by_site)
         if self.initial_occupation is not None:
@@ -98,7 +98,7 @@ class ExternalSiteMapping:
             self.external_size = int(self.external_size)
 
     PAYLOAD_KEYS = (
-        "site_mapping",
+        "external_sites",
         "state_mapping",
         "state_mapping_by_site",
         "initial_occupation",
@@ -111,7 +111,7 @@ class ExternalSiteMapping:
         """Return the mapping fields in model-payload form."""
         initial = self.initial_occupation
         return {
-            "site_mapping": self.site_mapping,
+            "external_sites": self.external_sites,
             "state_mapping": self.state_mapping,
             "state_mapping_by_site": self.state_mapping_by_site,
             "initial_occupation": initial.tolist() if initial is not None else None,
@@ -123,7 +123,7 @@ class ExternalSiteMapping:
     @classmethod
     def from_dict(cls, data: Mapping[str, Any]) -> "ExternalSiteMapping":
         return cls(
-            site_mapping=data.get("site_mapping"),
+            external_sites=data.get("external_sites", data.get("site_mapping")),  # site_mapping before 0.5
             state_mapping=data.get("state_mapping"),
             state_mapping_by_site=data.get("state_mapping_by_site"),
             initial_occupation=data.get("initial_occupation"),
@@ -136,13 +136,14 @@ class ExternalSiteMapping:
     def order_hash(self) -> str:
         """Order-sensitive hash of the active-site to external-site mapping."""
         payload = {
+            # Keys unchanged since 0.4 so that stored hashes still match.
             "format": "kmcpy.site_energy.external_site_order.v1",
             "site_mapping": (
                 [
                     [int(site), int(external_site)]
-                    for site, external_site in sorted(self.site_mapping.items())
+                    for site, external_site in sorted(self.external_sites.items())
                 ]
-                if self.site_mapping is not None
+                if self.external_sites is not None
                 else None
             ),
             "external_size": self.external_size,
@@ -162,16 +163,16 @@ class ExternalSiteMapping:
     def prepare(self, n_sites: int) -> None:
         """Build and validate the lookup arrays for ``n_sites`` active sites."""
         n_sites = int(n_sites)
-        if self.site_mapping is None:
+        if self.external_sites is None:
             lookup = np.arange(n_sites, dtype=np.int64)
         else:
-            missing = [site for site in range(n_sites) if site not in self.site_mapping]
+            missing = [site for site in range(n_sites) if site not in self.external_sites]
             if missing:
                 raise ValueError(
-                    "site_mapping does not cover all kMCpy active sites; "
+                    "external_sites does not cover all kMCpy active sites; "
                     f"missing first site {missing[0]}"
                 )
-            lookup = np.array([self.site_mapping[site] for site in range(n_sites)])
+            lookup = np.array([self.external_sites[site] for site in range(n_sites)])
 
         if np.any(lookup < 0):
             raise ValueError("External site indices must be nonnegative")
@@ -180,7 +181,7 @@ class ExternalSiteMapping:
             upper_bound = len(self.initial_occupation)
         if upper_bound is not None and len(lookup) and int(np.max(lookup)) >= upper_bound:
             raise ValueError(
-                "site_mapping points outside the external occupation length "
+                "external_sites points outside the external occupation length "
                 f"({int(np.max(lookup))} >= {upper_bound})"
             )
 
@@ -203,7 +204,7 @@ class ExternalSiteMapping:
 
     def external_site(self, kmcpy_site: int) -> int:
         if self.site_lookup is None:
-            raise RuntimeError("SiteEnergyModel has not been initialized")
+            raise RuntimeError("ExternalSiteMapping.prepare has not been called")
         return int(self.site_lookup[int(kmcpy_site)])
 
     def external_value(self, kmcpy_site: int, state_value: int) -> Any:

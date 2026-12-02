@@ -1,4 +1,4 @@
-"""Site-energy-difference models for composite KMC simulations."""
+"""ΔE of each event from an external library (smol, CLEASE, ASE, project code)."""
 
 from __future__ import annotations
 
@@ -48,40 +48,41 @@ class MappedOccupationChange:
         return (self.external_site, self.old_value, self.new_value)
 
 
-class SiteEnergyModel(PropertyModel):
-    """Site-energy-difference model with optional external-site mapping.
+class ExternalDeltaEModel(PropertyModel):
+    """ΔE = ``E_after_hop - E_before_hop`` of each event from an external library.
 
-    The model returns ``E_after_hop - E_before_hop`` for a proposed event. If
-    ``site_mapping`` and state mappings are omitted, the callable receives kMCpy
-    active-site indices and occupation labels. If an external code has a
-    different site order or state encoding, provide mappings once before KMC
-    starts; per-event evaluation then touches only the two event endpoints.
+    Give one of:
 
-    ``initialize_state`` validates the mapping once, builds the external
-    occupation once, and caches site/state mapping dictionaries as lookup
-    arrays. ``predict`` passes only the two endpoint changes of each proposed
-    event to ``compute_fn``.
-    ``apply_event`` updates only accepted endpoints and optionally calls
-    ``apply_fn`` to keep a live external evaluator synchronized.
+    - ``delta_fn`` (fast): the library computes the energy change of the
+      changed sites. It is called as::
 
-    ``compute_fn`` is called as::
+          delta_fn(
+              runtime=runtime,
+              external_occupation=external_occupation,
+              changes=changes,
+              event=event,
+              state=state,
+              **delta_kwargs,
+          )
 
-        compute_fn(
-            runtime=runtime,
-            external_occupation=external_occupation,
-            changes=changes,
-            event=event,
-            state=state,
-            **compute_kwargs,
-        )
+      where ``changes`` lists the ``MappedOccupationChange`` of the event's
+      two end sites (old -> new). It may accept only the keywords it needs.
+    - ``energy_fn`` (simple, slower): the library gives the total energy of
+      an external occupation, called as
+      ``energy_fn(runtime=runtime, external_occupation=occupation, **energy_kwargs)``.
+      kMCpy computes the energy after the hop and subtracts the energy before
+      it (cached until an event is applied), so each rate update costs one
+      total-energy evaluation.
 
-    where ``changes`` is a list of ``MappedOccupationChange`` objects.
-    Simple callables may also accept only the subset they need, such as
-    ``event`` and ``state`` (the ``SimulationState``). It must return
-    ``E_after_hop - E_before_hop`` in ``units``.
+    Values are in ``units`` (``"eV"`` or ``"meV"``) and converted to meV.
 
-    ``apply_fn`` is optional and is called before the cached external
-    occupation is updated in place.
+    ``external_sites`` (``{kmcpy_site: external_site}`` or a sequence) and
+    ``state_mapping`` translate kMCpy active sites and state indices to the
+    library's site order and occupation values (see ``ExternalSiteMapping``);
+    without them the library sees kMCpy indices. ``initialize_state`` builds
+    the external occupation once; ``apply_event`` updates the accepted end
+    sites in place and calls ``apply_fn`` (same keywords as ``delta_fn``)
+    first, to keep a live external evaluator in sync.
 
     ``interaction_cutoff`` (Angstrom) tells kMCpy how far the external energy
     reaches: an event's energy change uses the sites within that distance of
@@ -92,21 +93,26 @@ class SiteEnergyModel(PropertyModel):
     reaches further.
     """
 
-    MODEL_TYPE = "site_energy"
-    PAYLOAD_KEY = "site_energy"
+    MODEL_TYPE = "external_delta_e"
+    LEGACY_MODEL_TYPES = ("site_energy",)
+    PAYLOAD_KEY = "external_delta_e"
 
     def __init__(
         self,
-        compute_fn=None,
-        compute_ref: str | None = None,
-        compute_kwargs: Optional[dict[str, Any]] = None,
+        delta_fn=None,
+        *,
+        delta_ref: str | None = None,
+        delta_kwargs: Optional[dict[str, Any]] = None,
+        energy_fn=None,
+        energy_ref: str | None = None,
+        energy_kwargs: Optional[dict[str, Any]] = None,
         apply_fn=None,
         apply_ref: str | None = None,
         apply_kwargs: Optional[dict[str, Any]] = None,
         runtime: Any = None,
         runtime_ref: str | None = None,
         runtime_kwargs: Optional[dict[str, Any]] = None,
-        site_mapping: Mapping[Any, Any] | Sequence[Any] | None = None,
+        external_sites: Mapping[Any, Any] | Sequence[Any] | None = None,
         state_mapping: Mapping[Any, Any] | Sequence[Any] | None = None,
         state_mapping_by_site: Mapping[Any, Any] | Sequence[Any] | None = None,
         initial_occupation: Sequence[Any] | np.ndarray | None = None,
@@ -117,17 +123,24 @@ class SiteEnergyModel(PropertyModel):
         active_site_order_hash: str | None = None,
         units: str = "eV",
         interaction_cutoff: float | None = None,
-        name: str = "SiteEnergyModel",
+        name: str = "ExternalDeltaEModel",
     ) -> None:
         super().__init__(name=name)
         if interaction_cutoff is not None and not float(interaction_cutoff) > 0:
-            raise ValueError("SiteEnergyModel interaction_cutoff must be positive (Angstrom)")
+            raise ValueError("ExternalDeltaEModel interaction_cutoff must be positive (Angstrom)")
         self.interaction_cutoff = (
             None if interaction_cutoff is None else float(interaction_cutoff)
         )
-        self.compute_fn = compute_fn
-        self.compute_ref = _normalize_optional_ref(compute_ref)
-        self.compute_kwargs = dict(compute_kwargs or {})
+        self.delta_fn = delta_fn
+        self.delta_ref = _normalize_optional_ref(delta_ref)
+        self.delta_kwargs = dict(delta_kwargs or {})
+        self.energy_fn = energy_fn
+        self.energy_ref = _normalize_optional_ref(energy_ref)
+        self.energy_kwargs = dict(energy_kwargs or {})
+        has_delta = self.delta_fn is not None or self.delta_ref is not None
+        has_energy = self.energy_fn is not None or self.energy_ref is not None
+        if has_delta and has_energy:
+            raise ValueError("ExternalDeltaEModel takes delta_fn or energy_fn, not both")
         self.apply_fn = apply_fn
         self.apply_ref = _normalize_optional_ref(apply_ref)
         self.apply_kwargs = dict(apply_kwargs or {})
@@ -135,7 +148,7 @@ class SiteEnergyModel(PropertyModel):
         self.runtime_ref = _normalize_optional_ref(runtime_ref)
         self.runtime_kwargs = dict(runtime_kwargs or {})
         self.external_mapping = ExternalSiteMapping(
-            site_mapping=site_mapping,
+            external_sites=external_sites,
             state_mapping=state_mapping,
             state_mapping_by_site=state_mapping_by_site,
             initial_occupation=initial_occupation,
@@ -153,7 +166,7 @@ class SiteEnergyModel(PropertyModel):
             and normalized_site_order_hash != self.active_site_order.fingerprint
         ):
             raise ValueError(
-                "SiteEnergyModel active_site_order_hash does not match "
+                "ExternalDeltaEModel active_site_order_hash does not match "
                 "the active_site_order fingerprint."
             )
         self.active_site_order_hash = (
@@ -164,8 +177,9 @@ class SiteEnergyModel(PropertyModel):
         self.units = _normalize_energy_units(units)
 
         self.external_occupation: np.ndarray | None = None
-        self._compute_callable = None
-        self._apply_callable = None
+        self._resolved: dict[str, Any] = {}
+        # Energy of the current external occupation (energy_fn only); reset by apply_event.
+        self._energy_before: float | None = None
 
     @property
     def unit_factor_to_mev(self) -> float:
@@ -184,26 +198,31 @@ class SiteEnergyModel(PropertyModel):
             )
         return self.runtime
 
-    def _resolve_compute_fn(self):
-        if self.compute_fn is not None:
-            return self.compute_fn
-        if self._compute_callable is None:
-            if self.compute_ref is None:
-                raise RuntimeError(
-                    "SiteEnergyModel requires compute_fn or compute_ref "
-                    "before compute() can run"
-                )
-            self._compute_callable = resolve_callable_reference(self.compute_ref)
-        return self._compute_callable
-
-    def _resolve_apply_fn(self):
-        if self.apply_fn is not None:
-            return self.apply_fn
-        if self.apply_ref is None:
+    def _resolve_fn(self, kind: str):
+        """The ``delta``, ``energy`` or ``apply`` callable (from ``<kind>_fn`` or ``<kind>_ref``)."""
+        func = getattr(self, f"{kind}_fn")
+        if func is not None:
+            return func
+        ref = getattr(self, f"{kind}_ref")
+        if ref is None:
             return None
-        if self._apply_callable is None:
-            self._apply_callable = resolve_callable_reference(self.apply_ref)
-        return self._apply_callable
+        if kind not in self._resolved:
+            self._resolved[kind] = resolve_callable_reference(ref)
+        return self._resolved[kind]
+
+    def _energy_mode(self) -> bool:
+        if self._resolve_fn("delta") is not None:
+            return False
+        if self._resolve_fn("energy") is not None:
+            return True
+        raise RuntimeError("ExternalDeltaEModel needs delta_fn (or delta_ref) or energy_fn (or energy_ref)")
+
+    def _check_kwargs(self, func, kwargs: dict[str, Any], label: str) -> None:
+        accepted = supported_keyword_names(func)
+        if accepted is not None:
+            unused = sorted(set(kwargs) - accepted)
+            if unused:
+                raise TypeError(f"ExternalDeltaEModel {label} contains keys not accepted by {func}: {unused}")
 
     def initialize_state(self, *, state, event_library=None, settings=None) -> None:
         """Build and validate external occupation caches once."""
@@ -215,6 +234,7 @@ class SiteEnergyModel(PropertyModel):
             occupations
         )
         self._validate_event_mappings(event_library, occupations)
+        self._energy_before = None
         self._resolve_runtime()
 
     def extra_sites(self, event_library):
@@ -226,7 +246,7 @@ class SiteEnergyModel(PropertyModel):
         """
         if self.interaction_cutoff is None:
             warnings.warn(
-                "SiteEnergyModel has no interaction_cutoff, so an event's rate is "
+                "ExternalDeltaEModel has no interaction_cutoff, so an event's rate is "
                 "only updated when its own sites or local environment change. If "
                 "the external energy model reaches beyond the event cutoff, rates "
                 "go stale; set interaction_cutoff (Angstrom) to its largest "
@@ -260,8 +280,8 @@ class SiteEnergyModel(PropertyModel):
             order = ActiveSiteOrder.from_dict(event_library.index_metadata)
         if order is None or not order.has_geometry:
             raise ValueError(
-                "SiteEnergyModel interaction_cutoff needs active-site positions; "
-                "pass active_site_order or use events generated with site_mapping."
+                "ExternalDeltaEModel interaction_cutoff needs active-site positions; "
+                "pass active_site_order or use events generated from a LatticeStructure."
             )
         active_sites = Structure(
             Lattice(order.supercell_lattice),
@@ -283,7 +303,7 @@ class SiteEnergyModel(PropertyModel):
             and normalized.fingerprint != self.active_site_order_hash
         ):
             raise ValueError(
-                "SiteEnergyModel active-site order hash does not "
+                "ExternalDeltaEModel active-site order hash does not "
                 "match the current kMCpy active-site order."
             )
         self.active_site_order = normalized
@@ -294,7 +314,7 @@ class SiteEnergyModel(PropertyModel):
             return
         if self.active_site_order.active_site_count != int(occupation_count):
             raise ValueError(
-                "SiteEnergyModel active-site order contains "
+                "ExternalDeltaEModel active-site order contains "
                 f"{self.active_site_order.active_site_count} active sites, "
                 f"but the simulation state contains {occupation_count} occupations."
             )
@@ -357,7 +377,7 @@ class SiteEnergyModel(PropertyModel):
                 self._changes_from_pre_state(event, occupations)
             except (IndexError, KeyError, ValueError) as exc:
                 raise ValueError(
-                    "SiteEnergyModel occupation mapping is incompatible "
+                    "ExternalDeltaEModel occupation mapping is incompatible "
                     f"with event {event_index}"
                 ) from exc
 
@@ -367,35 +387,51 @@ class SiteEnergyModel(PropertyModel):
         Each event is taken in the direction it would happen from ``state``.
         """
         self._ensure_initialized(state)
-        compute_fn = self._resolve_compute_fn()
-        accepted = supported_keyword_names(compute_fn)
-        if accepted is not None:
-            unused_kwargs = sorted(set(self.compute_kwargs) - accepted)
-            if unused_kwargs:
-                raise TypeError(
-                    "SiteEnergyModel compute_kwargs contains keys not accepted by "
-                    f"{compute_fn}: {unused_kwargs}"
-                )
         runtime = self._resolve_runtime()
         values = np.zeros(len(event_indices), dtype=np.float64)
+        if self._energy_mode():
+            energy_fn = self._resolve_fn("energy")
+            self._check_kwargs(energy_fn, self.energy_kwargs, "energy_kwargs")
+            if self._energy_before is None:
+                self._energy_before = self._energy(energy_fn, runtime, self.external_occupation)
+            for position, event_index in enumerate(event_indices):
+                changes = self._changes_from_pre_state(events[event_index], state.occupations)
+                if not changes:
+                    continue
+                after = self.external_occupation.copy()
+                for change in changes:
+                    after[change.external_site] = change.new_value
+                values[position] = self._energy(energy_fn, runtime, after) - self._energy_before
+            return values * self.unit_factor_to_mev
+
+        delta_fn = self._resolve_fn("delta")
+        self._check_kwargs(delta_fn, self.delta_kwargs, "delta_kwargs")
         for position, event_index in enumerate(event_indices):
             event = events[event_index]
             changes = self._changes_from_pre_state(event, state.occupations)
             if not changes:
                 continue
             raw_value = call_with_supported_keywords(
-                compute_fn,
+                delta_fn,
                 {
                     "runtime": runtime,
                     "external_occupation": self.external_occupation,
                     "changes": changes,
                     "event": event,
                     "state": state,
-                    **self.compute_kwargs,
+                    **self.delta_kwargs,
                 },
             )
             values[position] = _numeric_delta_to_mev(raw_value, self.unit_factor_to_mev)
         return values
+
+    def _energy(self, energy_fn, runtime, occupation: np.ndarray) -> float:
+        """Total energy of an external occupation, in ``units``."""
+        value = call_with_supported_keywords(
+            energy_fn,
+            {"runtime": runtime, "external_occupation": occupation, **self.energy_kwargs},
+        )
+        return _numeric_delta_to_mev(value, 1.0)
 
     def apply_event(self, *, event, state) -> None:
         """Commit one accepted event to the external runtime and cache."""
@@ -404,7 +440,8 @@ class SiteEnergyModel(PropertyModel):
         if not changes:
             return
 
-        apply_fn = self._resolve_apply_fn()
+        self._energy_before = None
+        apply_fn = self._resolve_fn("apply")
         if apply_fn is not None:
             apply_fn(
                 runtime=self._resolve_runtime(),
@@ -423,8 +460,10 @@ class SiteEnergyModel(PropertyModel):
             "@module": self.__class__.__module__,
             "@class": self.__class__.__name__,
             "name": self.name,
-            "compute_ref": self.compute_ref,
-            "compute_kwargs": dict(self.compute_kwargs),
+            "delta_ref": self.delta_ref,
+            "delta_kwargs": dict(self.delta_kwargs),
+            "energy_ref": self.energy_ref,
+            "energy_kwargs": dict(self.energy_kwargs),
             "apply_ref": self.apply_ref,
             "apply_kwargs": dict(self.apply_kwargs),
             "runtime_ref": self.runtime_ref,
@@ -442,18 +481,21 @@ class SiteEnergyModel(PropertyModel):
         }
 
     @classmethod
-    def from_dict(cls, data: dict[str, Any]) -> "SiteEnergyModel":
+    def from_dict(cls, data: dict[str, Any]) -> "ExternalDeltaEModel":
         if not isinstance(data, dict):
-            raise ValueError("SiteEnergyModel payload must be a JSON object")
+            raise ValueError("ExternalDeltaEModel payload must be a JSON object")
         data = cls._unwrap_model_file(data)
         model = cls(
-            compute_ref=data.get("compute_ref"),
-            compute_kwargs=data.get("compute_kwargs"),
+            # compute_ref/compute_kwargs/site_mapping: names before 0.5
+            delta_ref=data.get("delta_ref", data.get("compute_ref")),
+            delta_kwargs=data.get("delta_kwargs", data.get("compute_kwargs")),
+            energy_ref=data.get("energy_ref"),
+            energy_kwargs=data.get("energy_kwargs"),
             apply_ref=data.get("apply_ref"),
             apply_kwargs=data.get("apply_kwargs"),
             runtime_ref=data.get("runtime_ref"),
             runtime_kwargs=data.get("runtime_kwargs"),
-            site_mapping=data.get("site_mapping"),
+            external_sites=data.get("external_sites", data.get("site_mapping")),
             state_mapping=data.get("state_mapping"),
             state_mapping_by_site=data.get("state_mapping_by_site"),
             initial_occupation=data.get("initial_occupation"),
@@ -464,7 +506,7 @@ class SiteEnergyModel(PropertyModel):
             active_site_order_hash=data.get("active_site_order_hash"),
             units=data.get("units", "eV"),
             interaction_cutoff=data.get("interaction_cutoff"),
-            name=data.get("name", "SiteEnergyModel"),
+            name=data.get("name", "ExternalDeltaEModel"),
         )
         stored_external_hash = data.get("external_site_order_hash")
         if (
@@ -472,39 +514,33 @@ class SiteEnergyModel(PropertyModel):
             and str(stored_external_hash) != model.external_site_order_hash
         ):
             raise ValueError(
-                "SiteEnergyModel external_site_order_hash does not "
-                "match its site_mapping/external_size metadata."
+                "ExternalDeltaEModel external_site_order_hash does not "
+                "match its external_sites/external_size metadata."
             )
         return model
 
-    def __str__(self) -> str:
-        return (
-            "SiteEnergyModel("
-            f"compute_ref={self.compute_ref!r}, units={self.units!r})"
-        )
-
     def __repr__(self) -> str:
-        return (
-            "SiteEnergyModel("
-            f"compute_ref={self.compute_ref!r}, runtime_ref={self.runtime_ref!r}, "
-            f"units={self.units!r})"
+        source = (
+            f"delta_ref={self.delta_ref!r}" if self.energy_fn is None and self.energy_ref is None
+            else f"energy_ref={self.energy_ref!r}"
         )
+        return f"ExternalDeltaEModel({source}, runtime_ref={self.runtime_ref!r}, units={self.units!r})"
 
 
-def constant_site_energy_difference(
+def constant_delta_e(
     event=None,
     state=None,
     value: float = 0.0,
     **kwargs,
 ) -> float:
-    """Small helper used by examples/tests to return a constant difference."""
+    """``delta_fn`` that returns ``value`` for every event (for examples and tests)."""
     return float(value)
 
 
 def _normalize_energy_units(units: str) -> str:
     token = str(units).strip()
     if token.lower() not in _UNIT_FACTORS_TO_MEV:
-        raise ValueError("Site-energy-difference units must be 'meV' or 'eV'")
+        raise ValueError("ExternalDeltaEModel units must be 'meV' or 'eV'")
     return "meV" if token.lower() == "mev" else "eV"
 
 
@@ -515,7 +551,7 @@ def _unit_factor_to_mev(units: str) -> float:
 def _numeric_delta_to_mev(value, unit_factor_to_mev: float) -> float:
     if isinstance(value, bool) or not isinstance(value, (int, float, np.number)):
         raise TypeError(
-            "Site-energy-difference callable must return a numeric value"
+            "ExternalDeltaEModel delta_fn/energy_fn must return a number"
         )
     return float(value) * unit_factor_to_mev
 

@@ -7,7 +7,7 @@ from kmcpy.models.lce_barrier_model import LCEBarrierModel
 from kmcpy.models.fitting.fitter import LCEFitter
 from kmcpy.models.rule_barrier_model import RuleBarrierModel
 from kmcpy.models.local_cluster_expansion import LocalClusterExpansion
-from kmcpy.models.site_energy import SiteEnergyModel
+from kmcpy.models.external_delta_e import ExternalDeltaEModel
 from kmcpy.models.base import RateModel
 
 
@@ -70,32 +70,32 @@ def test_local_barrier_model_type_is_inferred_from_model_file(tmp_path: Path):
 
 
 @pytest.mark.unit
-def test_site_energy_model_direct_callable_type_is_inferred_from_model_file(tmp_path: Path):
+def test_external_delta_e_model_direct_callable_type_is_inferred_from_model_file(tmp_path: Path):
     model_file = tmp_path / "direct_site_energy.json"
-    SiteEnergyModel(
-        compute_ref="kmcpy.models.site_energy:constant_site_energy_difference",
-        compute_kwargs={"value": 10.0},
+    ExternalDeltaEModel(
+        delta_ref="kmcpy.models.external_delta_e:constant_delta_e",
+        delta_kwargs={"value": 10.0},
     ).to(str(model_file))
     payload = json.loads(model_file.read_text(encoding="utf-8"))
-    assert payload["@class"] == "SiteEnergyModel"
+    assert payload["@class"] == "ExternalDeltaEModel"
     assert "filetype" not in payload
     model = RateModel.load(model_file)
-    assert isinstance(model, SiteEnergyModel)
+    assert isinstance(model, ExternalDeltaEModel)
 
 
 @pytest.mark.unit
-def test_site_energy_model_mapped_type_is_inferred_from_model_file(tmp_path: Path):
+def test_external_delta_e_model_mapped_type_is_inferred_from_model_file(tmp_path: Path):
     model_file = tmp_path / "site_energy_with_mapping.json"
-    SiteEnergyModel(
-        compute_ref="tests.test_site_energy_models:smol_runtime_delta",
-        compute_kwargs={"coefficients": [1.0]},
+    ExternalDeltaEModel(
+        delta_ref="tests.test_external_delta_e_model:smol_runtime_delta",
+        delta_kwargs={"coefficients": [1.0]},
         state_mapping={0: 0, 1: 1},
     ).to(str(model_file))
     payload = json.loads(model_file.read_text(encoding="utf-8"))
-    assert payload["@class"] == "SiteEnergyModel"
+    assert payload["@class"] == "ExternalDeltaEModel"
     assert "filetype" not in payload
     model = RateModel.load(model_file)
-    assert isinstance(model, SiteEnergyModel)
+    assert isinstance(model, ExternalDeltaEModel)
 
 
 @pytest.mark.unit

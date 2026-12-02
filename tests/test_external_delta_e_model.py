@@ -6,7 +6,7 @@ from kmcpy.event import HopEvent
 from kmcpy.models.base import PropertyModel, RateModel
 from kmcpy.models.lce_barrier_model import LCEBarrierModel
 from kmcpy.models.local_cluster_expansion import LocalClusterExpansion
-from kmcpy.models.site_energy import SiteEnergyModel
+from kmcpy.models.external_delta_e import ExternalDeltaEModel
 from kmcpy.simulator.engine import KMCEngine
 from kmcpy.simulator.rate_sums import RateSums
 from kmcpy.simulator.settings import SimulationSettings
@@ -195,11 +195,11 @@ def test_a_delta_e_lce_gives_the_energy_change_for_the_events_direction():
 
 
 @pytest.mark.unit
-def test_site_energy_model_converts_ev_to_mev(hop_event):
-    model = SiteEnergyModel(
-        compute_ref="kmcpy.models.site_energy:constant_site_energy_difference",
+def test_external_delta_e_model_converts_ev_to_mev(hop_event):
+    model = ExternalDeltaEModel(
+        delta_ref="kmcpy.models.external_delta_e:constant_delta_e",
         units="eV",
-        compute_kwargs={"value": 0.04},
+        delta_kwargs={"value": 0.04},
     )
 
     delta = model.predict(events=[hop_event], event_indices=[0], state=make_state([0, 1]))[0]
@@ -208,17 +208,67 @@ def test_site_energy_model_converts_ev_to_mev(hop_event):
 
 
 @pytest.mark.unit
-def test_site_energy_model_roundtrip_keeps_callable(hop_event):
-    model = SiteEnergyModel(
-        compute_ref="kmcpy.models.site_energy:constant_site_energy_difference",
+def test_external_delta_e_model_roundtrip_keeps_callable(hop_event):
+    model = ExternalDeltaEModel(
+        delta_ref="kmcpy.models.external_delta_e:constant_delta_e",
         units="meV",
-        compute_kwargs={"value": 35.0},
+        delta_kwargs={"value": 35.0},
     )
 
-    reloaded = SiteEnergyModel.from_dict(model.as_dict())
+    reloaded = ExternalDeltaEModel.from_dict(model.as_dict())
 
     assert reloaded.as_dict() == model.as_dict()
     assert reloaded.predict(events=[hop_event], event_indices=[0], state=make_state([0, 1]))[0] == 35.0
+
+
+@pytest.mark.unit
+def test_energy_fn_gives_the_energy_after_minus_before(hop_event):
+    calls = []
+
+    def total_energy(external_occupation):
+        calls.append(external_occupation.copy())
+        return float(np.dot(external_occupation, [0.010, 0.025]))  # eV
+
+    model = ExternalDeltaEModel(energy_fn=total_energy)
+    state = make_state([1, 0])
+    model.initialize_state(state=state)
+    assert np.isclose(model.predict(events=[hop_event], event_indices=[0], state=state)[0], 15.0)
+    # The energy before is cached: one evaluation per prediction afterwards.
+    model.predict(events=[hop_event], event_indices=[0], state=state)
+    assert len(calls) == 3
+
+    state.apply_event(hop_event, 0.0)
+    model.apply_event(event=hop_event, state=state)
+    assert np.isclose(model.predict(events=[hop_event], event_indices=[0], state=state)[0], -15.0)
+
+
+@pytest.mark.unit
+def test_delta_fn_and_energy_fn_are_exclusive():
+    with pytest.raises(ValueError, match="not both"):
+        ExternalDeltaEModel(delta_fn=lambda changes: 0.0, energy_fn=lambda external_occupation: 0.0)
+
+
+@pytest.mark.unit
+def test_a_site_energy_model_file_from_before_0_5_loads(hop_event, tmp_path):
+    from monty.serialization import dumpfn
+
+    old = {
+        "@module": "kmcpy.models.site_energy",
+        "@class": "SiteEnergyModel",
+        "name": "SiteEnergyModel",
+        "compute_ref": "kmcpy.models.site_energy:constant_site_energy_difference",
+        "compute_kwargs": {"value": 0.02},
+        "site_mapping": {"0": 1, "1": 0},
+        "units": "eV",
+    }
+    dumpfn(old, tmp_path / "payload.json")
+    dumpfn({"filetype": "kmcpy.model_file", "model_type": "site_energy", "site_energy": old}, tmp_path / "envelope.json")
+    for name in ("payload.json", "envelope.json"):
+        model = RateModel.load(tmp_path / name)
+        assert isinstance(model, ExternalDeltaEModel)
+        assert model.delta_kwargs == {"value": 0.02}
+        assert model.external_mapping.external_sites == {0: 1, 1: 0}
+        assert model.predict(events=[hop_event], event_indices=[0], state=make_state([1, 0]))[0] == 20.0
 
 
 @pytest.mark.unit
@@ -257,13 +307,13 @@ def test_engine_update_commits_model_hook_after_state_update(hop_event):
 
 
 @pytest.mark.unit
-def test_site_energy_model_uses_cached_occupation_and_local_flips(hop_event):
+def test_external_delta_e_model_uses_cached_occupation_and_local_flips(hop_event):
     processor = FakeSmolProcessor()
-    model = SiteEnergyModel(
+    model = ExternalDeltaEModel(
         runtime=processor,
-        compute_fn=smol_runtime_delta,
-        compute_kwargs={"coefficients": np.array([0.5])},
-        site_mapping={0: 2, 1: 4},
+        delta_fn=smol_runtime_delta,
+        delta_kwargs={"coefficients": np.array([0.5])},
+        external_sites={0: 2, 1: 4},
         state_mapping_by_site={
             0: {0: 10, 1: 20},
             1: {0: 100, 1: 200},
@@ -279,7 +329,7 @@ def test_site_energy_model_uses_cached_occupation_and_local_flips(hop_event):
     assert model.external_mapping.state_lookup_by_site is not None
 
     # Runtime evaluation should use cached lookup arrays, not mapping dicts.
-    model.external_mapping.site_mapping = {}
+    model.external_mapping.external_sites = {}
     model.external_mapping.state_mapping_by_site = {}
     delta = model.predict(events=[hop_event], event_indices=[0], state=state)[0]
 
@@ -306,18 +356,18 @@ def test_site_energy_model_uses_cached_occupation_and_local_flips(hop_event):
 
 
 @pytest.mark.unit
-def test_site_energy_model_records_site_order_hashes(hop_event):
+def test_external_delta_e_model_records_site_order_hashes(hop_event):
     active_site_order = _active_site_order()
-    model = SiteEnergyModel(
-        compute_fn=smol_runtime_delta,
-        compute_kwargs={"coefficients": np.array([1.0])},
-        site_mapping={0: 4, 1: 2},
+    model = ExternalDeltaEModel(
+        delta_fn=smol_runtime_delta,
+        delta_kwargs={"coefficients": np.array([1.0])},
+        external_sites={0: 4, 1: 2},
         active_site_order=active_site_order,
         external_size=5,
     )
 
     payload = model.as_dict()
-    reloaded = SiteEnergyModel.from_dict(payload)
+    reloaded = ExternalDeltaEModel.from_dict(payload)
 
     assert payload["active_site_order"]["fingerprint"] == active_site_order.fingerprint
     assert payload["active_site_order_hash"] == active_site_order.fingerprint
@@ -327,12 +377,12 @@ def test_site_energy_model_records_site_order_hashes(hop_event):
 
 
 @pytest.mark.unit
-def test_site_energy_model_rejects_wrong_active_site_order(hop_event):
+def test_external_delta_e_model_rejects_wrong_active_site_order(hop_event):
     active_site_order = _active_site_order()
-    model = SiteEnergyModel(
-        compute_fn=smol_runtime_delta,
-        compute_kwargs={"coefficients": np.array([1.0])},
-        site_mapping={0: 0, 1: 1},
+    model = ExternalDeltaEModel(
+        delta_fn=smol_runtime_delta,
+        delta_kwargs={"coefficients": np.array([1.0])},
+        external_sites={0: 0, 1: 1},
         active_site_order=active_site_order,
     )
 
@@ -341,13 +391,13 @@ def test_site_energy_model_rejects_wrong_active_site_order(hop_event):
 
 
 @pytest.mark.unit
-def test_composite_lce_forwards_active_site_order_to_site_energy_model(hop_event):
+def test_composite_lce_forwards_active_site_order_to_external_delta_e_model(hop_event):
     state = make_state([0, 1])
     active_site_order = state.lattice_structure.active_site_order
-    delta_e_model = SiteEnergyModel(
-        compute_fn=smol_runtime_delta,
-        compute_kwargs={"coefficients": np.array([1.0])},
-        site_mapping={0: 0, 1: 1},
+    delta_e_model = ExternalDeltaEModel(
+        delta_fn=smol_runtime_delta,
+        delta_kwargs={"coefficients": np.array([1.0])},
+        external_sites={0: 0, 1: 1},
         active_site_order=None,
     )
     model = LCEBarrierModel(kra_model=FixedLCE(200.0), delta_e_model=delta_e_model)
@@ -358,13 +408,13 @@ def test_composite_lce_forwards_active_site_order_to_site_energy_model(hop_event
 
 
 @pytest.mark.unit
-def test_site_energy_model_can_commit_runtime_object(hop_event):
+def test_external_delta_e_model_can_commit_runtime_object(hop_event):
     evaluator = FakeCleaseEvaluator(energy=5.0, proposed_delta=0.025)
-    model = SiteEnergyModel(
+    model = ExternalDeltaEModel(
         runtime=evaluator,
-        compute_fn=clease_runtime_delta,
+        delta_fn=clease_runtime_delta,
         apply_fn=clease_runtime_apply,
-        site_mapping={0: 3, 1: 5},
+        external_sites={0: 3, 1: 5},
         state_mapping={0: "Li", 1: "X"},
         external_size=6,
         units="eV",
@@ -397,23 +447,23 @@ def test_site_energy_model_can_commit_runtime_object(hop_event):
 
 
 @pytest.mark.unit
-def test_site_energy_model_validates_site_mapping_coverage(hop_event):
-    model = SiteEnergyModel(
-        compute_fn=smol_runtime_delta,
-        compute_kwargs={"coefficients": np.array([1.0])},
-        site_mapping={0: 2},
+def test_external_delta_e_model_validates_external_sites_coverage(hop_event):
+    model = ExternalDeltaEModel(
+        delta_fn=smol_runtime_delta,
+        delta_kwargs={"coefficients": np.array([1.0])},
+        external_sites={0: 2},
         external_size=3,
     )
 
-    with pytest.raises(ValueError, match="site_mapping does not cover"):
+    with pytest.raises(ValueError, match="external_sites does not cover"):
         model.initialize_state(state=make_state([0, 1]))
 
 
 @pytest.mark.unit
-def test_site_energy_model_validates_event_state_mappings(hop_event):
-    model = SiteEnergyModel(
-        compute_fn=smol_runtime_delta,
-        compute_kwargs={"coefficients": np.array([1.0])},
+def test_external_delta_e_model_validates_event_state_mappings(hop_event):
+    model = ExternalDeltaEModel(
+        delta_fn=smol_runtime_delta,
+        delta_kwargs={"coefficients": np.array([1.0])},
         state_mapping_by_site={
             0: {0: 10},
             1: {1: 20},
@@ -429,9 +479,9 @@ def test_site_energy_model_validates_event_state_mappings(hop_event):
 
 @pytest.mark.unit
 def test_string_initial_occupation_is_widened_for_mapped_labels(hop_event):
-    model = SiteEnergyModel(
-        compute_fn=lambda changes: 0.0,
-        site_mapping=[0, 2],
+    model = ExternalDeltaEModel(
+        delta_fn=lambda changes: 0.0,
+        external_sites=[0, 2],
         state_mapping={0: "Na", 1: "Vacancy"},
         initial_occupation=["O", "O", "O"],
     )
@@ -463,9 +513,9 @@ def _chain_event_lib():
 
 
 @pytest.mark.unit
-def test_site_energy_model_interaction_cutoff_widens_rate_sites():
+def test_external_delta_e_model_interaction_cutoff_widens_rate_sites():
     event_lib = _chain_event_lib()
-    model = SiteEnergyModel(compute_fn=lambda event: 0.0, interaction_cutoff=2.5)
+    model = ExternalDeltaEModel(delta_fn=lambda event: 0.0, interaction_cutoff=2.5)
 
     extra_sites = model.extra_sites(event_lib)
 
@@ -474,15 +524,15 @@ def test_site_energy_model_interaction_cutoff_widens_rate_sites():
     # The (3, 4) hop reads site 1, so it is updated after the (0, 1) hop.
     event_lib.generate_event_dependencies(extra_sites)
     assert event_lib.get_dependent_events(0) == [0, 1]
-    assert SiteEnergyModel.from_dict(model.as_dict()).interaction_cutoff == 2.5
+    assert ExternalDeltaEModel.from_dict(model.as_dict()).interaction_cutoff == 2.5
 
 
 @pytest.mark.unit
-def test_site_energy_model_without_interaction_cutoff_warns_and_keeps_event_sites():
+def test_external_delta_e_model_without_interaction_cutoff_warns_and_keeps_event_sites():
     event_lib = _chain_event_lib()
     composite = LCEBarrierModel(
         kra_model=FixedLCE(200.0),
-        delta_e_model=SiteEnergyModel(compute_fn=lambda event: 0.0),
+        delta_e_model=ExternalDeltaEModel(delta_fn=lambda event: 0.0),
     )
 
     with pytest.warns(UserWarning, match="interaction_cutoff"):
@@ -494,6 +544,6 @@ def test_site_energy_model_without_interaction_cutoff_warns_and_keeps_event_site
 
 
 @pytest.mark.unit
-def test_site_energy_model_interaction_cutoff_must_be_positive():
+def test_external_delta_e_model_interaction_cutoff_must_be_positive():
     with pytest.raises(ValueError, match="positive"):
-        SiteEnergyModel(compute_fn=lambda event: 0.0, interaction_cutoff=0.0)
+        ExternalDeltaEModel(delta_fn=lambda event: 0.0, interaction_cutoff=0.0)

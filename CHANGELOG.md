@@ -136,9 +136,20 @@ one HDF5 file during the run. Runs can record their trajectory.
   before 0.5 loads with `target="kra"` when loaded on its own; set
   `model.target = "delta_e"` (inside an `LCEBarrierModel` file it is set
   for you).
+- `SiteEnergyModel` is `ExternalDeltaEModel` (model type `external_delta_e`,
+  module `kmcpy.models.external_delta_e`). `compute_fn` / `compute_ref` /
+  `compute_kwargs` are `delta_fn` / `delta_ref` / `delta_kwargs`, and
+  `site_mapping=` is `external_sites=` (also on `ExternalSiteMapping`).
+  Arguments after `delta_fn` are keyword-only. Model files from before still
+  load, as does the `constant_site_energy_difference` reference (now
+  `constant_delta_e`).
 
 ### New features
 
+- `ExternalDeltaEModel(energy_fn=...)` takes a function that gives the total
+  energy of an external occupation; kMCpy subtracts the energy before the hop
+  (cached until the next accepted event). Slower than `delta_fn`, but works
+  with codes that only give total energies.
 - Trajectories: `trajectory_keyframe_interval` stores the full occupation
   every that many steps; `trajectory_events=True` also logs the event and
   time of every step (int32 + float64 per step), so

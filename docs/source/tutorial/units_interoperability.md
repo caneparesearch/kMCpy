@@ -38,7 +38,7 @@ are in meV. If the LCE is used as a `kra_model`, the fitted target is `E_KRA`.
 If it is used as a `delta_e_model`, the fitted target is the site-energy-difference
 contribution expected by the composite model.
 
-[`SiteEnergyModel`][kmcpy.models.site_energy.SiteEnergyModel] can accept external values in
+[`ExternalDeltaEModel`][kmcpy.models.external_delta_e.ExternalDeltaEModel] can accept external values in
 `eV` or `meV` through its `units` argument and converts them to meV for kMCpy.
 
 ## Differences From Other Codes
@@ -64,5 +64,5 @@ For site-energy-difference adapters, kMCpy precomputes site and state mappings
 once before the run. During the kMC loop, it passes only the changed endpoints
 to the external callable.
 
-See [Use site-energy-difference models](../howto/external_site_energy.md) for
+See [Use energy changes from external codes](../howto/external_site_energy.md) for
 mapped external-code examples.

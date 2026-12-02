@@ -1,6 +1,6 @@
 """Helpers for user-supplied callables: import references and keyword support.
 
-KMC property callbacks and ``SiteEnergyModel`` compute/apply functions can be
+KMC property callbacks and ``ExternalDeltaEModel`` delta/energy/apply functions can be
 given as ``"package.module:function"`` strings and may accept only a subset of
 the keyword arguments kMCpy offers.
 """
@@ -13,8 +13,16 @@ import inspect
 from typing import Any, Callable, Mapping
 
 
+# kMCpy callables renamed in 0.5: references from before still resolve.
+RENAMED_REFERENCES = {
+    "kmcpy.models.site_energy:constant_site_energy_difference": "kmcpy.models.external_delta_e:constant_delta_e",
+    "kmcpy.models.site_energy.constant_site_energy_difference": "kmcpy.models.external_delta_e:constant_delta_e",
+}
+
+
 def resolve_callable_reference(callable_ref: str) -> Callable[..., Any]:
     """Resolve ``package.module:function`` or ``package.module.function``."""
+    callable_ref = RENAMED_REFERENCES.get(callable_ref, callable_ref)
     if ":" in callable_ref:
         module_path, attr_path = callable_ref.split(":", 1)
     else:

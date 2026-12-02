@@ -8,8 +8,8 @@ before preparing the final simulation input.
 |---|---|---|
 | [`RuleBarrierModel`][kmcpy.models.rule_barrier_model.RuleBarrierModel] | Barriers can be written as explicit local rules. | Constants, count rules, wildcard rules, or exact local environments. |
 | [`LocalClusterExpansion`][kmcpy.models.local_cluster_expansion.LocalClusterExpansion] | A local scalar should be fitted from local-environment data. | A reference local lattice, cluster cutoffs, and fitted coefficients from NEB or other target data. |
-| [`LCEBarrierModel`][kmcpy.models.lce_barrier_model.LCEBarrierModel] | You have one model for `E_KRA` and optionally another model for site-energy differences. | A fitted KRA model and optional site-energy-difference model. |
-| [`SiteEnergyModel`][kmcpy.models.site_energy.SiteEnergyModel] | A callable or external code supplies site-energy differences. | A runtime object or callable plus site/state mappings. |
+| [`LCEBarrierModel`][kmcpy.models.lce_barrier_model.LCEBarrierModel] | You have one model for `E_KRA` and optionally another for the energy change ΔE of a hop. | A fitted KRA model and an optional ΔE model. |
+| [`ExternalDeltaEModel`][kmcpy.models.external_delta_e.ExternalDeltaEModel] | A callable or external code supplies ΔE. | A runtime object or callable plus site/state mappings. |
 
 ## Local Barrier Branch
 
@@ -72,7 +72,7 @@ For exact-match tables, wildcard patterns, and more rule examples, see
 
 Use a local cluster expansion (LCE) when barriers should be fitted to NEB
 calculations. A `LCEBarrierModel` holds two LCEs on the same local
-environment: one for `E_KRA` and one for the site-energy change of a hop. The
+environment: one for `E_KRA` and one for the energy change ΔE of a hop. The
 effective barrier of a hop is
 
 $$
@@ -87,7 +87,7 @@ then [fit](lce_fitting.md). Three objects are involved:
 - `LocalClusterSpace`: those sites plus the clusters and cluster functions on
   them, i.e. the basis set; it predicts nothing;
 - `LocalClusterExpansion`: a cluster space plus fitted coefficients, i.e. a
-  barrier model. `LCEBarrierModel` holds two of them (KRA and site energy),
+  barrier model. `LCEBarrierModel` holds two of them (KRA and ΔE),
   sharing one cluster space.
 
 ```python
@@ -129,7 +129,7 @@ The arguments:
   size in angstrom; sizes not listed are not used. Point clusters are always
   included. `{"kra": {...}, "site": {...}}` gives the two parts different
   clusters.
-- `site_energy=False`: build only the KRA part (no site-energy term).
+- `delta_e=False`: build only the KRA part (no ΔE term).
 
 The model records its hop and local environment. It lists NEB configurations
 for that hop (`model.endpoint_pairs(...)`) and generates matching events, so
@@ -158,7 +158,7 @@ the hop maps one onto the other. A hop has less symmetry than a site, so a
 hop-centered model usually has more cluster functions; keep
 `cluster_cutoffs` small. For a hop between two sites of the same kind (for
 example Li-Li in LiCoO2), reversing the hop is a symmetry too: the fit keeps
-the KRA unchanged and the site-energy change opposite under reversal.
+the KRA unchanged and ΔE opposite under reversal.
 
 NEB entries are read the same way: kMCpy places the environment on the
 midpoint of the moving atom's path, turned to match its direction. The
@@ -180,7 +180,7 @@ cluster-orbit features, and `alpha_j` are fitted coefficients (ECIs).
 ### Assemble Parts Yourself
 
 `LCEBarrierModel(kra_model=..., delta_e_model=...)` combines separately built
-models, for example with your own cluster space or a non-LCE site-energy
+models, for example with your own cluster space or a non-LCE ΔE
 model. `delta_e_model` may be omitted.
 
 ```python
@@ -194,7 +194,7 @@ kra = LocalClusterExpansion(space)                       # target="kra" (default
 delta_e = LocalClusterExpansion(space, target="delta_e")
 model = kmcpy.LCEBarrierModel(kra_model=kra, delta_e_model=delta_e)
 ```
-An LCE with `target="delta_e"` returns the site-energy change for the event's
+An LCE with `target="delta_e"` returns the energy change ΔE for the event's
 current direction: its features describe the canonical orientation (from the
 first to the second site), and the prediction changes sign when the hop runs
 the other way. `LCEBarrierModel` checks that each part has the right target.
@@ -203,10 +203,10 @@ A `delta_e` LCE saved before 0.5 loads with `target="kra"`; set
 
 ## External Site-Energy Models
 
-Use `SiteEnergyModel` when an external runtime, such as a cluster-expansion
-evaluator, supplies only the site-energy difference. kMCpy initializes the
+Use `ExternalDeltaEModel` when an external runtime, such as a cluster-expansion
+evaluator, supplies only ΔE. kMCpy initializes the
 external occupation once, precomputes array-backed site/state mappings, and then
 passes only the changed endpoints to the callable for each proposed event.
 
-See [Use site-energy-difference models](../howto/external_site_energy.md) for
+See [Use energy changes from external codes](../howto/external_site_energy.md) for
 the external-code workflow.

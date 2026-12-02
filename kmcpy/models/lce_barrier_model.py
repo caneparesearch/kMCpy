@@ -49,7 +49,7 @@ class LCEBarrierModel(BarrierModel):
     ``delta_e_model`` gives ``Delta E = E_after_hop - E_before_hop`` in meV,
     for the direction each event would happen from the current occupation
     (a ``LocalClusterExpansion`` with ``target="delta_e"``, or e.g. a
-    ``SiteEnergyModel``). Rates follow from ``BarrierModel``.
+    ``ExternalDeltaEModel``). Rates follow from ``BarrierModel``.
 
     Example::
 
