@@ -74,8 +74,8 @@ one HDF5 file during the run. Runs can record their trajectory.
 - NEB endpoint pairs on sites with more than two allowed species leave the
   destination site empty (its vacancy) instead of putting the second
   allowed species there.
-- `atommatch` is now a required dependency (it was the optional
-  `kmcpy[atommatch]` extra), and `LocalClusterSpace.check_cell` is removed.
+- `atommatch` (0.3.1 or later) is now a required dependency (it was the
+  optional `kmcpy[atommatch]` extra), and `LocalClusterSpace.check_cell` is removed.
 
 ### New features
 
@@ -138,11 +138,14 @@ one HDF5 file during the run. Runs can record their trajectory.
   `feature_version: 2`; loading a multicomponent model built before 0.5 warns
   that it should be rebuilt and refitted.
 - NEB entries are placed on the lattice before their local environments are
-  read (`LocalClusterSpace.match_neb_entry`, model fitting). The atoms on
-  fixed sites are matched to the model's unit cell with `atommatch`, which
-  gives the supercell (any, including non-diagonal ones), the turn and the
-  origin shift of the NEB cell, and every atom is moved to its lattice site
-  (`kmcpy.structure.alignment.CellAlignment`). Before, the environment was
+  read (`LocalClusterSpace.match_neb_entry`, model fitting). A cell built
+  from the lattice is used as it is; any other cell is matched to the
+  model's unit cell, with its allowed species and vacancies, by
+  `atommatch` (`Matcher.get_occupation`), which gives the supercell (any,
+  including non-diagonal ones), the turn and the origin shift of the NEB
+  cell. Every atom is then moved to its lattice site
+  (`kmcpy.structure.alignment.CellAlignment`); the cell may be strained by
+  up to 5%. Before, the environment was
   read straight from the relaxed endpoint: a neighbor more than 1 Angstrom
   from its site was read as a vacancy without an error (1 of 16 hop
   entries with typical relaxations in a NASICON test), and turned or

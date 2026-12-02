@@ -7,11 +7,12 @@ its lattice site, in the lattice's orientation. Reading an NEB endpoint this
 way removes relaxation, strain and rotation before its local environment is
 read, so no displacement can make an atom look like a vacancy.
 
-The alignment comes from matching the atoms on fixed sites (the framework)
-with ``atommatch``. When the framework is symmetric, any of its symmetry
-operations may be returned; that is fine wherever the result is read through
-crystal-symmetric features (as local cluster expansions are), but it does not
-recover a particular orientation of the cell.
+A cell built from the lattice keeps its orientation. Any other cell is
+matched to the lattice with ``atommatch``, which returns one of the
+lattice's symmetry operations when several fit equally well: the structure
+is then read as one of its symmetry-equivalent configurations. That is fine
+wherever the result is read through crystal-symmetric features (as local
+cluster expansions are), but it does not recover a particular orientation.
 """
 
 from __future__ import annotations
@@ -21,17 +22,18 @@ from typing import TYPE_CHECKING
 
 import atommatch
 import numpy as np
-from pymatgen.core import Lattice, Structure
+from pymatgen.core import Composition, Lattice, Structure
 
-from kmcpy.structure.sites import ATOM_SITE_TOLERANCE, assign_atoms_to_sites
+from kmcpy.structure.sites import ATOM_SITE_TOLERANCE, CELL_TOLERANCE, assign_atoms_to_sites
 from kmcpy.structure.species import species_label
 
 if TYPE_CHECKING:
     from kmcpy.structure.lattice_structure import LatticeStructure
 
-#: atommatch tolerances for the framework: lattice lengths within 20%, angles
-#: within 5 degrees, framework atoms within 0.3 of the mean atomic spacing.
-FRAMEWORK_MATCH = dict(ltol=0.2, stol=0.3, angle_tol=5.0, primitive_cell=False, scale=False)
+#: atommatch tolerances for matching a structure to the lattice: lattice
+#: lengths within 20%, angles within 5 degrees (atoms within
+#: ``ATOM_SITE_TOLERANCE`` of their sites).
+LATTICE_MATCH = dict(ltol=0.2, angle_tol=5.0)
 
 
 @dataclass(frozen=True)
@@ -53,45 +55,51 @@ class CellAlignment:
         """Align ``structure`` (a configuration of some supercell of the lattice) to the lattice.
 
         A cell built from the lattice (whole-number cell vectors, same origin,
-        within the strain of ``assign_atoms_to_sites``) is used as it is.
-        Otherwise the atoms on fixed sites are matched with ``atommatch``, so
-        the cell may be any supercell, turned, strained, and shifted. A
-        lattice without fixed sites has nothing to match: its structures must
-        then be in the lattice's orientation and origin.
+        within the strain of ``assign_atoms_to_sites``) is used as it is, so
+        such a structure keeps its orientation. Otherwise every atom is
+        matched to the lattice's unit cell, with its allowed species and
+        vacancies, by ``atommatch.Matcher.get_occupation``: the cell may then
+        be any supercell, turned, strained, and shifted.
         """
         template = lattice_structure.template_structure
-        framework = _framework_species(lattice_structure)
         supercell = np.round(structure.lattice.matrix @ np.linalg.inv(template.lattice.matrix)).astype(int)
         if round(abs(np.linalg.det(supercell))) >= 1:
             direct = cls(lattice_structure, supercell, np.zeros(3))
-            if not framework:
-                return direct
             try:
                 direct.ideal_structure(structure)
                 return direct
             except ValueError:
                 pass
-        elif not framework:
-            raise ValueError("The structure's cell is not a supercell of the lattice's cell.")
 
-        unit = Structure.from_sites([site for site in template if species_label(site.specie) in framework])
-        atoms = [site for site in structure if species_label(site.specie) in framework]
-        if atoms and len(atoms) % len(unit) == 0:
-            transformation = atommatch.Matcher(**FRAMEWORK_MATCH).get_transformation(
-                Structure.from_sites(atoms), unit
-            )
-            if transformation is not None:
-                return cls(
-                    lattice_structure,
-                    np.asarray(transformation.supercell_matrix, dtype=int),
-                    np.asarray(transformation.translation, dtype=float),
-                )
+        reference = disordered_unit_cell(lattice_structure)
+        spacing = (reference.volume / len(reference)) ** (1 / 3)
+        matcher = atommatch.Matcher(stol=ATOM_SITE_TOLERANCE / spacing, **LATTICE_MATCH)
+        found = matcher.get_occupation(structure, reference)
+        if found is not None and found.supercell_matrix is not None:
+            matrix = np.asarray(found.supercell_matrix, dtype=int)
+            # Ideal site j is at (y[site_index[j]] + n_j) @ inv(S) + t in the structure's cell.
+            offsets = found.site_coords @ matrix - reference.frac_coords[found.site_index]
+            shift = offsets[0]
+            alignment = cls(lattice_structure, matrix, shift @ np.linalg.inv(matrix))
+            if (
+                np.allclose(offsets - shift, np.round(offsets - shift), atol=1e-6)
+                and alignment.cell_strain(structure) <= CELL_TOLERANCE
+            ):
+                return alignment
         raise ValueError(
-            f"The atoms on fixed sites ({', '.join(sorted(framework))}) of the structure "
-            f"(a, b, c = {np.round(structure.lattice.abc, 2).tolist()} Angstrom) do not match "
-            "those of any supercell of the lattice: it is not a configuration of this "
+            f"The structure (a, b, c = {np.round(structure.lattice.abc, 2).tolist()} Angstrom) "
+            "does not match any supercell of the lattice: it is not a configuration of this "
             "lattice, or relaxed too far from it."
         )
+
+    def ideal_cell(self) -> Lattice:
+        """The supercell of the lattice that the structure's cell is, in the lattice's orientation."""
+        return Lattice(self.supercell_matrix @ self.lattice_structure.template_structure.lattice.matrix)
+
+    def cell_strain(self, structure: Structure) -> float:
+        """Largest principal strain from ``ideal_cell()`` to ``structure``'s cell (a turn is no strain)."""
+        deformation = np.linalg.solve(self.ideal_cell().matrix, structure.lattice.matrix)
+        return float(np.abs(np.linalg.svd(deformation, compute_uv=False) - 1).max())
 
     def ideal_structure(self, structure: Structure, tol: float | None = None) -> Structure:
         """``structure`` with every atom on its lattice site, in the lattice's orientation.
@@ -99,7 +107,8 @@ class CellAlignment:
         Atoms keep their order. Each goes to the nearest site that allows its
         species within ``tol`` Angstrom (default 1), with the checks of
         ``kmcpy.structure.sites.assign_atoms_to_sites``: an atom between two
-        sites, two atoms on one site, or an atom on no site raises.
+        sites, two atoms on one site, or an atom on no site raises, and so
+        does a cell strained by more than 5% from ``ideal_cell()``.
         """
         template = self.lattice_structure.template_structure.copy()
         template.add_site_property("_kmcpy_template_index", list(range(len(template))))
@@ -107,8 +116,15 @@ class CellAlignment:
         supercell.make_supercell(self.supercell_matrix)
         labels = _allowed_labels(self.lattice_structure)
         site_species = [labels[int(index)] for index in supercell.site_properties["_kmcpy_template_index"]]
-        # The structure's fractional coordinates in the ideal cell: strain and rotation are gone.
+        # The cell may be turned, but not strained by more than CELL_TOLERANCE.
         cell = Lattice(supercell.lattice.matrix)
+        if self.cell_strain(structure) > CELL_TOLERANCE:
+            raise ValueError(
+                f"The structure's cell (a, b, c = {np.round(structure.lattice.abc, 2).tolist()} Angstrom) "
+                f"is not this supercell of the lattice (a, b, c = {np.round(cell.abc, 2).tolist()}) "
+                f"within {CELL_TOLERANCE:.0%}, in any orientation."
+            )
+        # The structure's fractional coordinates in the ideal cell: strain and rotation are gone.
         placed = Structure(cell, structure.species, structure.frac_coords - self.translation)
         site_of_atom = assign_atoms_to_sites(
             placed,
@@ -128,9 +144,16 @@ def _allowed_labels(lattice_structure: "LatticeStructure") -> list[tuple[str, ..
     ]
 
 
-def _framework_species(lattice_structure: "LatticeStructure") -> set[str]:
-    """Labels of the species found only on fixed sites (one allowed species)."""
-    fixed, variable = set(), set()
+def disordered_unit_cell(lattice_structure: "LatticeStructure") -> Structure:
+    """The unit cell with each site's allowed species as a partial occupancy.
+
+    A site that allows a vacancy has a total occupancy of 1/2; the
+    occupancies say only which species a site takes, not how often.
+    """
+    template = lattice_structure.template_structure
+    species = []
     for labels in _allowed_labels(lattice_structure):
-        (fixed if len(set(labels)) == 1 else variable).update(labels)
-    return fixed - variable
+        real = [label for label in labels if label != "X"]
+        weight = (0.5 if len(real) < len(labels) else 1.0) / len(real)
+        species.append(Composition({label: weight for label in real}))
+    return Structure(template.lattice, species, template.frac_coords)

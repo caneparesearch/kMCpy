@@ -10,18 +10,19 @@ which was removed in 0.4.0.
 `model.fit(entries)` places each `NEBEntry` on the lattice, then reads the
 local environment around the hop.
 
-- **Placing on the lattice**: the atoms of species that only occupy fixed
-  sites (e.g. the framework Zr and O of NASICON) are matched to the model's
-  unit cell (`unit_cell` in the model file) with `atommatch`. This gives
+- **Placing on the lattice**: a cell made from the lattice (e.g. with
+  `make_supercell`, then relaxed) is used as it is. Any other cell is
+  matched to the model's unit cell (`unit_cell` in the model file), with
+  each site's allowed species and vacancies, by `atommatch`. This gives
   the supercell of the NEB cell (any, including non-diagonal ones), its
-  turn and its origin shift; a cell made from the lattice is recognized
-  without matching. Every atom of both endpoints is then moved to its
+  turn and its origin shift. The cell may be strained by up to 5%. Every atom of both endpoints is then moved to its
   lattice site (`kmcpy.structure.alignment.CellAlignment`), so relaxation
   does not change what is read. An atom more than 1 angstrom from every
   site that allows it, between two sites, or of a species the lattice does
-  not have is an error, as is a framework that matches no supercell of the
-  lattice. A lattice without such fixed species has nothing to match: its
-  NEB cells must keep the lattice's orientation and origin. Models built
+  not have is an error, as is a structure that matches no supercell of the
+  lattice. When the lattice is symmetric, a turned cell is read as one of
+  its symmetry-equivalent configurations, which have the same features.
+  Models built
   before kMCpy 0.5 do not store their unit cell; rebuild them with
   `CompositeLCEModel.build(...)`.
 - **Hop**: the atom that moves most between `initial` and `final`. Both

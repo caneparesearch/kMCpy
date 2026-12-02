@@ -32,7 +32,7 @@ classifiers = [ # Standard PyPI classifiers, helps users find your package
 
 # Core runtime dependencies
 dependencies = [
-    "atommatch>=0.2",
+    "atommatch>=0.3.1",
     "h5py>=3.10",
     "monty>=2025.3.3",
     "numba>=0.62,<0.63; sys_platform == 'darwin' and platform_machine == 'x86_64'",

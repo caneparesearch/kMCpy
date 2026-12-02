@@ -99,9 +99,9 @@ The highest image is taken as the transition state.
 
 When the model is fitted, it reads each entry locally:
 
-1. Both endpoints are placed on the lattice. The fixed atoms (the framework,
-   e.g. Zr and O) are matched to the lattice's unit cell, which the model
-   stores, and every atom is moved to its lattice site. So the NEB cell can
+1. Both endpoints are placed on the lattice. The atoms are matched to the
+   lattice's unit cell, which the model stores, and every atom is moved to
+   its lattice site. So the NEB cell can
    be any supercell of the lattice, also a non-diagonal one, with DFT lattice
    parameters a few percent off the CIF, turned or with another origin, and
    relaxation does not change what is read. An atom more than 1 angstrom

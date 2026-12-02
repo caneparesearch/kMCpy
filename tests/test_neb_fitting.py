@@ -211,7 +211,7 @@ def test_neb_entry_of_another_lattice_is_rejected(model):
     other = Structure(Lattice.cubic(5.0), ["Na", "Zr", "O"], [[0, 0, 0], [0.5, 0.5, 0.5], [0.5, 0, 0]])
     final = other.copy()
     final.translate_sites([0], [0.3, 0, 0])
-    with pytest.raises(ValueError, match="'cubic': The atoms on fixed sites .* do not match"):
+    with pytest.raises(ValueError, match="'cubic': The structure .* does not match any supercell"):
         model.kra_model.match_neb_entry(NEBEntry(other, final, [0, 0.3, 0], name="cubic"))
 
 
@@ -241,7 +241,7 @@ def test_entry_of_another_hop_type_is_rejected(model, pairs):
     final.replace(moving, initial[moving].species, coords=pair.final[target].frac_coords)
     with pytest.raises(ValueError, match="'other' does not fit the local environment"):
         lce.match_neb_entry(NEBEntry(initial, final, [0, 0.3, 0], name="other"))
-    with pytest.raises(ValueError, match="'nacl': The atoms on fixed sites .* do not match"):
+    with pytest.raises(ValueError, match="'nacl': The structure .* does not match any supercell"):
         lce.match_neb_entry(two_atom_entry(name="nacl"))
 
 
