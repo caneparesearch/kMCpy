@@ -159,33 +159,33 @@ def _occupations_at(occupations: Sequence[int], sites: tuple[int, ...]) -> tuple
 class EventSites:
     """Validated site indices of one event.
 
-    ``canonical`` is ``mobile_ion_indices`` followed by ``local_env_indices``
+    ``canonical`` is ``mobile_site_indices`` followed by ``local_site_indices``
     with duplicates removed; exact rules store occupations in this order.
     """
 
-    mobile_ion_indices: tuple[int, ...]
-    local_env_indices: tuple[int, ...]
+    mobile_site_indices: tuple[int, ...]
+    local_site_indices: tuple[int, ...]
     canonical: tuple[int, ...]
 
     @classmethod
     def from_indices(
         cls,
-        mobile_ion_indices: Any,
-        local_env_indices: Any,
+        mobile_site_indices: Any,
+        local_site_indices: Any,
         field_prefix: str = "",
     ) -> "EventSites":
         mobile = _normalize_index_sequence(
-            mobile_ion_indices, f"{field_prefix}mobile_ion_indices"
+            mobile_site_indices, f"{field_prefix}mobile_site_indices"
         )
         local_env = _normalize_index_sequence(
-            local_env_indices, f"{field_prefix}local_env_indices", allow_empty=True
+            local_site_indices, f"{field_prefix}local_site_indices", allow_empty=True
         )
         return cls(mobile, local_env, tuple(dict.fromkeys(mobile + local_env)))
 
     @classmethod
     def from_event(cls, event: Event) -> "EventSites":
         return cls.from_indices(
-            event.mobile_ion_indices, event.local_env_indices, field_prefix="event."
+            event.mobile_site_indices, event.local_site_indices, field_prefix="event."
         )
 
     def select(self, sites: str | tuple[int, ...], site_count: int) -> tuple[int, ...]:
@@ -195,13 +195,13 @@ class EventSites:
         if sites == "canonical":
             return self.canonical
         if sites == "local_env":
-            return self.local_env_indices
+            return self.local_site_indices
         if sites == "mobile_ion":
-            return self.mobile_ion_indices
+            return self.mobile_site_indices
         if sites == "from":
-            return (self.mobile_ion_indices[0],)
+            return (self.mobile_site_indices[0],)
         if sites == "to":
-            return (self.mobile_ion_indices[1],)
+            return (self.mobile_site_indices[1],)
         if sites == "all":
             return tuple(range(site_count))
         raise ValueError(f"Unsupported sites selector '{sites}'")
@@ -220,8 +220,8 @@ class BarrierRule:
     name: str
     type: str
     properties: dict[str, float]
-    mobile_ion_indices: tuple[int, ...] | None = None
-    local_env_indices: tuple[int, ...] | None = None
+    mobile_site_indices: tuple[int, ...] | None = None
+    local_site_indices: tuple[int, ...] | None = None
     occupations: tuple[int, ...] | None = None
     pattern: tuple[int | str, ...] | None = None
     sites: str | tuple[int, ...] | None = None
@@ -237,24 +237,27 @@ class BarrierRule:
         if not isinstance(rule, dict):
             raise TypeError("Each local barrier rule must be a dictionary")
 
+        # Rule files before 0.5 name the event sites as the old event fields did.
+        renamed = {"mobile_ion_indices": "mobile_site_indices", "local_env_indices": "local_site_indices"}
+        rule = {renamed.get(key, key): value for key, value in rule.items()}
         rule_type = cls._parse_type(rule)
         fields: dict[str, Any] = {
             "name": str(rule.get("name") or default_name),
             "type": rule_type,
             "properties": cls._parse_properties(rule),
         }
-        if "mobile_ion_indices" in rule:
-            fields["mobile_ion_indices"] = _normalize_index_sequence(
-                rule["mobile_ion_indices"], "mobile_ion_indices"
+        if "mobile_site_indices" in rule:
+            fields["mobile_site_indices"] = _normalize_index_sequence(
+                rule["mobile_site_indices"], "mobile_site_indices"
             )
-        if "local_env_indices" in rule:
-            fields["local_env_indices"] = _normalize_index_sequence(
-                rule["local_env_indices"], "local_env_indices", allow_empty=True
+        if "local_site_indices" in rule:
+            fields["local_site_indices"] = _normalize_index_sequence(
+                rule["local_site_indices"], "local_site_indices", allow_empty=True
             )
 
         if rule_type == "exact":
             event_sites = EventSites.from_indices(
-                rule.get("mobile_ion_indices"), rule.get("local_env_indices")
+                rule.get("mobile_site_indices"), rule.get("local_site_indices")
             )
             occupations = cls._parse_occupations(rule.get("occupations"))
             if len(occupations) != len(event_sites.canonical):
@@ -262,8 +265,8 @@ class BarrierRule:
                     "Exact rule occupation length must match canonical site count "
                     f"({len(event_sites.canonical)}), got {len(occupations)}"
                 )
-            fields["mobile_ion_indices"] = event_sites.mobile_ion_indices
-            fields["local_env_indices"] = event_sites.local_env_indices
+            fields["mobile_site_indices"] = event_sites.mobile_site_indices
+            fields["local_site_indices"] = event_sites.local_site_indices
             fields["occupations"] = occupations
 
         elif rule_type == "pattern":
@@ -292,7 +295,7 @@ class BarrierRule:
             "type": self.type,
             "properties": dict(self.properties),
         }
-        for key in ("mobile_ion_indices", "local_env_indices", "occupations", "pattern"):
+        for key in ("mobile_site_indices", "local_site_indices", "occupations", "pattern"):
             value = getattr(self, key)
             if value is not None:
                 payload[key] = list(value)
@@ -313,12 +316,12 @@ class BarrierRule:
         """Canonical event sites of an exact rule, otherwise ``None``."""
         if self.type != "exact":
             return None
-        return tuple(dict.fromkeys(self.mobile_ion_indices + self.local_env_indices))
+        return tuple(dict.fromkeys(self.mobile_site_indices + self.local_site_indices))
 
     @property
     def exact_key(self) -> tuple[tuple[int, ...], tuple[int, ...], tuple[int, ...]]:
         """Identity of an exact rule, used to reject duplicates."""
-        return (self.mobile_ion_indices, self.canonical_site_indices, self.occupations)
+        return (self.mobile_site_indices, self.canonical_site_indices, self.occupations)
 
     def matches(
         self,
@@ -328,13 +331,13 @@ class BarrierRule:
     ) -> bool:
         """Return whether this rule applies to an event in the current state."""
         if (
-            self.mobile_ion_indices is not None
-            and self.mobile_ion_indices != event_sites.mobile_ion_indices
+            self.mobile_site_indices is not None
+            and self.mobile_site_indices != event_sites.mobile_site_indices
         ):
             return False
         if (
-            self.local_env_indices is not None
-            and self.local_env_indices != event_sites.local_env_indices
+            self.local_site_indices is not None
+            and self.local_site_indices != event_sites.local_site_indices
         ):
             return False
 
@@ -388,7 +391,7 @@ class BarrierRule:
     def _parse_type(rule: dict[str, Any]) -> str:
         rule_type = rule.get("type")
         if rule_type is None:
-            if "occupations" in rule and "mobile_ion_indices" in rule:
+            if "occupations" in rule and "mobile_site_indices" in rule:
                 return "exact"
             if "pattern" in rule:
                 return "pattern"
@@ -575,8 +578,8 @@ class LocalBarrierModel(BarrierModel):
     Site selectors:
         Rules can use ``sites="local_env"``, ``"mobile_ion"``,
         ``"canonical"``, ``"from"``, ``"to"``, ``"all"``, or an explicit list
-        of active-site indices. ``canonical`` means ``event.mobile_ion_indices``
-        followed by ``event.local_env_indices`` with duplicates removed.
+        of active-site indices. ``canonical`` means ``event.mobile_site_indices``
+        followed by ``event.local_site_indices`` with duplicates removed.
 
     Examples:
         Constant barrier::
@@ -617,8 +620,8 @@ class LocalBarrierModel(BarrierModel):
 
             model = LocalBarrierModel.from_exact_entries([
                 {
-                    "mobile_ion_indices": [0, 1],
-                    "local_env_indices": [1, 2, 3],
+                    "mobile_site_indices": [0, 1],
+                    "local_site_indices": [1, 2, 3],
                     "occupations": [1, 0, 1, 0],
                     "properties": {"barrier": 250.0},
                 }
@@ -694,7 +697,7 @@ class LocalBarrierModel(BarrierModel):
         """Build an exact-match rule from a runtime event and state snapshot.
 
         The occupation vector is sampled in canonical event-site order:
-        ``mobile_ion_indices`` first, then ``local_env_indices`` with duplicate
+        ``mobile_site_indices`` first, then ``local_site_indices`` with duplicate
         site indices removed. Use this helper when turning a known event/state
         snapshot into an exact rule without manually constructing the
         occupation list.
@@ -710,8 +713,8 @@ class LocalBarrierModel(BarrierModel):
             ) from exc
         entry = {
             "type": "exact",
-            "mobile_ion_indices": list(event_sites.mobile_ion_indices),
-            "local_env_indices": list(event_sites.local_env_indices),
+            "mobile_site_indices": list(event_sites.mobile_site_indices),
+            "local_site_indices": list(event_sites.local_site_indices),
             "occupations": occupations,
             "properties": dict(properties),
         }
@@ -733,7 +736,7 @@ class LocalBarrierModel(BarrierModel):
     ) -> "LocalBarrierModel":
         """Construct from exact event/local-occupation entries.
 
-        Each entry must contain ``mobile_ion_indices``, ``local_env_indices``,
+        Each entry must contain ``mobile_site_indices``, ``local_site_indices``,
         ``occupations``, and ``properties``. The ``occupations`` list is in
         canonical site order: mobile-ion sites first, then local-environment
         sites with duplicates removed. Duplicate exact entries are rejected.
@@ -769,7 +772,7 @@ class LocalBarrierModel(BarrierModel):
             if rule.exact_key in self._exact_rule_keys:
                 raise ValueError(
                     "Duplicate exact local-barrier rule detected: "
-                    f"mobile_ion_indices={rule.mobile_ion_indices}, "
+                    f"mobile_site_indices={rule.mobile_site_indices}, "
                     f"canonical_sites={rule.canonical_site_indices}, "
                     f"occupations={rule.occupations}"
                 )
@@ -799,8 +802,8 @@ class LocalBarrierModel(BarrierModel):
 
     def add_exact_rule(
         self,
-        mobile_ion_indices: list[int] | tuple[int, ...],
-        local_env_indices: list[int] | tuple[int, ...],
+        mobile_site_indices: list[int] | tuple[int, ...],
+        local_site_indices: list[int] | tuple[int, ...],
         occupations: list[int] | tuple[int, ...],
         barrier: Optional[float] = None,
         properties: Optional[dict[str, float]] = None,
@@ -809,7 +812,7 @@ class LocalBarrierModel(BarrierModel):
         """Add an event-specific exact occupation rule.
 
         ``occupations`` must follow canonical site order for the supplied
-        ``mobile_ion_indices`` and ``local_env_indices``. Use this rule type
+        ``mobile_site_indices`` and ``local_site_indices``. Use this rule type
         when the barrier is known only for one exact event/environment pattern.
         """
         return self._add_typed_rule(
@@ -817,8 +820,8 @@ class LocalBarrierModel(BarrierModel):
             barrier,
             properties,
             name,
-            mobile_ion_indices=list(mobile_ion_indices),
-            local_env_indices=list(local_env_indices),
+            mobile_site_indices=list(mobile_site_indices),
+            local_site_indices=list(local_site_indices),
             occupations=list(occupations),
         )
 
@@ -957,8 +960,8 @@ class LocalBarrierModel(BarrierModel):
         entry is reused only while the event keeps the same index tuples.
         """
         cache = self._event_sites_cache
-        mobile = event.mobile_ion_indices
-        local_env = event.local_env_indices
+        mobile = event.mobile_site_indices
+        local_env = event.local_site_indices
         cached = cache.get(id(event))
         if cached is not None and cached[0] is event and cached[1] is mobile and cached[2] is local_env:
             return cached[3]
@@ -983,8 +986,8 @@ class LocalBarrierModel(BarrierModel):
 
         raise KeyError(
             "No local barrier rule matched and no default_properties were provided: "
-            f"mobile_ion_indices={tuple(event.mobile_ion_indices)}, "
-            f"local_env_indices={tuple(event.local_env_indices)}, "
+            f"mobile_site_indices={tuple(event.mobile_site_indices)}, "
+            f"local_site_indices={tuple(event.local_site_indices)}, "
             f"canonical_sites={event_sites.canonical}, "
             f"occupations={_occupations_at(occupations, event_sites.canonical)}"
         )

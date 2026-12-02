@@ -57,7 +57,7 @@ class NEBEndpointPair:
     final: Structure
     initial_occupation: np.ndarray
     final_occupation: np.ndarray
-    mobile_ion_indices: tuple[int, int]
+    mobile_site_indices: tuple[int, int]
     metadata: dict[str, Any] = field(default_factory=dict)
 
     def _hop(self) -> tuple[int, np.ndarray, np.ndarray]:
@@ -226,15 +226,15 @@ class LocalEnvironmentEnumerator:
     def endpoint_pair(
         self,
         local_environment_enumeration: LocalEnvironmentEnumeration | Sequence[int],
-        mobile_ion_indices: Any | Sequence[int],
+        mobile_site_indices: Any | Sequence[int],
     ) -> NEBEndpointPair:
         """Generate ordered initial and final endpoint structures for one hop."""
-        from_site, to_site = _mobile_ion_indices(mobile_ion_indices)
+        from_site, to_site = _mobile_site_indices(mobile_site_indices)
         self.active_site_order.validate_active_indices(
-            (from_site, to_site), field_name="mobile_ion_indices"
+            (from_site, to_site), field_name="mobile_site_indices"
         )
         if from_site == to_site:
-            raise ValueError("mobile_ion_indices must contain two distinct sites")
+            raise ValueError("mobile_site_indices must contain two distinct sites")
 
         initial_occupation = self._occupation_from(local_environment_enumeration)
         if len(initial_occupation) != self.active_site_order.active_site_count:
@@ -263,13 +263,13 @@ class LocalEnvironmentEnumerator:
             final=final,
             initial_occupation=initial_occupation,
             final_occupation=final_occupation,
-            mobile_ion_indices=(from_site, to_site),
-            metadata={"mobile_ion_indices": (from_site, to_site)},
+            mobile_site_indices=(from_site, to_site),
+            metadata={"mobile_site_indices": (from_site, to_site)},
         )
 
     def endpoint_pairs(
         self,
-        mobile_ion_indices: Any | Sequence[int],
+        mobile_site_indices: Any | Sequence[int],
         cutoff: float,
         center=None,
         unique: bool = False,
@@ -283,15 +283,15 @@ class LocalEnvironmentEnumerator:
         ``merge_equivalent_endpoint_pairs``).
         ``max_results`` limits the enumeration, before pairs are merged.
         """
-        resolved_mobile_ion_indices = _mobile_ion_indices(mobile_ion_indices)
+        resolved_mobile_site_indices = _mobile_site_indices(mobile_site_indices)
         if center is None:
-            center = resolved_mobile_ion_indices[0]
+            center = resolved_mobile_site_indices[0]
 
         endpoint_pairs = []
         for index, environment in enumerate(
             self.enumerate(center=center, cutoff=cutoff, **enumerate_kwargs)
         ):
-            pair = self.endpoint_pair(environment, resolved_mobile_ion_indices)
+            pair = self.endpoint_pair(environment, resolved_mobile_site_indices)
             metadata = {
                 **pair.metadata,
                 "local_environment_index": index,
@@ -646,10 +646,10 @@ def _periodic_site_from_site(template_site, specie: Any) -> PeriodicSite:
     )
 
 
-def _mobile_ion_indices(mobile_ion_indices: Any | Sequence[int]) -> tuple[int, int]:
-    indices = getattr(mobile_ion_indices, "mobile_ion_indices", mobile_ion_indices)
+def _mobile_site_indices(mobile_site_indices: Any | Sequence[int]) -> tuple[int, int]:
+    indices = getattr(mobile_site_indices, "mobile_site_indices", mobile_site_indices)
     if len(indices) != 2:
-        raise ValueError("mobile_ion_indices must contain exactly two site indices")
+        raise ValueError("mobile_site_indices must contain exactly two site indices")
     return int(indices[0]), int(indices[1])
 
 

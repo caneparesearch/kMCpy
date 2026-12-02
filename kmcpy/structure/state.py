@@ -53,7 +53,7 @@ class SimulationState:
     def apply_event(self, event: "Event", dt: float) -> None:
         """Swap the hop's two sites and advance the time by ``dt`` and the step by one."""
         values = self.occupation.values
-        from_site, to_site = event.mobile_ion_indices
+        from_site, to_site = event.mobile_site_indices
         values[from_site], values[to_site] = values[to_site], values[from_site]
         self.time += dt
         self.step += 1

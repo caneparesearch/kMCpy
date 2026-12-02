@@ -164,8 +164,8 @@ model.add_state_count_rule(
 
 Rules need to know which sites to inspect. Use one of these selectors:
 
-- `local_env`: `event.local_env_indices`
-- `mobile_ion`: `event.mobile_ion_indices`
+- `local_env`: `event.local_site_indices`
+- `mobile_ion`: `event.mobile_site_indices`
 - `canonical`: mobile-ion sites followed by local-environment sites, skipping duplicates
 - `from`: the first mobile-ion site
 - `to`: the second mobile-ion site
@@ -176,8 +176,8 @@ Rules need to know which sites to inspect. Use one of these selectors:
 stable order. For an event with:
 
 ```python
-event.mobile_ion_indices = (0, 1)
-event.local_env_indices = (1, 2, 3)
+event.mobile_site_indices = (0, 1)
+event.local_site_indices = (1, 2, 3)
 ```
 
 the canonical site order is:
@@ -330,7 +330,7 @@ site_species = {
 ```
 
 Here `min_count=4` means "more than 3". The selected sites are
-`event.local_env_indices`, and each selected `(site_index, occupation)` pair is
+`event.local_site_indices`, and each selected `(site_index, occupation)` pair is
 looked up in `site_species`.
 
 ```yaml
@@ -445,8 +445,8 @@ from kmcpy.models import LocalBarrierModel
 model = LocalBarrierModel.from_exact_entries(
     [
         {
-            "mobile_ion_indices": [0, 1],
-            "local_env_indices": [1, 2, 3],
+            "mobile_site_indices": [0, 1],
+            "local_site_indices": [1, 2, 3],
             "occupations": [1, 0, 1, 0],
             "properties": {"barrier": 250.0},
         }
@@ -455,7 +455,7 @@ model = LocalBarrierModel.from_exact_entries(
 ```
 
 The `occupations` list must be in canonical order. For
-`mobile_ion_indices=[0, 1]` and `local_env_indices=[1, 2, 3]`, that means the
+`mobile_site_indices=[0, 1]` and `local_site_indices=[1, 2, 3]`, that means the
 occupation list corresponds to sites `[0, 1, 2, 3]`.
 
 You can also capture an exact rule from an event and state snapshot:
@@ -475,8 +475,8 @@ Example: add exact rules incrementally:
 model = LocalBarrierModel(default_barrier=300.0)
 model.add_exact_rule(
     name="known_environment_0",
-    mobile_ion_indices=[0, 1],
-    local_env_indices=[1, 2, 3],
+    mobile_site_indices=[0, 1],
+    local_site_indices=[1, 2, 3],
     occupations=[1, 0, 1, 0],
     barrier=250.0,
 )
@@ -585,7 +585,7 @@ model = Model.load("model.json")
 
 `Pattern rule ... has length ...`
 : The pattern length must match the number of selected sites. Check the `sites`
-  selector and the event's `mobile_ion_indices`/`local_env_indices`.
+  selector and the event's `mobile_site_indices`/`local_site_indices`.
 
 `species_count rules require site_species`
 : Add a `site_species` entry for every site that the rule may count, including

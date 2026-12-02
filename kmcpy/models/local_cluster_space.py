@@ -965,7 +965,7 @@ class LocalClusterSpace:
             lattice = np.asarray(active_site_order.supercell_lattice, dtype=float)
             frac = np.asarray(active_site_order.active_site_frac_coords, dtype=float)
         for index, event in enumerate(event_lib.events):
-            sites = list(event.local_env_indices)
+            sites = list(event.local_site_indices)
             if len(sites) != len(offsets):
                 raise ValueError(
                     f"Event {index} has {len(sites)} local sites but the model "
@@ -977,8 +977,8 @@ class LocalClusterSpace:
                 # Events of symmetry-equivalent sites see a rotated copy of the
                 # environment, so compare distances, not positions.
                 if hop_vector is not None:
-                    sites = sites + [int(index) for index in event.mobile_ion_indices]
-                delta = frac[sites] - frac[int(event.mobile_ion_indices[0])]
+                    sites = sites + [int(index) for index in event.mobile_site_indices]
+                delta = frac[sites] - frac[int(event.mobile_site_indices[0])]
                 delta -= np.round(delta)
                 points = delta @ lattice
                 if hop_vector is not None:

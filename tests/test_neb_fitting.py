@@ -25,7 +25,7 @@ def lattice():
 @pytest.fixture(scope="module")
 def pairs(lattice):
     return LocalEnvironmentEnumerator(lattice).endpoint_pairs(
-        mobile_ion_indices=(0, 4), center=0, cutoff=4.0, variable_species=["Si", "P"], max_results=12
+        mobile_site_indices=(0, 4), center=0, cutoff=4.0, variable_species=["Si", "P"], max_results=12
     )
 
 
@@ -307,7 +307,7 @@ def test_fitted_model_matches_kmc_evaluation(lattice, model, entries):
     positions = order.active_structure()
     rng = np.random.default_rng(3)
     for event in events.events[::5]:
-        start, end = event.mobile_ion_indices
+        start, end = event.mobile_site_indices
         occupations = [int(rng.integers(len(states))) for states in allowed]
         occupations[start], occupations[end] = allowed[start].index("Na"), allowed[end].index("X")
         initial = Occupation(supercell, occupations).as_structure()
@@ -369,7 +369,7 @@ def test_neb_reading_checks_fixed_atoms_to_place_the_environment():
     positions = supercell.active_site_order.active_structure()
     rng = np.random.default_rng(1)
     for event in events.events[::9]:
-        start, end = event.mobile_ion_indices
+        start, end = event.mobile_site_indices
         occupations = rng.integers(2, size=supercell.n_active_sites).tolist()
         occupations[start], occupations[end] = 0, 1  # Li hops into a vacancy
         initial = Occupation(supercell, occupations).as_structure()
@@ -397,7 +397,7 @@ def test_site_centered_endpoint_pairs_do_not_vary_the_hop_sites():
 
     pairs = model.endpoint_pairs(cell, max_results=200)
 
-    hop = set(pairs[0].mobile_ion_indices)
+    hop = set(pairs[0].mobile_site_indices)
     variable = set(pairs[0].metadata["variable_site_indices"])
     assert not hop & variable and len(variable) == 5  # 6 nearest neighbours minus the hop end
     distinct = {tuple(int(value) for value in pair.initial_occupation) for pair in pairs}
@@ -412,7 +412,7 @@ def test_model_records_its_hop_and_generates_matching_events(lattice, model, ent
     supercell = lattice.make_supercell((2, 1, 1), in_place=False)
     from_model = model.hop_events().generate(supercell)
     by_hand = kmcpy.HopEvents(cutoff=4.0, site="Na1").generate(supercell)
-    assert [e.mobile_ion_indices for e in from_model.events] == [e.mobile_ion_indices for e in by_hand.events]
+    assert [e.mobile_site_indices for e in from_model.events] == [e.mobile_site_indices for e in by_hand.events]
 
     # NEB endpoints for the model's hop, in the unit cell and in a supercell.
     for cell in (lattice, lattice.make_supercell((2, 2, 1), in_place=False)):

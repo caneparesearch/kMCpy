@@ -117,7 +117,7 @@ final structures for one known hop in a small cell (for a built LCE model,
 from kmcpy.structure import LocalEnvironmentEnumerator
 
 endpoint_pairs = LocalEnvironmentEnumerator(lattice_model).endpoint_pairs(
-    mobile_ion_indices=(1, 2),
+    mobile_site_indices=(1, 2),
     cutoff=2.5,
     variable_species=["Na", "X"],
     variable_site_indices=[1, 2],
@@ -129,8 +129,8 @@ for pair in endpoint_pairs:
     final_structure = pair.final
 ```
 
-`mobile_ion_indices` are compact active-site indices. You can also pass a kMCpy
-event object if it has a `mobile_ion_indices` attribute.
+`mobile_site_indices` are compact active-site indices. You can also pass a kMCpy
+event object if it has a `mobile_site_indices` attribute.
 
 The helper returns structures only. It does not write VASP inputs, create NEB
 image directories, or generate interpolated intermediate images.

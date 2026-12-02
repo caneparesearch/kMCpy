@@ -99,7 +99,7 @@ class Model(MSONable, ABC):
         """Sites each event's value depends on beyond its own, or ``None`` for none.
 
         The simulator updates an event's rate when one of its sites changes:
-        its ``mobile_ion_indices`` and ``local_env_indices``, plus these.
+        its ``mobile_site_indices`` and ``local_site_indices``, plus these.
         Override this in models whose values use sites beyond those (e.g. a
         long-ranged external energy model); return one site list per event.
         """

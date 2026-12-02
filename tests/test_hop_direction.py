@@ -3,7 +3,7 @@ import types
 import numpy as np
 from pymatgen.core import Lattice, Structure
 
-from kmcpy.event import Event, EventLib
+from kmcpy.event import EventLib, HopEvent
 from kmcpy.event.hop import (
     HopStateLookup,
     endpoint_direction_from_codes,
@@ -22,7 +22,7 @@ def test_endpoint_direction_uses_precomputed_state_codes():
 
 
 def test_event_direction_defaults_to_binary_state_indices():
-    event = Event(mobile_ion_indices=(0, 1), local_env_indices=())
+    event = HopEvent(mobile_site_indices=(0, 1), local_site_indices=())
 
     assert event_direction([0, 1], event) == 1
     assert event_direction([1, 0], event) == -1
@@ -41,7 +41,7 @@ def test_hop_state_lookup_annotates_multistate_mobile_sites():
         {"Na": ["Mg", "X", "Na"]},
     )
     lookup = HopStateLookup.from_active_site_order(active_site_order, "Na")
-    event = Event(mobile_ion_indices=(0, 1), local_env_indices=())
+    event = HopEvent(mobile_site_indices=(0, 1), local_site_indices=())
 
     lookup.annotate_event(event)
 
@@ -54,8 +54,8 @@ def test_hop_state_lookup_annotates_multistate_mobile_sites():
 def test_hop_state_lookup_annotates_event_libraries():
     event_lib = EventLib()
     event_lib.events = [
-        Event(mobile_ion_indices=(0, 1), local_env_indices=()),
-        Event(mobile_ion_indices=(1, 0), local_env_indices=()),
+        HopEvent(mobile_site_indices=(0, 1), local_site_indices=()),
+        HopEvent(mobile_site_indices=(1, 0), local_site_indices=()),
     ]
     lookup = HopStateLookup(
         mobile_state_by_site=np.array([2, 2], dtype=np.int64),
@@ -69,7 +69,7 @@ def test_hop_state_lookup_annotates_event_libraries():
 
 
 def test_hop_state_lookup_marks_non_mobile_endpoints_unavailable():
-    event = types.SimpleNamespace(mobile_ion_indices=(0, 1))
+    event = types.SimpleNamespace(mobile_site_indices=(0, 1))
     lookup = HopStateLookup(
         mobile_state_by_site=np.array([-1, 2], dtype=np.int64),
         vacancy_state_by_site=np.array([1, 1], dtype=np.int64),
@@ -78,3 +78,15 @@ def test_hop_state_lookup_marks_non_mobile_endpoints_unavailable():
     lookup.annotate_event(event)
 
     assert event_direction([0, 1], event) == 0
+
+
+def test_event_files_from_before_0_5_load(tmp_path):
+    from monty.serialization import loadfn
+
+    data = loadfn("tests/files/input/events.json", cls=None)
+    first = data["events"][0]
+    assert "mobile_ion_indices" in first and "mobile_site_indices" not in first
+    event = HopEvent.from_dict(first)
+    assert event.mobile_site_indices == tuple(first["mobile_ion_indices"])
+    assert event.local_site_indices == tuple(first["local_env_indices"])
+    assert set(event.as_dict()) == {"mobile_site_indices", "local_site_indices"}

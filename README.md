@@ -246,8 +246,8 @@ Exact catalog-style match:
 ```python
 model = LocalBarrierModel.from_exact_entries([
     {
-        "mobile_ion_indices": [0, 1],
-        "local_env_indices": [1, 2, 3],
+        "mobile_site_indices": [0, 1],
+        "local_site_indices": [1, 2, 3],
         "occupations": [1, -1, 1, -1],
         "properties": {"barrier": 250.0},
     }

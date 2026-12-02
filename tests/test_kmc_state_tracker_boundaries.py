@@ -57,7 +57,7 @@ def _sample(tracker, state, steps, dt):
 @pytest.mark.unit
 def test_tracker_update_does_not_advance_state_time():
     tracker, state = _make_tracker()
-    event = types.SimpleNamespace(mobile_ion_indices=(0, 1), probability=1.0)
+    event = types.SimpleNamespace(mobile_site_indices=(0, 1), probability=1.0)
 
     tracker.update(event=event, dt=0.25)
 
@@ -79,7 +79,7 @@ def test_tracker_uses_precomputed_nonzero_mobile_state():
         mobile_state_by_site=np.array([2, 2, -1], dtype=np.int64),
         vacancy_state_by_site=np.array([1, 1, -1], dtype=np.int64),
     )
-    event = types.SimpleNamespace(mobile_ion_indices=(0, 1), probability=1.0)
+    event = types.SimpleNamespace(mobile_site_indices=(0, 1), probability=1.0)
     lookup.annotate_event(event)
     tracker, _ = _make_tracker(occupations=(2, 1, 0), lookup=lookup)
 
@@ -168,7 +168,7 @@ def test_tracker_callback_error_handling():
 @pytest.mark.unit
 def test_tracker_follows_ion_locations_changed_outside():
     tracker, state = _make_tracker()
-    event = types.SimpleNamespace(mobile_ion_indices=(0, 1))
+    event = types.SimpleNamespace(mobile_site_indices=(0, 1))
 
     tracker.update(event=event, dt=0.0)  # ion 0 hops from site 0 to site 1
     state.apply_event(event, dt=0.0)

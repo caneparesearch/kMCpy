@@ -88,7 +88,7 @@ class SiteEnergyModel(PropertyModel):
     its two end sites, so its rate is updated when one of them changes. Set it
     to the largest cluster diameter of the external model. Without it, kMCpy
     assumes the energy change only uses the event's own sites and
-    ``local_env_indices``, and warns that rates go stale if the external model
+    ``local_site_indices``, and warns that rates go stale if the external model
     reaches further.
     """
 
@@ -222,7 +222,7 @@ class SiteEnergyModel(PropertyModel):
 
         With ``interaction_cutoff``: the event's own sites plus every active
         site within the cutoff of either end site. Without it: ``None`` (the
-        event's own sites and ``local_env_indices``), with a warning.
+        event's own sites and ``local_site_indices``), with a warning.
         """
         if self.interaction_cutoff is None:
             warnings.warn(
@@ -239,11 +239,11 @@ class SiteEnergyModel(PropertyModel):
         return [
             sorted(
                 {
-                    *(int(site) for site in event.mobile_ion_indices),
-                    *(int(site) for site in event.local_env_indices),
+                    *(int(site) for site in event.mobile_site_indices),
+                    *(int(site) for site in event.local_site_indices),
                     *(
                         neighbor
-                        for site in event.mobile_ion_indices
+                        for site in event.mobile_site_indices
                         for neighbor in neighbors[int(site)]
                     ),
                 }
@@ -304,7 +304,7 @@ class SiteEnergyModel(PropertyModel):
             self.initialize_state(state=state)
 
     def _changes_from_pre_state(self, event, occupations) -> list[MappedOccupationChange]:
-        from_site, to_site = (int(site) for site in event.mobile_ion_indices)
+        from_site, to_site = (int(site) for site in event.mobile_site_indices)
         from_state = int(occupations[from_site])
         to_state = int(occupations[to_site])
         return self._mapped_changes(
@@ -315,7 +315,7 @@ class SiteEnergyModel(PropertyModel):
         )
 
     def _changes_from_post_state(self, event, occupations) -> list[MappedOccupationChange]:
-        from_site, to_site = (int(site) for site in event.mobile_ion_indices)
+        from_site, to_site = (int(site) for site in event.mobile_site_indices)
         from_state = int(occupations[from_site])
         to_state = int(occupations[to_site])
         return self._mapped_changes(

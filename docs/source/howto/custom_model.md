@@ -28,8 +28,8 @@ compute_barriers(events=events, event_indices=event_indices, settings=settings, 
 compute_rates(events=events, event_indices=event_indices, settings=settings, state=state)     # RateModel, Hz
 ```
 
-- `events[i]` is an event; `event.mobile_ion_indices` are its two end sites
-  and `event.local_env_indices` the other sites around it.
+- `events[i]` is an event; `event.mobile_site_indices` are its two end sites
+  and `event.local_site_indices` the other sites around it.
 - `event_indices` are numbers in the run's events, so a model can keep arrays
   per event (built in `initialize_state`) and index them.
 - `state.occupations` is the species index of every active site;
@@ -91,7 +91,7 @@ extra_sites(event_library)
 - `apply_event` runs after each accepted event, which is already applied to
   `state`: update only the changed sites.
 - `extra_sites` returns, per event, the sites its value depends on beyond
-  its own end sites and `local_env_indices` (e.g. for a long-ranged energy
+  its own end sites and `local_site_indices` (e.g. for a long-ranged energy
   model), so the simulation refreshes its rate when one of them changes.
   The default (`None`) means none.
 

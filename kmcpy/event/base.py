@@ -1,10 +1,11 @@
-#!/usr/bin/env python
-"""
-This module defines the Event class, which encapsulates the information required to represent
-a migration event in a lattice-based simulation, such as those used in kinetic Monte Carlo (kMC) studies.
+"""Events: instructions for what can happen in a simulation.
 
-The Event class focuses purely on defining which sites are involved in the hop and providing
-the local environment indices. All energy calculations are now handled by the model classes.
+An event says which sites change, and which other sites its rate depends
+on. It is pure data and computes nothing: rates come from the model, and the
+occupation decides whether and which way an event can happen.
+
+``Event`` is the (experimental) base class; ``HopEvent`` is the two-site
+reversible hop that ``HopEvents`` generates.
 """
 
 from monty.serialization import dumpfn, loadfn
@@ -16,38 +17,45 @@ from dataclasses import dataclass
 logger = logging.getLogger(__name__)
 logging.getLogger('numba').setLevel(logging.WARNING)
 
-@dataclass
-class Event:
-    """
-    Represents a migration event in a lattice-based simulation.
 
-    The Event class focuses purely on defining which sites are involved in the hop
-    and providing the local environment indices. All calculations are now handled
-    by the model classes.
+class Event:
+    """Base class of events (experimental).
+
+    An event changes the sites in ``site_indices`` and its rate may also
+    depend on the sites in ``local_site_indices`` (compact active-site
+    indices). Events are reversible: the occupation decides the direction.
+    """
+
+    @property
+    def site_indices(self) -> tuple:
+        """The sites the event changes."""
+        raise NotImplementedError
+
+
+@dataclass
+class HopEvent(Event):
+    """A hop between two sites: one holds the mobile species, the other a vacancy.
 
     Attributes:
-        mobile_ion_indices (tuple): Compact active-site indices of the mobile ions involved in the event
-        local_env_indices (tuple): Compact active-site indices of the neighboring sites in the supercell
-
+        mobile_site_indices (tuple): the two end sites (compact active-site
+            indices). Which one holds the mobile species depends on the
+            occupation, so the event can happen either way.
+        local_site_indices (tuple): the other sites around the hop whose
+            occupation its rate may depend on, in the order models read them.
     """
-    mobile_ion_indices: tuple
-    local_env_indices: tuple
 
-    def show_info(self):
-        """Display information about the event."""
-        logger.info(
-            "Event: mobile_ion(1)[%s] <--> mobile_ion(2)[%s]",
-            self.mobile_ion_indices[0],
-            self.mobile_ion_indices[1],
-        )
-        logger.debug('Local environment indices: %s', self.local_env_indices)
+    mobile_site_indices: tuple
+    local_site_indices: tuple
+
+    @property
+    def site_indices(self) -> tuple:
+        return tuple(self.mobile_site_indices)
 
     def as_dict(self):
-        d = {
-            "mobile_ion_indices": self.mobile_ion_indices,
-            "local_env_indices": self.local_env_indices,
+        return {
+            "mobile_site_indices": self.mobile_site_indices,
+            "local_site_indices": self.local_site_indices,
         }
-        return d
 
     def to(self, filename: str):
         logger.info("Saving: %s", filename)
@@ -59,17 +67,11 @@ class Event:
         return cls.from_dict(loadfn(filename, cls=None))
 
     @classmethod
-    def from_dict(cls, event_dict:dict):
-        """Create Event from dictionary."""
-        mobile_ion_indices = tuple(event_dict.get("mobile_ion_indices", ()))
-        local_env_indices = tuple(event_dict.get("local_env_indices", []))
-        return cls(mobile_ion_indices, local_env_indices)
-
-
-
-
-
-
+    def from_dict(cls, event_dict: dict):
+        """Create a hop from a dictionary (event files before 0.5 use ``mobile_ion_indices`` / ``local_env_indices``)."""
+        mobile = event_dict.get("mobile_site_indices", event_dict.get("mobile_ion_indices", ()))
+        local = event_dict.get("local_site_indices", event_dict.get("local_env_indices", ()))
+        return cls(tuple(mobile), tuple(local))
 
 
 class EventLib(ABC):
@@ -84,8 +86,8 @@ class EventLib(ABC):
         site_to_events (dict): Mapping from active-site index to list of event indices
                               that involve that site
 
-    Note: All indices (mobile_ion_indices and local_env_indices) are active-site indices,
-    despite the misleading name of local_env_indices.
+    Note: All indices (mobile_site_indices and local_site_indices) are active-site indices,
+    despite the misleading name of local_site_indices.
     """
 
     def __init__(self):
@@ -100,14 +102,14 @@ class EventLib(ABC):
         self.events.append(event)
 
         # Update site to events mapping using active-site indices
-        # mobile_ion_indices and local_env_indices
+        # mobile_site_indices and local_site_indices
         # all contain active-site indices
         sites_involved = []
         # Add mobile ion indices
-        for site in event.mobile_ion_indices:
+        for site in event.mobile_site_indices:
             sites_involved.append(site)
         # Add local environment indices
-        for site in event.local_env_indices:
+        for site in event.local_site_indices:
             sites_involved.append(site)
 
         for site in sites_involved:
@@ -133,12 +135,12 @@ class EventLib(ABC):
     def _validate_event_indices(self, active_site_order):
         for event_index, event in enumerate(self.events):
             active_site_order.validate_active_indices(
-                event.mobile_ion_indices,
-                field_name=f"events[{event_index}].mobile_ion_indices",
+                event.mobile_site_indices,
+                field_name=f"events[{event_index}].mobile_site_indices",
             )
             active_site_order.validate_active_indices(
-                event.local_env_indices,
-                field_name=f"events[{event_index}].local_env_indices",
+                event.local_site_indices,
+                field_name=f"events[{event_index}].local_site_indices",
             )
 
     def get_event(self, index):
@@ -157,9 +159,9 @@ class EventLib(ABC):
         """Find, for each event, the events whose rates change when it happens.
 
         An event changes the occupation of its own end sites
-        (``mobile_ion_indices``), so event ``j`` depends on event ``i`` if
+        (``mobile_site_indices``), so event ``j`` depends on event ``i`` if
         ``j``'s rate uses one of ``i``'s end sites. By default an event's
-        rate uses its end sites and ``local_env_indices``; ``rate_sites``
+        rate uses its end sites and ``local_site_indices``; ``rate_sites``
         (one site list per event) widens that, e.g. for a site-energy model
         whose interactions reach beyond the local environment.
 
@@ -169,7 +171,7 @@ class EventLib(ABC):
         """
         if rate_sites is None:
             rate_sites = [
-                (*event.mobile_ion_indices, *event.local_env_indices) for event in self.events
+                (*event.mobile_site_indices, *event.local_site_indices) for event in self.events
             ]
         if len(rate_sites) != len(self.events):
             raise ValueError("rate_sites needs one site list per event")
@@ -178,7 +180,7 @@ class EventLib(ABC):
             for site in sites:
                 events_using_site.setdefault(int(site), set()).add(event_index)
         self.event_dependencies = [
-            sorted(set().union(*(events_using_site.get(int(site), set()) for site in event.mobile_ion_indices)))
+            sorted(set().union(*(events_using_site.get(int(site), set()) for site in event.mobile_site_indices)))
             for event in self.events
         ]
         self._dependency_rows_cache = None
@@ -280,7 +282,7 @@ class EventLib(ABC):
 
         # Load events
         for event_dict in data["events"]:
-            event = Event.from_dict(event_dict)
+            event = HopEvent.from_dict(event_dict)
             event_lib.events.append(event)
         event_lib._validate_event_indices(active_site_order)
 

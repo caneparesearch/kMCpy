@@ -2,7 +2,7 @@ import numpy as np
 import pytest
 from pymatgen.core import Lattice, Structure
 
-from kmcpy.event import Event
+from kmcpy.event import HopEvent
 from kmcpy.models.base import PropertyModel, RateModel
 from kmcpy.models.composite_lce_model import CompositeLCEModel
 from kmcpy.models.local_cluster_expansion import LocalClusterExpansion
@@ -131,7 +131,7 @@ def clease_runtime_apply(runtime, external_occupation, changes, **kwargs):
 
 @pytest.fixture
 def hop_event():
-    return Event(mobile_ion_indices=(0, 1), local_env_indices=())
+    return HopEvent(mobile_site_indices=(0, 1), local_site_indices=())
 
 
 def _active_site_order():
@@ -467,8 +467,8 @@ def _chain_event_lib():
     )
     active_site_order = ActiveSiteOrder.from_structure_and_mapping(chain, {"Na": ["Na", "X"]})
     event_lib = EventLib()
-    event_lib.add_event(Event(mobile_ion_indices=(0, 1), local_env_indices=()))
-    event_lib.add_event(Event(mobile_ion_indices=(3, 4), local_env_indices=()))
+    event_lib.add_event(HopEvent(mobile_site_indices=(0, 1), local_site_indices=()))
+    event_lib.add_event(HopEvent(mobile_site_indices=(3, 4), local_site_indices=()))
     event_lib.set_index_metadata(active_site_order)
     return event_lib
 

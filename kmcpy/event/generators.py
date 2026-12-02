@@ -14,7 +14,7 @@ import numpy as np
 from pymatgen.util.coord import lattice_points_in_supercell
 from pymatgen.core import Lattice, Structure
 
-from kmcpy.event.base import Event, EventLib
+from kmcpy.event.base import EventLib, HopEvent
 from kmcpy.io.cif import load_labeled_structure_from_cif
 from kmcpy.structure.active_site_order import ActiveSiteOrder
 from kmcpy.structure.species import SiteMapping, species_label
@@ -480,7 +480,7 @@ class EventGenerator:
         cell_index = {cell: index for index, cell in enumerate(cells)}
         cell_array = np.asarray(cells, dtype=int)
 
-        events: List[Event] = []
+        events: List[HopEvent] = []
         for migrating_ion_index in migrating_ion_indices:
             neighbors = local_env_info_dict[primitive_cell[migrating_ion_index].properties["local_index"]]
             neighbor_sites = np.asarray([int(info["site_index"]) for info in neighbors], dtype=int)
@@ -504,13 +504,13 @@ class EventGenerator:
                         "images of one site, or the site itself). Use a larger "
                         "supercell_shape or a smaller cutoff."
                     )
-                local_env_indices = tuple(local_env_info)
+                local_site_indices = tuple(local_env_info)
                 for target_site_index, target in zip(local_env_info, is_target):
                     if target:
                         events.append(
-                            Event(
-                                mobile_ion_indices=(start, target_site_index),
-                                local_env_indices=local_env_indices,
+                            HopEvent(
+                                mobile_site_indices=(start, target_site_index),
+                                local_site_indices=local_site_indices,
                             )
                         )
 
@@ -760,7 +760,7 @@ class HopEvents:
                 start, end = indices[0], indices[1]
                 if start_label == end_label and end < start:
                     continue  # already listed from the other end
-                event_lib.add_event(Event(mobile_ion_indices=(start, end), local_env_indices=tuple(indices[2:])))
+                event_lib.add_event(HopEvent(mobile_site_indices=(start, end), local_site_indices=tuple(indices[2:])))
         if not event_lib.events:
             raise ValueError(f"No {start_label}-{end_label} hop found in the cell")
         event_lib.set_index_metadata(order)

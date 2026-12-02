@@ -68,7 +68,7 @@ def test_local_environments_build_from_the_lattice(lattice):
         cutoffs={("Na+", "Na+"): 4.0, ("Na+", "Si4+"): 4.0}, site="Na1"
     ).generate(supercell)
     event = events.events[5]
-    center = supercell.active_site_order.active_to_primitive[event.mobile_ion_indices[0]]
+    center = supercell.active_site_order.active_to_primitive[event.mobile_site_indices[0]]
     assert (
         LocalLatticeStructure.from_lattice_structure(supercell, center=event, cutoff=4.0).local_environment_hash
         == LocalLatticeStructure.from_lattice_structure(supercell, center=center, cutoff=4.0).local_environment_hash

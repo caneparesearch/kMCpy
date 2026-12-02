@@ -5,7 +5,7 @@ from pymatgen.transformations.standard_transformations import (
     OrderDisorderedStructureTransformation,
 )
 
-from kmcpy.event import Event
+from kmcpy.event import HopEvent
 from kmcpy.structure import (
     LatticeStructure,
     LocalEnvironmentEnumeration,
@@ -143,15 +143,15 @@ def test_enumeration_uses_provided_pymatgen_transformation():
     assert all(result.metadata["source"] == "transformation" for result in results)
 
 
-def test_neb_endpoint_pair_uses_mobile_ion_indices_and_preserves_atom_order():
+def test_neb_endpoint_pair_uses_mobile_site_indices_and_preserves_atom_order():
     model = _mobile_lattice_model()
     occupation = [0, 0, 1, 0]
-    generated_event = Event(mobile_ion_indices=(0, 2), local_env_indices=(0, 1, 2))
+    generated_event = HopEvent(mobile_site_indices=(0, 2), local_site_indices=(0, 1, 2))
 
     pair = LocalEnvironmentEnumerator(model).endpoint_pair(occupation, generated_event)
 
     assert isinstance(pair, NEBEndpointPair)
-    assert pair.mobile_ion_indices == (0, 2)
+    assert pair.mobile_site_indices == (0, 2)
     assert np.array_equal(pair.initial_occupation, [0, 0, 1])
     assert np.array_equal(pair.final_occupation, [1, 0, 0])
     assert [site.species_string for site in pair.initial] == ["Na", "Na", "Cl"]
@@ -174,7 +174,7 @@ def test_neb_endpoint_pair_accepts_enumeration_and_index_tuple():
 
     pair = LocalEnvironmentEnumerator(model).endpoint_pair(enumeration, (1, 2))
 
-    assert pair.mobile_ion_indices == (1, 2)
+    assert pair.mobile_site_indices == (1, 2)
     assert pair.initial_occupation[1] == 0
     assert pair.initial_occupation[2] == 1
     assert pair.final_occupation[1] == 1
@@ -183,10 +183,10 @@ def test_neb_endpoint_pair_accepts_enumeration_and_index_tuple():
 
 def test_enumerate_neb_endpoint_pairs_merges_enumeration_and_endpoint_building():
     model = _mobile_lattice_model()
-    generated_event = Event(mobile_ion_indices=(1, 2), local_env_indices=(0, 1, 2))
+    generated_event = HopEvent(mobile_site_indices=(1, 2), local_site_indices=(0, 1, 2))
 
     pairs = LocalEnvironmentEnumerator(model).endpoint_pairs(
-        mobile_ion_indices=generated_event,
+        mobile_site_indices=generated_event,
         cutoff=2.5,
         variable_species=["Na", "X"],
         variable_site_indices=[1, 2],
@@ -198,7 +198,7 @@ def test_enumerate_neb_endpoint_pairs_merges_enumeration_and_endpoint_building()
         "1:Na|2:X",
         "1:X|2:Na",
     ]
-    assert all(pair.mobile_ion_indices == (1, 2) for pair in pairs)
+    assert all(pair.mobile_site_indices == (1, 2) for pair in pairs)
     assert all(pair.initial_occupation[1] == 0 for pair in pairs)
     assert all(pair.initial_occupation[2] == 1 for pair in pairs)
     assert all(pair.final_occupation[1] == 1 for pair in pairs)

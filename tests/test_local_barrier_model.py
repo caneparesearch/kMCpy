@@ -3,7 +3,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from kmcpy.event import Event
+from kmcpy.event import HopEvent
 from kmcpy.models.base import RateModel
 from kmcpy.models.local_barrier_model import LocalBarrierModel
 from kmcpy.simulator.settings import SimulationSettings
@@ -13,7 +13,7 @@ from kmcpy.units import BOLTZMANN_CONSTANT_MEV_PER_K
 
 @pytest.fixture
 def event():
-    return Event(mobile_ion_indices=(0, 1), local_env_indices=(1, 2, 3))
+    return HopEvent(mobile_site_indices=(0, 1), local_site_indices=(1, 2, 3))
 
 
 @pytest.mark.unit
@@ -65,7 +65,7 @@ def test_local_barrier_state_count_rule_matches_local_environment():
         barrier=450.0,
     )
     state = make_state([0, 1, 0, 0, 0])
-    event = Event(mobile_ion_indices=(0, 1), local_env_indices=(2, 3, 4))
+    event = HopEvent(mobile_site_indices=(0, 1), local_site_indices=(2, 3, 4))
 
     assert model.rule_value(state=state, event=event) == 450.0
 
@@ -81,7 +81,7 @@ def test_local_barrier_state_count_rule_accepts_multicomponent_state_indices():
         barrier=510.0,
     )
     state = make_state([0, 1, 2, 2, 3])
-    event = Event(mobile_ion_indices=(0, 1), local_env_indices=(2, 3, 4))
+    event = HopEvent(mobile_site_indices=(0, 1), local_site_indices=(2, 3, 4))
 
     assert model.rule_value(state=state, event=event) == 510.0
 
@@ -105,7 +105,7 @@ def test_local_barrier_species_count_rule_matches_species_threshold():
         barrier=420.0,
     )
     state = make_state([0, 1, 0, 0, 1])
-    event = Event(mobile_ion_indices=(0, 1), local_env_indices=(1, 2, 3, 4))
+    event = HopEvent(mobile_site_indices=(0, 1), local_site_indices=(1, 2, 3, 4))
 
     assert model.rule_value(state=state, event=event) == 420.0
 
@@ -128,7 +128,7 @@ def test_local_barrier_species_count_rule_accepts_multicomponent_state_indices()
         barrier=430.0,
     )
     state = make_state([0, 1, 2, 3])
-    event = Event(mobile_ion_indices=(0, 1), local_env_indices=(1, 2, 3))
+    event = HopEvent(mobile_site_indices=(0, 1), local_site_indices=(1, 2, 3))
 
     assert model.rule_value(state=state, event=event) == 430.0
 
@@ -184,8 +184,8 @@ def test_local_barrier_exact_rule_from_event_state(event):
 def test_local_barrier_exact_rule_accepts_multicomponent_state_indices(event):
     entries = [
         {
-            "mobile_ion_indices": [0, 1],
-            "local_env_indices": [1, 2, 3],
+            "mobile_site_indices": [0, 1],
+            "local_site_indices": [1, 2, 3],
             "occupations": [2, 1, 3, 0],
             "properties": {"barrier": 265.0},
         }
@@ -200,15 +200,15 @@ def test_local_barrier_exact_rule_accepts_multicomponent_state_indices(event):
 def test_local_barrier_from_exact_entries_matches_payload():
     entries = [
         {
-            "mobile_ion_indices": [0, 1],
-            "local_env_indices": [1, 2, 3],
+            "mobile_site_indices": [0, 1],
+            "local_site_indices": [1, 2, 3],
             "occupations": [1, 0, 1, 0],
             "properties": {"barrier": 250.0},
         }
     ]
     model = LocalBarrierModel.from_exact_entries(entries)
     state = make_state([1, 0, 1, 0])
-    event = Event(mobile_ion_indices=(0, 1), local_env_indices=(1, 2, 3))
+    event = HopEvent(mobile_site_indices=(0, 1), local_site_indices=(1, 2, 3))
 
     assert model.rule_value(state=state, event=event) == 250.0
 
@@ -233,8 +233,8 @@ def test_local_barrier_rules_see_reassigned_event_indices():
         name="crowded", sites="local_env", state="occupied", min_count=2, barrier=450.0
     )
     state = make_state([0, 1, 0, 0, 1])
-    event = Event(mobile_ion_indices=(0, 1), local_env_indices=(2, 3))
+    event = HopEvent(mobile_site_indices=(0, 1), local_site_indices=(2, 3))
 
     assert model.rule_value(state=state, event=event) == 450.0
-    event.local_env_indices = (2, 4)
+    event.local_site_indices = (2, 4)
     assert model.rule_value(state=state, event=event) == 300.0

@@ -2,7 +2,7 @@
 
 import pytest
 
-from kmcpy.event import Event
+from kmcpy.event import HopEvent
 from kmcpy.structure.state import SimulationState
 from kmcpy.structure import Occupation
 from tests.helpers import line_lattice, make_state
@@ -21,7 +21,7 @@ def test_state_holds_an_occupation_and_its_list():
 @pytest.mark.unit
 def test_apply_event_swaps_endpoints_and_advances_counters():
     state = make_state([0, 1, 0])
-    state.apply_event(Event(mobile_ion_indices=(0, 1), local_env_indices=(2,)), dt=0.5)
+    state.apply_event(HopEvent(mobile_site_indices=(0, 1), local_site_indices=(2,)), dt=0.5)
 
     assert state.occupations == [1, 0, 0]
     assert state.occupation.species == ["X", "Li", "Li"]

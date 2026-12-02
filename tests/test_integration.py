@@ -6,13 +6,13 @@ import pytest
 
 def test_eventlib_integration():
     """Test that EventLib is properly integrated."""
-    from kmcpy.event import EventLib, Event
+    from kmcpy.event import EventLib, HopEvent
 
     event_lib = EventLib()
 
-    event = Event(
-        mobile_ion_indices=(0, 1),
-        local_env_indices=[2, 3, 4],
+    event = HopEvent(
+        mobile_site_indices=(0, 1),
+        local_site_indices=[2, 3, 4],
     )
     event_lib.add_event(event)
 
@@ -25,12 +25,12 @@ def test_eventlib_bundled_format():
     """Test EventLib bundled format with embedded dependencies."""
     import tempfile
     import os
-    from kmcpy.event import EventLib, Event
+    from kmcpy.event import EventLib, HopEvent
 
     # Create event library with multiple events
     event_lib = EventLib()
-    event1 = Event(mobile_ion_indices=(0, 1), local_env_indices=[2, 3, 4])
-    event2 = Event(mobile_ion_indices=(1, 2), local_env_indices=[0, 3, 5])
+    event1 = HopEvent(mobile_site_indices=(0, 1), local_site_indices=[2, 3, 4])
+    event2 = HopEvent(mobile_site_indices=(1, 2), local_site_indices=[0, 3, 5])
     event_lib.add_event(event1)
     event_lib.add_event(event2)
 
@@ -65,8 +65,8 @@ def test_eventlib_bundled_format():
         assert loaded.has_event_dependencies()
 
         # Verify structure matches
-        assert loaded.events[0].mobile_ion_indices == (0, 1)
-        assert loaded.events[1].mobile_ion_indices == (1, 2)
+        assert loaded.events[0].mobile_site_indices == (0, 1)
+        assert loaded.events[1].mobile_site_indices == (1, 2)
     finally:
         os.unlink(bundled_file)
 
@@ -80,8 +80,8 @@ def test_eventlib_legacy_format():
 
     # Create legacy format file (just a list of events)
     legacy_events = [
-        {"mobile_ion_indices": [0, 1], "local_env_indices": [2, 3, 4]},
-        {"mobile_ion_indices": [1, 2], "local_env_indices": [0, 3, 5]},
+        {"mobile_site_indices": [0, 1], "local_site_indices": [2, 3, 4]},
+        {"mobile_site_indices": [1, 2], "local_site_indices": [0, 3, 5]},
     ]
 
     with tempfile.NamedTemporaryFile(mode='w', suffix='.json', delete=False) as f:

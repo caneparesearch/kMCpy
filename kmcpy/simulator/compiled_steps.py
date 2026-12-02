@@ -233,8 +233,8 @@ class CompiledSteps:
         self.kmc = kmc
         events = kmc.event_lib.events
         n_events = len(events)
-        self.from_sites = np.array([event.mobile_ion_indices[0] for event in events], dtype=np.int64)
-        self.to_sites = np.array([event.mobile_ion_indices[1] for event in events], dtype=np.int64)
+        self.from_sites = np.array([event.mobile_site_indices[0] for event in events], dtype=np.int64)
+        self.to_sites = np.array([event.mobile_site_indices[1] for event in events], dtype=np.int64)
         self.hop_codes = np.array(
             [getattr(event, "hop_state_codes", DEFAULT_HOP_STATE_CODES) for event in events],
             dtype=np.int64,
@@ -261,7 +261,7 @@ class CompiledSteps:
         step methods are not replaced.
         """
         events = kmc.event_lib.events
-        if not events or any(len(event.mobile_ion_indices) != 2 for event in events):
+        if not events or any(len(event.mobile_site_indices) != 2 for event in events):
             return None
         if cls._rate_kernel(kmc) is None:
             return None

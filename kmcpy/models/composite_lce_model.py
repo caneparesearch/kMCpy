@@ -363,7 +363,7 @@ class CompositeLCEModel(BarrierModel):
         if not extra:
             return None
         return [
-            sorted({*event.mobile_ion_indices, *event.local_env_indices, *(site for sites in extra for site in sites[index])})
+            sorted({*event.mobile_site_indices, *event.local_site_indices, *(site for sites in extra for site in sites[index])})
             for index, event in enumerate(event_library.events)
         ]
 
@@ -679,13 +679,13 @@ class _LCEBatchRateEvaluator:
         env_offsets = np.zeros(self.event_count + 1, dtype=np.int64)
         env_sites = []
         for event_index, event in enumerate(events):
-            from_site, to_site = event.mobile_ion_indices
+            from_site, to_site = event.mobile_site_indices
             from_sites[event_index] = int(from_site)
             to_sites[event_index] = int(to_site)
             hop_codes[event_index] = getattr(
                 event, "hop_state_codes", DEFAULT_HOP_STATE_CODES
             )
-            env_sites.extend(int(site) for site in event.local_env_indices)
+            env_sites.extend(int(site) for site in event.local_site_indices)
             env_offsets[event_index + 1] = len(env_sites)
         self.from_sites = from_sites
         self.to_sites = to_sites
@@ -714,7 +714,7 @@ class _LCEBatchRateEvaluator:
             return None
         events = getattr(event_library, "events", event_library)
         try:
-            if any(len(event.mobile_ion_indices) != 2 for event in events):
+            if any(len(event.mobile_site_indices) != 2 for event in events):
                 return None
             return cls(model.kra_model, model.site_model, events, state)
         except (TypeError, ValueError):
@@ -749,7 +749,7 @@ class _LCEBatchRateEvaluator:
             self._sync_occupations(state)
             return
         occupations = state.occupations
-        for site in event.mobile_ion_indices:
+        for site in event.mobile_site_indices:
             self.occupations[site] = occupations[site]
         self.state_step = state.step
 

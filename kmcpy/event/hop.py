@@ -55,7 +55,7 @@ class HopStateLookup:
 
     def annotate_event(self, event: Any) -> None:
         """Attach hot-loop state codes to an event in compact active-site space."""
-        from_site, to_site = event.mobile_ion_indices
+        from_site, to_site = event.mobile_site_indices
         event.hop_state_codes = (
             int(self.mobile_state_by_site[int(from_site)]),
             int(self.vacancy_state_by_site[int(to_site)]),
@@ -71,7 +71,7 @@ class HopStateLookup:
 
 def event_direction(occupations: Any, event: Any) -> int:
     """Return +1, -1, or 0 using only endpoint integer state comparisons."""
-    from_site, to_site = event.mobile_ion_indices
+    from_site, to_site = event.mobile_site_indices
     codes = getattr(event, "hop_state_codes", DEFAULT_HOP_STATE_CODES)
     from_occ = int(occupations[int(from_site)])
     to_occ = int(occupations[int(to_site)])

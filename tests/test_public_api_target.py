@@ -92,7 +92,6 @@ def test_model_contract():
     assert issubclass(BarrierModel, RateModel) and hasattr(BarrierModel, "compute_barriers")
 
 
-@target
 def test_event_fields():
     from kmcpy.event import Event, HopEvent
 

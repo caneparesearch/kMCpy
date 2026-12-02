@@ -227,7 +227,7 @@ def test_neb_fitting_and_simulation_see_the_same_features(environment):
 
     checked = 0
     for event in events.events:
-        start, end = (int(index) for index in event.mobile_ion_indices)
+        start, end = (int(index) for index in event.mobile_site_indices)
         if values[start] != 0 or values[end] != 2:  # a Li hopping into a vacancy
             continue
         atom = position[tuple(np.round(frac[start], 6) % 1)]
@@ -237,7 +237,7 @@ def test_neb_fitting_and_simulation_see_the_same_features(environment):
         states, direction = space.match_neb_entry(entry)
         assert direction == 1
         np.testing.assert_allclose(
-            space.correlations(states), space.correlations(values[list(event.local_env_indices)]), atol=1e-10
+            space.correlations(states), space.correlations(values[list(event.local_site_indices)]), atol=1e-10
         )
         checked += 1
     assert checked > 10

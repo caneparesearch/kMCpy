@@ -345,7 +345,7 @@ class LocalClusterExpansion(PropertyModel):
         """Fitted values (meV) of ``events[i]`` for each ``i`` in ``event_indices``.
 
         Each value is ``keci . correlations + empty_cluster`` of the event's
-        local sites (``local_env_indices``) in ``state``, as the model was
+        local sites (``local_site_indices``) in ``state``, as the model was
         fitted: E_KRA for a model used as the ``kra_model`` of a
         ``CompositeLCEModel``; for its ``site_model``, the energy change of the
         event in the model's own orientation.
@@ -359,7 +359,7 @@ class LocalClusterExpansion(PropertyModel):
         for position, event_index in enumerate(event_indices):
             # Gather only the local sites; copying the full occupation vector
             # would make every evaluation O(N_sites).
-            local = np.array([occupations[site] for site in events[event_index].local_env_indices])
+            local = np.array([occupations[site] for site in events[event_index].local_site_indices])
             self.cluster_space.fill_correlations(corr, local)
             values[position] = np.inner(corr, self.keci) + self.empty_cluster
         return values

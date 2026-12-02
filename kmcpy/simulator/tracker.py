@@ -346,7 +346,7 @@ class Tracker:
 
     def _record_mobile_ion_hop(self, event, direction: int) -> int:
         """Move the tracked mobile ion identity and return its row index."""
-        from_site, to_site = event.mobile_ion_indices
+        from_site, to_site = event.mobile_site_indices
         source_site = from_site if direction == 1 else to_site
         destination_site = to_site if direction == 1 else from_site
 
@@ -385,7 +385,7 @@ class Tracker:
 
         Treat the returned array as read-only.
         """
-        from_site, to_site = event.mobile_ion_indices
+        from_site, to_site = event.mobile_site_indices
         key = (from_site, to_site, direction)
         displacement = self._hop_displacement_cache.get(key)
         if displacement is None:

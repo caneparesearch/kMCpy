@@ -266,8 +266,8 @@ class LocalLatticeStructure(LatticeStructure):
         Returns:
             LocalLatticeStructure: The created local lattice structure.
         """
-        if hasattr(center, "mobile_ion_indices"):
-            active_site = int(center.mobile_ion_indices[0])
+        if hasattr(center, "mobile_site_indices"):
+            active_site = int(center.mobile_site_indices[0])
             center = int(lattice_structure.active_site_order.active_to_primitive[active_site])
         local = cls(
             template_structure=lattice_structure.template_structure,

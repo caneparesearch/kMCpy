@@ -134,6 +134,12 @@ class TestNASICONbulk(unittest.TestCase):
 
         with open(f"{file_path}/input/events.json") as expected_file:
             expected_event_library = json.load(expected_file)
+        # The fixture is a pre-0.5 event file: same events, old field names.
+        renamed = {"mobile_ion_indices": "mobile_site_indices", "local_env_indices": "local_site_indices"}
+        expected_event_library["events"] = [
+            {renamed.get(key, key): value for key, value in event.items()}
+            for event in expected_event_library["events"]
+        ]
         with open(str(self.tmp_path / "events.json")) as generated_file:
             generated_event_library = json.load(generated_file)
         # Events and metadata are unchanged; dependencies follow the current
@@ -144,11 +150,11 @@ class TestNASICONbulk(unittest.TestCase):
         self.assertEqual(generated_event_library, expected_event_library)
         events = generated_event_library["events"]
         for index, event in enumerate(events):
-            ends = set(event["mobile_ion_indices"])
+            ends = set(event["mobile_site_indices"])
             expected = [
                 other_index
                 for other_index, other in enumerate(events)
-                if ends & {*other["mobile_ion_indices"], *other["local_env_indices"]}
+                if ends & {*other["mobile_site_indices"], *other["local_site_indices"]}
             ]
             self.assertEqual(generated_dependencies[index], expected)
 

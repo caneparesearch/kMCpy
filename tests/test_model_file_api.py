@@ -101,14 +101,14 @@ def test_site_energy_model_mapped_type_is_inferred_from_model_file(tmp_path: Pat
 def test_local_barrier_exact_rules_reject_duplicate_entries():
     entries = [
         {
-            "mobile_ion_indices": [0, 1],
-            "local_env_indices": [1, 2, 3],
+            "mobile_site_indices": [0, 1],
+            "local_site_indices": [1, 2, 3],
             "occupations": [1, 0, 1, 0],
             "properties": {"barrier": 100.0},
         },
         {
-            "mobile_ion_indices": [0, 1],
-            "local_env_indices": [1, 2, 3],
+            "mobile_site_indices": [0, 1],
+            "local_site_indices": [1, 2, 3],
             "occupations": [1, 0, 1, 0],
             "properties": {"barrier": 110.0},
         },

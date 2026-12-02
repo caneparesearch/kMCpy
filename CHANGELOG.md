@@ -102,6 +102,13 @@ one HDF5 file during the run. Runs can record their trajectory.
   `state=` instead of `simulation_state=`.
 - A simulation's model must be a `RateModel`; objects that only have a
   `compute_probability` method are rejected.
+- The hop event class is `HopEvent` (was `Event`); `Event` is now the
+  (experimental) base class of events. Its fields are `mobile_site_indices`
+  and `local_site_indices` (were `mobile_ion_indices` and
+  `local_env_indices`), also in `LocalBarrierModel` exact rules,
+  `endpoint_pairs(mobile_site_indices=...)` and endpoint-pair metadata.
+  Event files and rule files with the old names still load; new files use
+  the new names.
 - `atommatch` (0.3.1 or later) is now a required dependency (it was the
   optional `kmcpy[atommatch]` extra), and `LocalClusterSpace.check_cell` is removed.
 

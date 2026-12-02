@@ -5,7 +5,7 @@ from itertools import product
 
 import pytest
 
-from kmcpy.event import Event
+from kmcpy.event import HopEvent
 from kmcpy.models import BarrierRule, LocalBarrierModel
 from tests.helpers import make_state
 
@@ -15,11 +15,11 @@ STATE_ALIAS_MESSAGE = (
 )
 
 ALL_RULE_TYPES = [
-    {"name": "gate", "barrier": 100, "mobile_ion_indices": [0, 1], "local_env_indices": [2, 3]},
+    {"name": "gate", "barrier": 100, "mobile_site_indices": [0, 1], "local_site_indices": [2, 3]},
     {
         "type": "exact",
-        "mobile_ion_indices": [0, 1],
-        "local_env_indices": [1, 2, 3],
+        "mobile_site_indices": [0, 1],
+        "local_site_indices": [1, 2, 3],
         "occupations": [0, "vacant", 1, "occupied"],
         "properties": {"barrier": 250, "prefactor": 2},
     },
@@ -36,15 +36,15 @@ EXPECTED_RULE_PAYLOADS = [
         "name": "gate",
         "type": "constant",
         "properties": {"barrier": 100.0},
-        "mobile_ion_indices": [0, 1],
-        "local_env_indices": [2, 3],
+        "mobile_site_indices": [0, 1],
+        "local_site_indices": [2, 3],
     },
     {
         "name": "rule_1",
         "type": "exact",
         "properties": {"barrier": 250.0, "prefactor": 2.0},
-        "mobile_ion_indices": [0, 1],
-        "local_env_indices": [1, 2, 3],
+        "mobile_site_indices": [0, 1],
+        "local_site_indices": [1, 2, 3],
         "occupations": [0, 1, 1, 0],
     },
     {
@@ -117,11 +117,11 @@ def test_rule_payloads_are_normalized_and_round_trip():
 
 
 MATCH_RULES = {
-    "gate": {"barrier": 100, "mobile_ion_indices": [0, 1], "local_env_indices": [2, 3]},
+    "gate": {"barrier": 100, "mobile_site_indices": [0, 1], "local_site_indices": [2, 3]},
     "exact": {
         "type": "exact",
-        "mobile_ion_indices": [0, 1],
-        "local_env_indices": [1, 2, 3],
+        "mobile_site_indices": [0, 1],
+        "local_site_indices": [1, 2, 3],
         "occupations": [0, "vacant", 1, "occupied"],
         "barrier": 250,
     },
@@ -136,9 +136,9 @@ MATCH_RULES = {
     "species_canon": {"species": ["P"], "sites": "canonical", "max_count": 1, "barrier": 295},
 }
 MATCH_EVENTS = {
-    "e01": Event(mobile_ion_indices=(0, 1), local_env_indices=(1, 2, 3)),
-    "e32": Event(mobile_ion_indices=(3, 2), local_env_indices=(0, 1)),
-    "gate": Event(mobile_ion_indices=(0, 1), local_env_indices=(2, 3)),
+    "e01": HopEvent(mobile_site_indices=(0, 1), local_site_indices=(1, 2, 3)),
+    "e32": HopEvent(mobile_site_indices=(3, 2), local_site_indices=(0, 1)),
+    "gate": HopEvent(mobile_site_indices=(0, 1), local_site_indices=(2, 3)),
 }
 # Number of the 81 three-state occupations of 4 sites that each rule matches.
 EXPECTED_MATCH_COUNTS = {
@@ -182,15 +182,15 @@ INVALID_RULES = [
     ({"properties": {}}, ValueError, "'properties' must be a non-empty object"),
     ({"properties": {"barrier": "x"}}, TypeError, "Property 'barrier' must be a numeric value"),
     ({"properties": {"": 1.0}}, ValueError, "Property names must be non-empty strings"),
-    ({"type": "exact", "mobile_ion_indices": [0, 1], "local_env_indices": [2], "occupations": [0, 1], "barrier": 1},
+    ({"type": "exact", "mobile_site_indices": [0, 1], "local_site_indices": [2], "occupations": [0, 1], "barrier": 1},
      ValueError, "Exact rule occupation length must match canonical site count (3), got 2"),
-    ({"type": "exact", "mobile_ion_indices": "01", "local_env_indices": [], "occupations": [0, 1], "barrier": 1},
-     TypeError, "'mobile_ion_indices' must be a list or tuple of integers"),
-    ({"type": "exact", "mobile_ion_indices": [], "local_env_indices": [], "occupations": [0], "barrier": 1},
-     ValueError, "'mobile_ion_indices' must be non-empty"),
-    ({"type": "exact", "mobile_ion_indices": [0, 1.5], "local_env_indices": [], "occupations": [0, 1], "barrier": 1},
-     TypeError, "'mobile_ion_indices' must contain integers only"),
-    ({"type": "exact", "mobile_ion_indices": [0, 1], "local_env_indices": [], "occupations": [], "barrier": 1},
+    ({"type": "exact", "mobile_site_indices": "01", "local_site_indices": [], "occupations": [0, 1], "barrier": 1},
+     TypeError, "'mobile_site_indices' must be a list or tuple of integers"),
+    ({"type": "exact", "mobile_site_indices": [], "local_site_indices": [], "occupations": [0], "barrier": 1},
+     ValueError, "'mobile_site_indices' must be non-empty"),
+    ({"type": "exact", "mobile_site_indices": [0, 1.5], "local_site_indices": [], "occupations": [0, 1], "barrier": 1},
+     TypeError, "'mobile_site_indices' must contain integers only"),
+    ({"type": "exact", "mobile_site_indices": [0, 1], "local_site_indices": [], "occupations": [], "barrier": 1},
      ValueError, "'occupations' must be non-empty"),
     ({"pattern": [], "barrier": 1}, ValueError, "'pattern' must be non-empty"),
     ({"pattern": "01", "barrier": 1}, TypeError, "'pattern' must be a list or tuple"),
@@ -244,13 +244,13 @@ def test_invalid_model_options_are_rejected(kwargs, error, message):
 def test_duplicate_exact_rules_are_rejected():
     rule = {
         "type": "exact",
-        "mobile_ion_indices": [0, 1],
-        "local_env_indices": [2],
+        "mobile_site_indices": [0, 1],
+        "local_site_indices": [2],
         "occupations": [0, 1, 0],
         "barrier": 1,
     }
     with pytest.raises(ValueError, match=re.escape(
-        "Duplicate exact local-barrier rule detected: mobile_ion_indices=(0, 1), "
+        "Duplicate exact local-barrier rule detected: mobile_site_indices=(0, 1), "
         "canonical_sites=(0, 1, 2), occupations=(0, 1, 0)"
     )):
         LocalBarrierModel(rules=[rule, dict(rule)])
@@ -259,7 +259,7 @@ def test_duplicate_exact_rules_are_rejected():
 @pytest.mark.unit
 def test_rule_evaluation_errors():
     state = make_state([0, 1, 0])
-    event = Event(mobile_ion_indices=(0, 1), local_env_indices=(2,))
+    event = HopEvent(mobile_site_indices=(0, 1), local_site_indices=(2,))
 
     pattern_model = LocalBarrierModel(rules=[{"pattern": [0, 1], "sites": "canonical", "barrier": 1}])
     with pytest.raises(ValueError, match=re.escape(
@@ -287,7 +287,7 @@ def test_add_rule_helpers_return_names_and_build_equivalent_rules():
     assert names == ["rule_0", "rule_1", "mixed", "rule_3"]
     assert model.as_dict()["rules"] == [
         {"name": "rule_0", "type": "exact", "properties": {"barrier": 250.0},
-         "mobile_ion_indices": [0, 1], "local_env_indices": [], "occupations": [0, 1]},
+         "mobile_site_indices": [0, 1], "local_site_indices": [], "occupations": [0, 1]},
         {"name": "rule_1", "type": "state_count", "properties": {"barrier": 270.0},
          "sites": [2, 3], "state": 1, "min_count": 1, "max_count": 2},
         {"name": "mixed", "type": "species_count", "properties": {"barrier": 295.0},
@@ -318,6 +318,16 @@ def test_barrier_rule_objects_can_be_built_and_added_directly():
     model.add_rule(rule)
     assert model.rules == [rule]
     state = make_state([0, 1, 1, 0])
-    event = Event(mobile_ion_indices=(0, 1), local_env_indices=(2, 3))
+    event = HopEvent(mobile_site_indices=(0, 1), local_site_indices=(2, 3))
     assert model.rule_value(state=state, event=event) == 270.0
 
+
+
+def test_rule_files_from_before_0_5_load():
+    from kmcpy.models.local_barrier_model import BarrierRule
+
+    rule = BarrierRule.from_dict(
+        {"type": "exact", "mobile_ion_indices": [0, 1], "local_env_indices": [2], "occupations": [0, 1, 1], "barrier": 300.0}
+    )
+    assert rule.mobile_site_indices == (0, 1) and rule.local_site_indices == (2,)
+    assert "mobile_site_indices" in rule.as_dict()

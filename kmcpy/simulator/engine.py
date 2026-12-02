@@ -210,7 +210,7 @@ class KMCEngine:
         for _ in range(settings.equilibration_passes):
             self._run_steps(pass_length, compiled_steps)
 
-        event_sites = np.array([event.mobile_ion_indices for event in self.event_lib.events], dtype=np.int64)
+        event_sites = np.array([event.mobile_site_indices for event in self.event_lib.events], dtype=np.int64)
         writer = None
         if output is not None:
             writer = ResultsWriter(output, settings=settings, simulation=record, event_sites=event_sites)
@@ -286,7 +286,7 @@ def _hop_distance(lattice_structure: "LatticeStructure", event_lib: EventLib) ->
     """
     structure = lattice_structure.active_structure()
     lengths = np.array(
-        [structure.get_distance(*map(int, event.mobile_ion_indices)) for event in event_lib.events]
+        [structure.get_distance(*map(int, event.mobile_site_indices)) for event in event_lib.events]
     )
     if np.ptp(lengths) > 1e-3:
         rms = float(np.sqrt(np.mean(lengths**2)))

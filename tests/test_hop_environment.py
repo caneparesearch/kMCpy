@@ -60,7 +60,7 @@ def test_every_hop_is_listed_in_the_reference_order(lattice, local):
     reference = np.linalg.norm(points[:, None] - points[None], axis=-1)
     by_start = {}
     for event in events.events:
-        start, end = event.mobile_ion_indices
+        start, end = event.mobile_site_indices
         sites = local.sites_of(supercell, start, end)
         np.testing.assert_allclose(_hop_geometry(active, sites, start, end), reference, atol=1e-8)
         by_start.setdefault(start, set()).add(tuple(sites))
@@ -77,7 +77,7 @@ def test_translated_reference_hop_gives_the_reference_positions(lattice, local):
     hop_vector = np.asarray(local.hop_vector)
     matches = 0
     for event in events.events:
-        start, end = event.mobile_ion_indices
+        start, end = event.mobile_site_indices
         _, image = active[start].distance_and_image(active[end])
         end_coords = active.lattice.get_cartesian_coords(active[end].frac_coords + image)
         if not np.allclose(end_coords - active[start].coords, hop_vector, atol=1e-6):
@@ -221,17 +221,17 @@ def test_hop_events_list_each_hop_with_its_environment(lattice, local):
     active = supercell.active_site_order.active_structure()
     events = kmcpy.HopEvents(cutoff=4.0, hop=("Na1", "Na2")).generate(supercell)
     by_site = kmcpy.HopEvents(cutoff=4.0, site="Na1").generate(supercell)
-    pairs = sorted(tuple(event.mobile_ion_indices) for event in events.events)
-    assert pairs == sorted(tuple(event.mobile_ion_indices) for event in by_site.events)
+    pairs = sorted(tuple(event.mobile_site_indices) for event in events.events)
+    assert pairs == sorted(tuple(event.mobile_site_indices) for event in by_site.events)
 
     half = np.asarray(local.hop_vector) / 2
     points = np.vstack([local.structure.cart_coords, -half, half])
     reference = np.linalg.norm(points[:, None] - points[None], axis=-1)
     for event in events.events:
-        start, end = event.mobile_ion_indices
+        start, end = event.mobile_site_indices
         assert active[start].properties["label"] == "Na1" and active[end].properties["label"] == "Na2"
-        assert list(event.local_env_indices) == local.sites_of(supercell, start, end)
-        geometry = _hop_geometry(active, event.local_env_indices, start, end)
+        assert list(event.local_site_indices) == local.sites_of(supercell, start, end)
+        geometry = _hop_geometry(active, event.local_site_indices, start, end)
         np.testing.assert_allclose(geometry, reference, atol=1e-8)
     assert events.event_dependencies is not None
 
@@ -241,7 +241,7 @@ def test_hop_between_identical_sites_is_listed_once(licoo2):
     label = licoo2.template_structure[0].properties["label"]
     supercell = licoo2.make_supercell((4, 4, 2), in_place=False)
     events = kmcpy.HopEvents(cutoff=4.0, hop=(label, label)).generate(supercell)
-    pairs = [frozenset(event.mobile_ion_indices) for event in events.events]
+    pairs = [frozenset(event.mobile_site_indices) for event in events.events]
     # Each Li has 6 in-plane Li neighbors; each hop joins two of them.
     assert len(pairs) == len(set(pairs)) == supercell.n_active_sites * 6 // 2
 
@@ -270,7 +270,7 @@ def test_site_environment_keeps_center_images_and_sites_at_the_cutoff(licoo2):
     assert len(model.kra_model.local_env_structure) == 6
     supercell = lattice.make_supercell(4, in_place=False)
     events = model.hop_events().generate(supercell)
-    assert {len(event.local_env_indices) for event in events.events} == {6}
+    assert {len(event.local_site_indices) for event in events.events} == {6}
     model.kra_model.cluster_space.check_events(events, supercell.active_site_order)
 
     # LiCoO2 has one Li per cell, so its six in-plane Li neighbours are images too.
@@ -341,7 +341,7 @@ def _check_neb_reading_matches_kmc(model, supercell, mobile, seed=3):
     positions = order.active_structure()
     rng = np.random.default_rng(seed)
     for event in events.events[::5]:
-        start, end = event.mobile_ion_indices
+        start, end = event.mobile_site_indices
         occupations = [int(rng.integers(len(states))) for states in allowed]
         occupations[start], occupations[end] = allowed[start].index(mobile), allowed[end].index("X")
         initial = Occupation(supercell, occupations).as_structure()

@@ -152,7 +152,7 @@ def _hop_geometry(active: Structure, events) -> dict:
     pairs = np.full((n, 2, 3, 2), -1, dtype=np.int64)
     triplets = np.full((n, 2, 3, 3), -1, dtype=np.int64)
     for e, event in enumerate(events):
-        start, end = (int(i) for i in event.mobile_ion_indices)
+        start, end = (int(i) for i in event.mobile_site_indices)
         near_start = {nb.index for nb in active.get_neighbors(active[start], a + 0.1)}
         near_end = {nb.index for nb in active.get_neighbors(active[end], a + 0.1)}
         third = sorted(near_start & near_end)
@@ -304,7 +304,7 @@ def self_check(model, supercell, events, seed: int = 0, temperature: float = 300
     model.initialize_state(state=state(occupations), event_library=events)
     checked = 0
     for event in events.events:
-        a, b = event.mobile_ion_indices
+        a, b = event.mobile_site_indices
         occupations[a], occupations[b] = 0, 1
         forward = model.compute_rate(event=event, settings=config, state=state(occupations))
         sigma = 1 - 2 * np.asarray(occupations)

@@ -5,7 +5,7 @@ import math
 import numpy as np
 import pytest
 
-from kmcpy.event import Event, EventLib
+from kmcpy.event import EventLib, HopEvent
 from kmcpy.models.lce_kernels import (
     correlation,
     decorated_correlation,
@@ -117,7 +117,7 @@ def _plain_lce():
 def test_lce_predict_uses_reassigned_parameters_and_clusters():
     model = _plain_lce()
     state = make_state([0, 1, 1])
-    event = Event(mobile_ion_indices=(0, 1), local_env_indices=(1, 2))
+    event = HopEvent(mobile_site_indices=(0, 1), local_site_indices=(1, 2))
 
     # Local occupations are [1, 1] (active sites 1 and 2).
     assert model.predict(events=[event], event_indices=[0], state=state)[0] == pytest.approx(11.5)
@@ -140,7 +140,7 @@ def test_lce_predict_revalidates_reassigned_keci_length():
     model.get_orbit_fingerprints = lambda: ["a", "b"]
     model.parameter_orbit_fingerprints = ["a", "b"]
     state = make_state([1, 1])
-    event = Event(mobile_ion_indices=(0, 1), local_env_indices=(0, 1))
+    event = HopEvent(mobile_site_indices=(0, 1), local_site_indices=(0, 1))
     model.predict(events=[event], event_indices=[0], state=state)[0]
 
     model.keci = [1.0]
@@ -151,9 +151,9 @@ def test_lce_predict_revalidates_reassigned_keci_length():
 @pytest.mark.unit
 def test_event_lib_dependency_cache_follows_regenerated_matrix():
     event_lib = EventLib()
-    event_lib.add_event(Event(mobile_ion_indices=(0, 1), local_env_indices=(2,)))
-    event_lib.add_event(Event(mobile_ion_indices=(2, 3), local_env_indices=()))
-    event_lib.add_event(Event(mobile_ion_indices=(4, 5), local_env_indices=()))
+    event_lib.add_event(HopEvent(mobile_site_indices=(0, 1), local_site_indices=(2,)))
+    event_lib.add_event(HopEvent(mobile_site_indices=(2, 3), local_site_indices=()))
+    event_lib.add_event(HopEvent(mobile_site_indices=(4, 5), local_site_indices=()))
     event_lib.generate_event_dependencies()
 
     # Event 0 changes sites 0 and 1, which only event 0 uses; event 1 changes
@@ -162,7 +162,7 @@ def test_event_lib_dependency_cache_follows_regenerated_matrix():
     assert sorted(event_lib.get_dependent_events(1)) == [0, 1]
     assert event_lib.get_dependent_events(2) == [2]
 
-    event_lib.add_event(Event(mobile_ion_indices=(5, 6), local_env_indices=()))
+    event_lib.add_event(HopEvent(mobile_site_indices=(5, 6), local_site_indices=()))
     event_lib.generate_event_dependencies()
 
     assert sorted(event_lib.get_dependent_events(2)) == [2, 3]
@@ -180,7 +180,7 @@ def test_site_energy_rejects_unused_compute_kwargs_on_every_call():
         site_mapping=[0, 1],
     )
     state = make_state([0, 1])
-    event = Event(mobile_ion_indices=(0, 1), local_env_indices=())
+    event = HopEvent(mobile_site_indices=(0, 1), local_site_indices=())
 
     for _ in range(2):
         with pytest.raises(TypeError, match="not_a_parameter"):
@@ -195,11 +195,11 @@ from kmcpy.simulator.rate_sums import RateSums
 
 RUNTIME_CONFIG = SimulationSettings(temperature=300.0, attempt_frequency=1e13, kmc_passes=1)
 BATCH_EVENTS = [
-    Event(mobile_ion_indices=(0, 1), local_env_indices=(2, 3)),
-    Event(mobile_ion_indices=(1, 2), local_env_indices=(0, 3)),
-    Event(mobile_ion_indices=(2, 3), local_env_indices=(0, 1)),
-    Event(mobile_ion_indices=(3, 0), local_env_indices=(1, 2)),
-    Event(mobile_ion_indices=(0, 2), local_env_indices=(1, 3)),
+    HopEvent(mobile_site_indices=(0, 1), local_site_indices=(2, 3)),
+    HopEvent(mobile_site_indices=(1, 2), local_site_indices=(0, 3)),
+    HopEvent(mobile_site_indices=(2, 3), local_site_indices=(0, 1)),
+    HopEvent(mobile_site_indices=(3, 0), local_site_indices=(1, 2)),
+    HopEvent(mobile_site_indices=(0, 2), local_site_indices=(1, 3)),
 ]
 
 
