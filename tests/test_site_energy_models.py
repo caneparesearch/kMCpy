@@ -253,6 +253,8 @@ def test_kmc_update_commits_model_hook_after_state_update(hop_event):
     kmc.model = model
     kmc.event_lib = MinimalEventLib(hop_event)
     kmc.config = type("Config", (), {"runtime_config": RuntimeConfig()})()
+    kmc._dependency_offsets = np.array([0, 1], dtype=np.int64)
+    kmc._dependencies = np.array([0], dtype=np.int64)
     kmc.prob_list = np.array([1.0])
     kmc.rate_sums = RateSums(kmc.prob_list)
 

@@ -6,6 +6,7 @@ from __future__ import annotations
 import logging
 from typing import TYPE_CHECKING, Any, Callable, Optional
 
+import numba as nb
 import numpy as np
 
 from pymatgen.core import Structure
@@ -32,6 +33,14 @@ if TYPE_CHECKING:
     from kmcpy.simulator.state import State
 
 logger = logging.getLogger(__name__)
+
+
+@nb.njit
+def index_ions_by_site(locations, ion_at_site):
+    """Fill ``ion_at_site`` with the first ion row on each site, -1 elsewhere."""
+    ion_at_site[:] = -1
+    for ion in range(len(locations) - 1, -1, -1):
+        ion_at_site[locations[ion]] = ion
 
 RESULT_FIELDS = (
     "time",
@@ -380,11 +389,13 @@ class Tracker:
             return float("nan")
         return records[-1].value
 
-    def sampling_schedules(self) -> list[tuple[Optional[int], Optional[float], Optional[float]]]:
-        """``(interval, time_interval, last_trigger_time)`` of everything ``sample_properties`` checks.
+    def sampling_schedules(self) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+        """Everything ``sample_properties`` checks, as ``schedule_due`` arguments.
 
-        Compiled KMC steps stop at the first step where one of these is due
-        (see ``should_trigger``), so this must follow ``sample_properties``.
+        Returns ``(intervals, time_intervals, last_trigger_times)`` arrays
+        with one entry per schedule (0, 0.0 and NaN where unset). Compiled
+        KMC steps stop at the first step where one of them is due, so this
+        must follow ``sample_properties``.
         """
         schedules = [
             (self._global_interval, self._global_time_interval, self._last_summary_trigger_time)
@@ -400,7 +411,12 @@ class Tracker:
                         spec.last_trigger_time,
                     )
                 )
-        return schedules
+        intervals, time_intervals, last_times = zip(*schedules)
+        return (
+            np.array([value or 0 for value in intervals], dtype=np.int64),
+            np.array([value or 0.0 for value in time_intervals], dtype=np.float64),
+            np.array([np.nan if value is None else value for value in last_times], dtype=np.float64),
+        )
 
     def sample_properties(self, step: int, sim_time: float) -> None:
         """Evaluate schedules and execute all attached property callbacks."""
@@ -488,13 +504,12 @@ class Tracker:
         destination_site = to_site if direction == 1 else from_site
 
         locations = self.mobile_ion_specie_locations
-        ion_at_site = self._ion_at_site_index()
-        mobile_ion_index = int(ion_at_site.get(source_site, -1))
+        ion_at_site = self.ion_at_site()
+        mobile_ion_index = int(ion_at_site[source_site])
         if mobile_ion_index < 0 or locations[mobile_ion_index] != source_site:
             # The locations were changed from outside; rebuild the index.
-            self._ion_at_site = None
-            ion_at_site = self._ion_at_site_index()
-            mobile_ion_index = int(ion_at_site.get(source_site, -1))
+            index_ions_by_site.py_func(locations, ion_at_site)
+            mobile_ion_index = int(ion_at_site[source_site])
             if mobile_ion_index < 0:
                 raise RuntimeError(
                     "Tracker mobile-ion locations are inconsistent with the "
@@ -502,23 +517,22 @@ class Tracker:
                 )
 
         locations[mobile_ion_index] = destination_site
-        del ion_at_site[source_site]
+        ion_at_site[source_site] = -1
         ion_at_site[destination_site] = mobile_ion_index
         return mobile_ion_index
 
-    def _ion_at_site_index(self) -> dict:
-        """Map each site holding a tracked ion to the ion's row, built on first use.
+    def ion_at_site(self) -> np.ndarray:
+        """Row of the tracked ion on each active site (-1: none), built on first use.
 
-        Each hop looks up the ion on its source site; a dict avoids scanning
-        all ion locations every step.
+        Each hop looks up the ion on its source site, so this avoids
+        scanning all ion locations every step. Python and compiled steps
+        keep it current as ions move, and rebuild it (``index_ions_by_site``)
+        when it disagrees with ``mobile_ion_specie_locations``.
         """
-        ion_at_site = self._ion_at_site
-        if ion_at_site is None:
-            ion_at_site = {}
-            for ion, site in enumerate(self.mobile_ion_specie_locations.tolist()):
-                ion_at_site.setdefault(site, ion)
-            self._ion_at_site = ion_at_site
-        return ion_at_site
+        if self._ion_at_site is None:
+            self._ion_at_site = np.empty(len(self.state.occupations), dtype=np.int64)
+            index_ions_by_site.py_func(self.mobile_ion_specie_locations, self._ion_at_site)
+        return self._ion_at_site
 
     def hop_displacement(self, event, direction: int) -> np.ndarray:
         """Return the minimum-image Cartesian displacement for one accepted hop.

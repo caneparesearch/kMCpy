@@ -40,28 +40,49 @@ def _simulation(lattice, model=None, fractions=None, **settings):
     return simulation
 
 
-def _run(simulation, tmp_path, compiled, monkeypatch):
+def _run(simulation, tmp_path, compiled, monkeypatch, built=None):
     if not compiled:
         monkeypatch.setattr(CompiledSteps, "for_kmc", classmethod(lambda cls, kmc: None))
     kmc = simulation.build()
+    if built is not None:
+        built["kmc"] = kmc
     tracker = kmc.run(output_dir=tmp_path)
     monkeypatch.undo()
     return kmc, tracker
 
 
+def _swap_two_ions(built):
+    """Callback that relabels ions 0 and 1 in the running tracker (same physics, stale site index)."""
+    def swap(state, step, time):
+        tracker = built["kmc"]._active_tracker
+        for values in (tracker.mobile_ion_specie_locations, tracker.displacement, tracker.hop_counter):
+            values[[0, 1]] = values[[1, 0]]
+    return swap
+
+
 @pytest.mark.integration
 @pytest.mark.parametrize("rate_sum", ["tree", "sequential"])
-def test_compiled_steps_match_python_steps(lattice, tmp_path, monkeypatch, rate_sum):
+@pytest.mark.parametrize("sampling", ["uneven", "every_step", "relabelled_ions"])
+def test_compiled_steps_match_python_steps(lattice, tmp_path, monkeypatch, rate_sum, sampling):
+    built = {}
+
     def record(simulation):
+        if sampling == "every_step":
+            return simulation
         # Uneven step and time intervals make the compiled steps stop mid-pass.
         simulation.attach(lambda state, step, time: list(state.occupations), interval=7, name="occ")
         simulation.attach(lambda state, step, time: (step, time), time_interval=2e-10, name="clock")
+        if sampling == "relabelled_ions":
+            # Both step paths must notice the stale ion-at-site index and rebuild it.
+            simulation.attach(_swap_two_ions(built), interval=5, name="swap", store=False)
         return simulation
 
     results = []
     for compiled in (False, True):
-        simulation = record(_simulation(lattice, rate_sum=rate_sum))
-        kmc, tracker = _run(simulation, tmp_path / str(compiled), compiled, monkeypatch)
+        # Sampling every step makes every stretch one step: those run in Python.
+        every_step = {"property_sampling_interval": 1} if sampling == "every_step" else {}
+        simulation = record(_simulation(lattice, rate_sum=rate_sum, **every_step))
+        kmc, tracker = _run(simulation, tmp_path / str(compiled), compiled, monkeypatch, built)
         results.append((kmc, tracker))
     (python_kmc, python_tracker), (compiled_kmc, compiled_tracker) = results
 
@@ -81,7 +102,8 @@ def test_compiled_steps_match_python_steps(lattice, tmp_path, monkeypatch, rate_
     )
     assert python_tracker.results == compiled_tracker.results
     assert python_tracker.get_property_records() == compiled_tracker.get_property_records()
-    assert len(compiled_tracker.get_property_records("clock")) > 1
+    if sampling != "every_step":
+        assert len(compiled_tracker.get_property_records("clock")) > 1
 
 
 @pytest.mark.integration

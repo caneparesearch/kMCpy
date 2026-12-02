@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, replace
+import math
 from typing import TYPE_CHECKING, Any, Callable, Mapping, Optional
 
+import numba as nb
 import numpy as np
 
 from kmcpy.units import (
@@ -69,6 +71,30 @@ def validate_max_records(max_records: Optional[int]) -> None:
 
 
 
+@nb.njit
+def schedule_due(
+    step: int,
+    sim_time: float,
+    interval: int,
+    time_interval: float,
+    last_trigger_time: float,
+) -> bool:
+    """Return whether a property schedule is due at ``step``/``sim_time``.
+
+    The one predicate behind both ``should_trigger`` (Python steps) and the
+    compiled steps, so both stop at the same steps. ``interval`` 0 means no
+    step schedule, ``time_interval`` 0.0 no time schedule, and a NaN
+    ``last_trigger_time`` that the property has not run yet.
+    """
+    if interval > 0 and step > 0 and step % interval == 0:
+        return True
+    if time_interval > 0.0:
+        if math.isnan(last_trigger_time):
+            return sim_time >= time_interval
+        return (sim_time - last_trigger_time) >= time_interval
+    return False
+
+
 def should_trigger(
     step: int,
     sim_time: float,
@@ -76,17 +102,16 @@ def should_trigger(
     time_interval: Optional[float],
     last_trigger_time: Optional[float],
 ) -> bool:
-    """Return whether a scheduled property should execute."""
-    step_trigger = interval is not None and step > 0 and step % interval == 0
-
-    time_trigger = False
-    if time_interval is not None:
-        if last_trigger_time is None:
-            time_trigger = sim_time >= time_interval
-        else:
-            time_trigger = (sim_time - last_trigger_time) >= time_interval
-
-    return step_trigger or time_trigger
+    """Return whether a scheduled property should execute (``None``: not set)."""
+    # The pure-Python body of the compiled predicate: same arithmetic, no
+    # numba call overhead on every Python step.
+    return schedule_due.py_func(
+        step,
+        sim_time,
+        interval or 0,
+        time_interval or 0.0,
+        math.nan if last_trigger_time is None else last_trigger_time,
+    )
 
 
 

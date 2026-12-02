@@ -1,5 +1,28 @@
 # Changelog
 
+## Unreleased
+
+### Performance
+
+- Compiled KMC steps no longer slow down with frequent property sampling.
+  The tracker keeps its ion-at-site index between compiled stretches
+  instead of rebuilding it each time, and a stretch that would be a single
+  step (property sampled every step, or the last step of a pass) runs in
+  Python. With sampling every step, a step on a 3x3x3 NASICON cell took 70 us compiled
+  against 44 us in Python; it now takes 48 us. Seeded results are
+  unchanged.
+- Python KMC steps no longer build a new dependency array every step:
+  `EventLib.dependency_arrays()` gives the dependencies once as CSR arrays,
+  shared with the compiled steps.
+
+### Internal
+
+- One numba predicate, `kmcpy.simulator.property.schedule_due`, decides when
+  a property is due in both Python (`should_trigger`) and compiled steps, so
+  they cannot drift apart.
+- `Tracker.sampling_schedules()` returns `(intervals, time_intervals,
+  last_trigger_times)` arrays instead of a list of tuples.
+
 ## 0.4.0 - 2026-12-02
 
 This release adds a shorter path from a CIF to a fitted model and a running

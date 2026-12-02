@@ -9,6 +9,7 @@ the local environment indices. All energy calculations are now handled by the mo
 
 from monty.serialization import dumpfn, loadfn
 import logging
+import numpy as np
 from abc import ABC
 from dataclasses import dataclass
 
@@ -219,6 +220,25 @@ class EventLib(ABC):
         )
         self._dependency_rows_cache = (self.event_dependencies, rows)
         return rows
+
+    def dependency_arrays(self) -> tuple[np.ndarray, np.ndarray]:
+        """Dependencies as ``(offsets, indices)`` ``int64`` arrays (CSR), cached per matrix.
+
+        The events to update after event ``i`` are
+        ``indices[offsets[i]:offsets[i + 1]]``. KMC steps, Python and
+        compiled, read them from here without building a new array per step.
+        """
+        if self.event_dependencies is None:
+            raise ValueError("Event dependencies not generated. Call generate_event_dependencies() first.")
+        cache = getattr(self, "_dependency_arrays_cache", None)
+        if cache is not None and cache[0] is self.event_dependencies:
+            return cache[1]
+        rows = self._python_dependency_rows()
+        offsets = np.zeros(len(rows) + 1, dtype=np.int64)
+        offsets[1:] = np.cumsum([len(row) for row in rows])
+        indices = np.array([index for row in rows for index in row], dtype=np.int64)
+        self._dependency_arrays_cache = (self.event_dependencies, (offsets, indices))
+        return offsets, indices
 
     def as_dict(self):
         """Convert EventLib to dictionary for serialization."""

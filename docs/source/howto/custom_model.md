@@ -90,7 +90,11 @@ For the largest speedup, a model can also return its rates as a numba kernel
 from `compiled_rates(events=..., runtime_config=..., simulation_state=...)`
 (see `kmcpy.models.base.CompiledRates`). KMC then runs whole stretches of
 steps in compiled code and only returns to Python at the end of a pass or
-when a property is due; `apply_event` is not called for those steps.
+when a property is due; `apply_event` is not called for those steps. A
+stretch that would be a single step (for example, when a property is sampled
+every step) runs in Python instead, where it is faster, so a model with a
+kernel must still give the same rates through `compute_probabilities` and
+`apply_event`.
 `CompositeLCEModel` provides one, which makes its steps about 30x faster. Models
 without a kernel, including `LocalBarrierModel`, run step by step in Python
 with the same results.

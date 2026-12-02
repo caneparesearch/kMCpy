@@ -18,8 +18,9 @@ import numpy as np
 
 from kmcpy.event.hop import DEFAULT_HOP_STATE_CODES
 from kmcpy.models.base import CompiledRates
+from kmcpy.simulator.property import schedule_due
 from kmcpy.simulator.rate_sums import cumulative_sum_from, select_from_rate_tree, update_rate_tree
-from kmcpy.simulator.tracker import Tracker
+from kmcpy.simulator.tracker import Tracker, index_ions_by_site
 
 if TYPE_CHECKING:
     from kmcpy.simulator.kmc import KMC
@@ -30,16 +31,10 @@ STATUS_UNTRACKED_ION = 2
 
 
 @nb.njit
-def _sampling_due(step, time, step_intervals, time_intervals, last_times, has_last_time):
-    """``should_trigger`` for any of the tracker's schedules."""
-    for interval in step_intervals:
-        if step > 0 and step % interval == 0:
-            return True
-    for index in range(len(time_intervals)):
-        if has_last_time[index]:
-            if (time - last_times[index]) >= time_intervals[index]:
-                return True
-        elif time >= time_intervals[index]:
+def _sampling_due(step, time, intervals, time_intervals, last_times):
+    """Whether any of the tracker's schedules (``Tracker.sampling_schedules``) is due."""
+    for index in range(len(intervals)):
+        if schedule_due(step, time, intervals[index], time_intervals[index], last_times[index]):
             return True
     return False
 
@@ -61,10 +56,9 @@ def run_steps(
     hop_codes,
     time,
     step,
-    step_intervals,
+    intervals,
     time_intervals,
     last_times,
-    has_last_time,
     ion_at_site,
     ion_locations,
     displacement,
@@ -112,8 +106,12 @@ def run_steps(
                 source = from_site if direction == 1 else to_site
                 destination = to_site if direction == 1 else from_site
                 ion = ion_at_site[source]
-                if ion < 0:
-                    return STATUS_UNTRACKED_ION, done, time, step, total
+                if ion < 0 or ion_locations[ion] != source:
+                    # As Tracker._record_mobile_ion_hop: rebuild a stale index.
+                    index_ions_by_site(ion_locations, ion_at_site)
+                    ion = ion_at_site[source]
+                    if ion < 0:
+                        return STATUS_UNTRACKED_ION, done, time, step, total
                 ion_locations[ion] = destination
                 ion_at_site[source] = -1
                 ion_at_site[destination] = ion
@@ -145,9 +143,7 @@ def run_steps(
             else:
                 cumulative_sum_from(rates, cumulative_rates, first_dependency[event])
 
-        if track and _sampling_due(
-            step, time, step_intervals, time_intervals, last_times, has_last_time
-        ):
+        if track and _sampling_due(step, time, intervals, time_intervals, last_times):
             break
     return STATUS_DONE, done, time, step, 0.0
 
@@ -165,12 +161,16 @@ class CompiledSteps:
             [getattr(event, "hop_state_codes", DEFAULT_HOP_STATE_CODES) for event in events],
             dtype=np.int64,
         ).reshape(n_events, 4)
-        rows = [kmc.event_lib.get_dependent_events(index) for index in range(n_events)]
-        self.dependency_offsets = np.zeros(n_events + 1, dtype=np.int64)
-        self.dependency_offsets[1:] = np.cumsum([len(row) for row in rows])
-        self.dependencies = np.array([index for row in rows for index in row], dtype=np.int64)
-        self.first_dependency = np.array([min(row) if row else 0 for row in rows], dtype=np.int64)
-        self.rate_buffer = np.empty(max((len(row) for row in rows), default=0), dtype=np.float64)
+        # The same arrays as KMC's Python steps (cached by the event library).
+        self.dependency_offsets, self.dependencies = kmc.event_lib.dependency_arrays()
+        offsets = self.dependency_offsets.tolist()
+        self.first_dependency = np.array(
+            [self.dependencies[start:stop].min() if stop > start else 0
+             for start, stop in zip(offsets[:-1], offsets[1:])],
+            dtype=np.int64,
+        )
+        self.rate_buffer = np.empty(int(np.diff(self.dependency_offsets).max(initial=0)), dtype=np.float64)
+        self._end_sites = list(zip(self.from_sites.tolist(), self.to_sites.tolist()))
         self._hop_displacement = None
 
     @classmethod
@@ -207,14 +207,16 @@ class CompiledSteps:
         return self._hop_displacement[1]
 
     def run(self, n_steps: int, tracker: "Tracker | None" = None) -> int:
-        """Run ``n_steps`` steps, or as many as possible before the kernel goes away.
+        """Run up to ``n_steps`` steps; return how many were done.
 
         Without a tracker these are equilibration steps (no time, no
         tracking). With one, ``tracker.sample_properties`` runs after every
-        stretch, as the Python loop runs it after every step. Returns the
-        number of steps done; fewer than ``n_steps`` means the rest must run
-        in Python (the model stopped offering a kernel, or the tracker is not
-        a plain ``Tracker``).
+        stretch, as the Python loop runs it after every step. Fewer than
+        ``n_steps`` means the next step must run in Python: the model stopped
+        offering a kernel, the tracker is not a plain ``Tracker``, or the
+        next stretch would be a single step (the last of ``n_steps``, or one
+        a step schedule samples right after), which is faster in Python than
+        a call into compiled code.
         """
         if tracker is not None and type(tracker) is not Tracker:
             return 0  # the compiled steps update a Tracker's arrays directly
@@ -223,32 +225,32 @@ class CompiledSteps:
         done_total = 0
         empty_int = np.zeros(0, dtype=np.int64)
         empty_float = np.zeros(0, dtype=np.float64)
-        empty_bool = np.zeros(0, dtype=np.bool_)
         while done_total < n_steps:
+            remaining = n_steps - done_total
+            if remaining == 1:
+                break
+            if tracker is not None:
+                schedules = tracker.sampling_schedules()
+                next_step = int(state.step) + 1
+                if any(
+                    schedule_due.py_func(next_step, 0.0, interval, 0.0, math.nan)
+                    for interval in schedules[0].tolist()
+                ):
+                    break
             compiled = self._rate_kernel(kmc)
             if compiled is None:
                 break
             occupations = compiled.occupations
-            remaining = n_steps - done_total
             if tracker is not None:
-                schedules = tracker.sampling_schedules()
-                step_intervals = np.array([s[0] for s in schedules if s[0] is not None], dtype=np.int64)
-                timed = [s for s in schedules if s[1] is not None]
-                time_intervals = np.array([s[1] for s in timed], dtype=np.float64)
-                last_times = np.array([s[2] if s[2] is not None else 0.0 for s in timed], dtype=np.float64)
-                has_last_time = np.array([s[2] is not None for s in timed], dtype=np.bool_)
-                locations = tracker.mobile_ion_specie_locations
-                ion_at_site = np.full(len(occupations), -1, dtype=np.int64)
-                for ion, site in reversed(list(enumerate(locations.tolist()))):
-                    ion_at_site[site] = ion
                 arrays = (
-                    step_intervals, time_intervals, last_times, has_last_time,
-                    ion_at_site, locations, tracker.displacement, tracker.hop_counter,
+                    *schedules,
+                    tracker.ion_at_site(), tracker.mobile_ion_specie_locations,
+                    tracker.displacement, tracker.hop_counter,
                     self._tracked_hop_displacement(tracker),
                 )
             else:
                 arrays = (
-                    empty_int, empty_float, empty_float, empty_bool,
+                    empty_int, empty_float, empty_float,
                     empty_int, empty_int, np.zeros((0, 3)), empty_int, np.zeros((0, 2, 3)),
                 )
             executed = np.empty(remaining, dtype=np.int64)
@@ -296,9 +298,10 @@ class CompiledSteps:
             return
         target = state.occupations
         if 4 * len(executed) < len(occupations):
-            sites = np.unique(np.concatenate((self.from_sites[executed], self.to_sites[executed])))
-            values = occupations[sites].tolist()
-            for site, value in zip(sites.tolist(), values):
-                target[site] = value
+            end_sites = self._end_sites
+            for event in executed.tolist():
+                from_site, to_site = end_sites[event]
+                target[from_site] = int(occupations[from_site])
+                target[to_site] = int(occupations[to_site])
         else:
             target[:] = occupations.tolist()

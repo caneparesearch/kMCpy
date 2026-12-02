@@ -117,6 +117,7 @@ class KMC:
         # Events whose rates change after each event: those using its end
         # sites (plus any sites the model's rates use beyond the events' own).
         self.event_lib.generate_event_dependencies(self.model.rate_sites(self.event_lib))
+        self._dependency_offsets, self._dependencies = self.event_lib.dependency_arrays()
 
         # Calculate initial event rates from runtime configuration and state.
         logger.info("Initializing event rates...")
@@ -401,8 +402,10 @@ class KMC:
 
         if event_index is None:
             event_index = self.event_lib.events.index(event)
-        updated = np.asarray(self.event_lib.get_dependent_events(event_index), dtype=np.int64)
-        if len(updated):
+        start = self._dependency_offsets[event_index]
+        stop = self._dependency_offsets[event_index + 1]
+        if stop > start:
+            updated = self._dependencies[start:stop]
             self.prob_list[updated] = self.model.compute_probabilities(
                 events=self.event_lib.events,
                 event_indices=updated,
@@ -444,20 +447,26 @@ class KMC:
         """Run ``n_steps`` steps, in compiled code where possible.
 
         Without a tracker these are equilibration steps: time does not
-        advance and nothing is recorded.
+        advance and nothing is recorded. Steps the compiled code hands back
+        (see ``CompiledSteps.run``) run here in Python, one at a time.
         """
-        done = compiled_steps.run(n_steps, tracker) if compiled_steps is not None else 0
         events = self.event_lib.events
         state = self.simulation_state
-        for _ in range(n_steps - done):
+        done = 0
+        while done < n_steps:
+            if compiled_steps is not None:
+                done += compiled_steps.run(n_steps - done, tracker)
+                if done == n_steps:
+                    break
             event, dt, event_index = self.propose(events)
             if tracker is None:
                 self.update(event, dt=0.0, event_index=event_index)
-                continue
-            tracker.update(event, dt)
-            # KMC is the single owner of mutable simulation state updates.
-            self.update(event, dt=dt, event_index=event_index)
-            tracker.sample_properties(step=int(state.step), sim_time=float(state.time))
+            else:
+                tracker.update(event, dt)
+                # KMC is the single owner of mutable simulation state updates.
+                self.update(event, dt=dt, event_index=event_index)
+                tracker.sample_properties(step=int(state.step), sim_time=float(state.time))
+            done += 1
 
     def run(self, label: str = None, output_dir=None) -> Tracker:
         """Run KMC simulation using this instance's Configuration object.
