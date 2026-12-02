@@ -18,19 +18,19 @@ resolution-markers = [
 
 [[package]]
 name = "atommatch"
-version = "0.1.0"
+version = "0.2.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "numpy" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/cb/8f/61b287119ca4728241f8e21291a7d0e7c91964ff84c3cf0b3e27dc7e1b54/atommatch-0.1.0.tar.gz", hash = "sha256:1f0466dc9a63afd6b2449daccf871e82c8e23a7863579cfb593f40a050d8ff7d", size = 101057, upload-time = "2026-12-01T19:43:07.506Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/c9/b5/ee2abb216c49971f868de461cfca1f5eeac7d270baaee5b91a3d836d7ddf/atommatch-0.2.0.tar.gz", hash = "sha256:85064cb8478ff30f7de3fee3774b1a3cb6e604b575d3f3cbb43ba02f89ff2794", size = 126589, upload-time = "2026-12-02T07:58:08.925Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/3d/ca/8d07c18293af4ff6d81bda06e6652e483d2c9b32bb11af321b47ce704b6c/atommatch-0.1.0-cp39-abi3-macosx_10_12_universal2.macosx_10_12_x86_64.macosx_11_0_arm64.whl", hash = "sha256:a25d84af1ba9d924a3ab8a9e1e4b4c7ff403b8c748e4c6a76cc2c09c1cac7725", size = 1409180, upload-time = "2026-12-01T20:01:23.925Z" },
-    { url = "https://files.pythonhosted.org/packages/d9/2c/28944186caa553b28ddcbbc3788491e1555e1e72a4cef6278c145964f964/atommatch-0.1.0-cp39-abi3-manylinux2014_aarch64.manylinux_2_17_aarch64.whl", hash = "sha256:c40a6dbe0d279d2852f323f43654a554cee032819d298bf039a6d6d923abbd26", size = 787656, upload-time = "2026-12-01T19:42:58.231Z" },
-    { url = "https://files.pythonhosted.org/packages/ba/48/618e01a79abe785d4fe590d471a2542d8ded009260d2512fc81ef338380a/atommatch-0.1.0-cp39-abi3-manylinux2014_x86_64.manylinux_2_17_x86_64.whl", hash = "sha256:db5ac062271288277eaf8479dc64cba3c40d8da458804ae94ddcd93af0e76b43", size = 814036, upload-time = "2026-12-01T19:42:59.791Z" },
-    { url = "https://files.pythonhosted.org/packages/86/0c/3c7224975e0c8cc73dc661af24f878fa81afccea53e2ed1e955521c4872d/atommatch-0.1.0-cp39-abi3-musllinux_1_2_aarch64.whl", hash = "sha256:3d0988623e2a00a97e31e3c3e05cbdf28c56a5c881b0eb025ce92722082f25f7", size = 966395, upload-time = "2026-12-01T19:43:03.492Z" },
-    { url = "https://files.pythonhosted.org/packages/e4/4e/2e79281781a6ce2bd4bbd0dc38528c425a11ca45cc374a450bd8b6f7dff9/atommatch-0.1.0-cp39-abi3-musllinux_1_2_x86_64.whl", hash = "sha256:7af0ffbb161724cf811a3f8ef064595713e1e18d8b42f0978927a3719d8f8102", size = 1034835, upload-time = "2026-12-01T19:43:04.986Z" },
-    { url = "https://files.pythonhosted.org/packages/30/cf/48c147808a188cb8ffd369abe46f4147555c2cbb8ae4d696f0532d95773a/atommatch-0.1.0-cp39-abi3-win_amd64.whl", hash = "sha256:72f4ee8a1b34f37d4706e848464484ab9ed0b727bf45567a707cd7c877da15bf", size = 666179, upload-time = "2026-12-01T19:43:06.197Z" },
+    { url = "https://files.pythonhosted.org/packages/98/80/4c1b39338070a65d1a07d5e6c7513549a9268e38bd395e156926e6d58c84/atommatch-0.2.0-cp39-abi3-macosx_10_12_universal2.macosx_10_12_x86_64.macosx_11_0_arm64.whl", hash = "sha256:636a4926a135802988ce5c3eb0a52902997996ccf6fbb2dd811ddffa0c8f49e4", size = 1452438, upload-time = "2026-12-02T07:58:00.879Z" },
+    { url = "https://files.pythonhosted.org/packages/0e/dc/2d1a3a3a92974b8d7b4e5601e8459ed2bf5be47c932b5cddbfcd5295af2a/atommatch-0.2.0-cp39-abi3-manylinux2014_aarch64.manylinux_2_17_aarch64.whl", hash = "sha256:7dc52580e3a50ff77ce9565e20ba869559e4a1f885e6184c93d65edaac9baea3", size = 808960, upload-time = "2026-12-02T07:58:02.229Z" },
+    { url = "https://files.pythonhosted.org/packages/55/9d/4b45c40170c23912e843e935d0fab2b52d9b388009f546086ba7c0d322ad/atommatch-0.2.0-cp39-abi3-manylinux2014_x86_64.manylinux_2_17_x86_64.whl", hash = "sha256:efbe40129f714aae836b4c9b489d428e2f1d6982b40458a8fd31fa6cc78cfeb1", size = 839061, upload-time = "2026-12-02T07:58:03.661Z" },
+    { url = "https://files.pythonhosted.org/packages/83/2c/c1a921300b9e8ccd8a1e27311108940167190742badeb057b62018839c06/atommatch-0.2.0-cp39-abi3-musllinux_1_2_aarch64.whl", hash = "sha256:abf7ca52462f6be3981cbc02a35c2bab4003bf34c8a4848a3076ee95db39ad77", size = 987122, upload-time = "2026-12-02T07:58:04.964Z" },
+    { url = "https://files.pythonhosted.org/packages/b3/de/30e692042e466bc70e1358c2d4878e20114434670e572f0208ae2b446fa2/atommatch-0.2.0-cp39-abi3-musllinux_1_2_x86_64.whl", hash = "sha256:e59e7a9b7bc137b5724b35a9c8ac32c207cfdbbe3c32190c7fa99acd804b38a5", size = 1060101, upload-time = "2026-12-02T07:58:06.269Z" },
+    { url = "https://files.pythonhosted.org/packages/29/3a/79be63fcb99fb6529f429aeec7ce1609ff7b44b55f232f19b9d6aafc2316/atommatch-0.2.0-cp39-abi3-win_amd64.whl", hash = "sha256:065b8865753e57a629b9ea1b68f6dce97c3cffffc67469f0e053a9ee84b300e6", size = 691365, upload-time = "2026-12-02T07:58:07.757Z" },
 ]
 
 [[package]]
@@ -612,6 +612,7 @@ name = "kmcpy"
 version = "0.4.0"
 source = { editable = "." }
 dependencies = [
+    { name = "atommatch" },
     { name = "h5py" },
     { name = "monty" },
     { name = "numba", version = "0.62.1", source = { registry = "https://pypi.org/simple" }, marker = "platform_machine == 'x86_64' and sys_platform == 'darwin'" },
@@ -625,11 +626,7 @@ dependencies = [
 ]
 
 [package.optional-dependencies]
-atommatch = [
-    { name = "atommatch" },
-]
 dev = [
-    { name = "atommatch" },
     { name = "pytest" },
     { name = "pytest-cov" },
 ]
@@ -643,8 +640,7 @@ gui = [
 
 [package.metadata]
 requires-dist = [
-    { name = "atommatch", marker = "extra == 'atommatch'", specifier = ">=0.1" },
-    { name = "atommatch", marker = "extra == 'dev'", specifier = ">=0.1" },
+    { name = "atommatch", specifier = ">=0.2" },
     { name = "gooey", marker = "extra == 'gui'" },
     { name = "h5py", specifier = ">=3.10" },
     { name = "mkdocstrings-python", marker = "extra == 'doc'", specifier = ">=1.18" },
@@ -661,7 +657,7 @@ requires-dist = [
     { name = "scipy", specifier = ">=1.13" },
     { name = "zensical", marker = "extra == 'doc'", specifier = ">=0.1.4" },
 ]
-provides-extras = ["dev", "doc", "gui", "atommatch"]
+provides-extras = ["dev", "doc", "gui"]
 
 [[package]]
 name = "llvmlite"

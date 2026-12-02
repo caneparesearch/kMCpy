@@ -32,9 +32,8 @@ for index, pair in enumerate(pairs):
 - `unique=True`: keep one pair of each set that is the same NEB calculation
   by symmetry, with `pair.metadata["equivalent_pairs"]` counting the set.
   High-symmetry hops repeat a lot: for Li hops in a 4x4x1 LiCoO2 cell, 256
-  configurations are 84 distinct calculations. This needs the optional
-  `atommatch` package (`pip install "kmcpy[atommatch]"`); `max_results`
-  applies before pairs are merged.
+  configurations are 84 distinct calculations. `max_results` applies
+  before pairs are merged.
 
 kMCpy prepares the ordered endpoints; it does not write VASP inputs or
 interpolate images. You can also build NEB cells yourself: only the local
@@ -100,19 +99,22 @@ The highest image is taken as the transition state.
 
 When the model is fitted, it reads each entry locally:
 
-1. The hopping atom is the atom that moves most between `initial` and
+1. Both endpoints are placed on the lattice. The fixed atoms (the framework,
+   e.g. Zr and O) are matched to the lattice's unit cell, which the model
+   stores, and every atom is moved to its lattice site. So the NEB cell can
+   be any supercell of the lattice, also a non-diagonal one, with DFT lattice
+   parameters a few percent off the CIF, turned or with another origin, and
+   relaxation does not change what is read. An atom more than 1 angstrom
+   from every site that allows it, or between two sites, is an error.
+2. The hopping atom is the atom that moves most between `initial` and
    `final`.
-2. The local environment is placed at the end of the hop that fits it (the
+3. The local environment is placed at the end of the hop that fits it (the
    `Na1` end for a `site="Na1"` model). An NEB run in the other direction is
    recognized; its `delta_e` is used with the opposite sign.
-3. Each local site takes the species of the atom within 1 angstrom of it, or
-   is vacant if there is none, so relaxed endpoints work.
+4. Each local site takes the species of the atom on it, or is vacant if
+   there is none.
 
-NEB cells can be any supercell of the lattice, also non-diagonal ones, with
-DFT lattice parameters a few percent off the CIF. They must keep the lattice's
-orientation: build them from the lattice (e.g. with `make_supercell`) rather
-than re-orienting them in another program. Each cell is checked first, and a
-rotated cell, or an entry that does not fit (another kind of hop), is
+An entry that does not fit (another kind of hop, or another structure) is
 reported by name. Hops around symmetry-equivalent sites are read through the
 crystal's symmetry.
 

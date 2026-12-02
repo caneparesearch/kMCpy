@@ -410,7 +410,6 @@ def test_neb_entry_of_another_hop_is_rejected(lattice):
 
 @pytest.mark.integration
 def test_unique_endpoint_pairs_for_identical_site_hops(licoo2):
-    pytest.importorskip("atommatch")
     label = licoo2.template_structure[0].properties["label"]
     model = kmcpy.CompositeLCEModel.build(licoo2, hop=(label, label), cutoff=4.0, cluster_cutoffs={2: 6.0, 3: 4.0})
     cell = licoo2.make_supercell((4, 4, 1), in_place=False)

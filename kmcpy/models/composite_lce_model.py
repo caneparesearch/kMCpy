@@ -243,7 +243,7 @@ class CompositeLCEModel(BaseModel):
         e.g. ``variable_species=["Si", "P"]``, ``species_counts=...``,
         ``max_results=20``. With ``unique=True`` pairs that are the same NEB
         calculation by symmetry are merged into one, whose
-        ``metadata["equivalent_pairs"]`` counts them (needs ``atommatch``).
+        ``metadata["equivalent_pairs"]`` counts them.
         """
         from kmcpy.structure.local_environment_enumerator import LocalEnvironmentEnumerator
 

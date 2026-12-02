@@ -32,6 +32,7 @@ classifiers = [ # Standard PyPI classifiers, helps users find your package
 
 # Core runtime dependencies
 dependencies = [
+    "atommatch>=0.2",
     "h5py>=3.10",
     "monty>=2025.3.3",
     "numba>=0.62,<0.63; sys_platform == 'darwin' and platform_machine == 'x86_64'",
@@ -55,7 +56,6 @@ Documentation = "https://kmcpy.readthedocs.io/"
 dev = [
     "pytest>=9.0", 
     "pytest-cov>=7.0", 
-    "atommatch>=0.1",
 ]
 doc = [
     "zensical>=0.1.4",
@@ -63,10 +63,6 @@ doc = [
 ]
 gui = [
     "gooey"
-]
-# Merge symmetry-equivalent NEB endpoint pairs (endpoint_pairs(unique=True)).
-atommatch = [
-    "atommatch>=0.1",
 ]
 # Configuration for setuptools
 [tool.setuptools]

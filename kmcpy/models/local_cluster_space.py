@@ -32,6 +32,8 @@ from kmcpy.structure.local_site_order import (
     ordered_site_hash,
     ordered_site_signature,
 )
+from kmcpy.structure.alignment import CellAlignment
+from kmcpy.structure.lattice_structure import LatticeStructure
 from kmcpy.structure.species import species_label
 from kmcpy.structure.sites import SITE_MATCH_TOL
 
@@ -45,9 +47,10 @@ NEB_SITE_TOLERANCE = 1.0
 # decorations are summed over every ordering of each cluster. Binary sites
 # give the same features in every version.
 FEATURE_VERSION = 2
-# Largest relative difference between an NEB cell and the nearest supercell of
-# the space's lattice: DFT cell parameters differ from the CIF by a few percent.
-NEB_CELL_TOLERANCE = 0.05
+# Largest distance (Angstrom) between a local site and the atom read onto it
+# once an NEB endpoint has been placed on the lattice (atoms are then exactly
+# on their sites).
+IDEAL_SITE_TOLERANCE = 0.1
 # Largest difference (Angstrom) between an NEB hop (the moving atom's path)
 # and the model's hop vector.
 NEB_HOP_TOLERANCE = 0.5
@@ -69,7 +72,7 @@ class LocalClusterSpace:
         "local_lattice_structure", "center_site", "local_env_structure", "basis",
         "local_site_order", "local_environment_signature", "local_environment_hash",
         "local_allowed_species", "fixed_species", "fixed_offsets", "symmetry_rotations",
-        "reference_lattice", "clusters",
+        "unit_cell", "clusters",
         "orbits", "orbit_fingerprints", "basis_site_state_counts", "cluster_site_indices",
         "correlation_basis_indices", "site_basis_values", "correlation_feature_metadata",
         "correlation_fingerprints", "hop", "hop_vector", "hop_operations", "hop_swaps",
@@ -95,7 +98,9 @@ class LocalClusterSpace:
         # to read environments of symmetry-equivalent sites from NEB cells.
         self.symmetry_rotations: list[list[list[float]]] | None = None
         # Lattice vectors (rows, Angstrom) of the cell the space was built on.
-        self.reference_lattice: list[list[float]] | None = None
+        # The lattice's unit cell (every site and its allowed species): NEB
+        # endpoints are placed on it before their environments are read.
+        self.unit_cell: LatticeStructure | None = None
 
         # Clusters and correlation-vector terms.
         self.clusters: list[Cluster] | None = None  # build only
@@ -327,10 +332,17 @@ class LocalClusterSpace:
     def match_neb_entry(self, entry) -> tuple[np.ndarray, int]:
         """Return the local occupation of an NEB entry and its direction.
 
-        The environment is centered on the end of the hop that fits it (for
-        a Na1-centered model, the Na1 end), read from the endpoint in which
-        the hopping atom sits there. ``direction`` is +1 if the entry hops
-        away from that end (the model's orientation) and -1 if it hops
+        Both endpoints are first placed on the lattice (``CellAlignment``):
+        the atoms on fixed sites are matched to the model's unit cell, so the
+        NEB cell may be any supercell, turned, strained and shifted, and
+        every atom is moved to its lattice site. Relaxation therefore cannot
+        make an atom look like a vacancy; an atom that is not on any site
+        (more than 1 Angstrom off, or between two sites) raises.
+
+        The environment is then centered on the end of the hop that fits it
+        (for a Na1-centered model, the Na1 end), read from the endpoint in
+        which the hopping atom sits there. ``direction`` is +1 if the entry
+        hops away from that end (the model's orientation) and -1 if it hops
         towards it.
 
         For a hop-centered space, the environment is placed on the midpoint
@@ -338,14 +350,14 @@ class LocalClusterSpace:
         the model's hop onto the path (``direction`` +1) or onto the
         reversed path (-1).
         """
-        self.check_cell(entry.initial, name=entry.name)
+        initial, final = self.ideal_endpoints(entry)
+        moving = entry.moving_site
         if self.hop_vector is not None:
-            return self._match_hop_entry(entry)
-        moving_site = entry.moving_site
+            return self._match_hop_entry(initial, final, moving, entry.name)
         problems = []
-        for structure, direction in ((entry.initial, 1), (entry.final, -1)):
+        for structure, direction in ((initial, 1), (final, -1)):
             try:
-                return self.local_states(structure, structure[moving_site].coords), direction
+                return self.local_states(structure, structure[moving].coords, IDEAL_SITE_TOLERANCE), direction
             except ValueError as error:
                 problems.append(str(error))
         raise ValueError(
@@ -354,13 +366,30 @@ class LocalClusterSpace:
             "Check that it is the same kind of hop as the model's."
         )
 
-    def _match_hop_entry(self, entry) -> tuple[np.ndarray, int]:
-        """``match_neb_entry`` for a hop-centered space."""
-        moving = entry.moving_site
-        start = entry.initial[moving].coords
-        delta = entry.final[moving].frac_coords - entry.initial[moving].frac_coords
+    def ideal_endpoints(self, entry) -> tuple[Structure, Structure]:
+        """The endpoints of an NEB entry with every atom on its lattice site.
+
+        One alignment, found from the initial endpoint, places both, so the
+        two keep their atom order and their relation (see ``match_neb_entry``).
+        """
+        if self.unit_cell is None:
+            raise ValueError(
+                "This model does not store the unit cell of its lattice (built before "
+                "kMCpy 0.5), which reading NEB entries needs. Rebuild it with "
+                "CompositeLCEModel.build(...)."
+            )
+        try:
+            alignment = CellAlignment.find(self.unit_cell, entry.initial)
+            return alignment.ideal_structure(entry.initial), alignment.ideal_structure(entry.final)
+        except ValueError as error:
+            raise ValueError(f"NEB entry {entry.name!r}: {error}") from error
+
+    def _match_hop_entry(self, initial, final, moving, name) -> tuple[np.ndarray, int]:
+        """``match_neb_entry`` for a hop-centered space, on ideal endpoints."""
+        start = initial[moving].coords
+        delta = final[moving].frac_coords - initial[moving].frac_coords
         delta -= np.round(delta)
-        path = entry.initial.lattice.get_cartesian_coords(delta)
+        path = initial.lattice.get_cartesian_coords(delta)
         midpoint = start + path / 2
         hop_vector = np.asarray(self.hop_vector, dtype=float)
         rotations = [np.asarray(rotation) for rotation in self.symmetry_rotations or [np.eye(3).tolist()]]
@@ -369,43 +398,21 @@ class LocalClusterSpace:
             for rotation in rotations:
                 if np.linalg.norm(rotation @ hop_vector - direction * path) > NEB_HOP_TOLERANCE:
                     continue
-                for structure in (entry.initial, entry.final):
+                for structure in (initial, final):
                     try:
-                        return self._read_local_states(structure, midpoint, rotation, NEB_SITE_TOLERANCE), direction
+                        return self._read_local_states(structure, midpoint, rotation, IDEAL_SITE_TOLERANCE), direction
                     except ValueError as error:
                         problems.append(str(error))
         if not problems:
             raise ValueError(
-                f"NEB entry {entry.name!r}: its hop ({np.linalg.norm(path):.2f} Angstrom) is not "
+                f"NEB entry {name!r}: its hop ({np.linalg.norm(path):.2f} Angstrom) is not "
                 f"a {'-'.join(self.hop)} hop ({np.linalg.norm(hop_vector):.2f} Angstrom) in any "
                 "symmetric orientation."
             )
         raise ValueError(
-            f"NEB entry {entry.name!r} does not fit the {'-'.join(self.hop)} hop environment "
+            f"NEB entry {name!r} does not fit the {'-'.join(self.hop)} hop environment "
             f"({problems[0]}). Check that it is the same kind of hop as the model's."
         )
-
-    def check_cell(self, structure: Structure, name: str = "") -> None:
-        """Raise unless ``structure``'s cell is a supercell of the model's lattice, unrotated.
-
-        The cell vectors must be whole-number combinations of the lattice
-        vectors (any supercell, including non-diagonal ones), within
-        ``NEB_CELL_TOLERANCE`` to allow for DFT lattice parameters. A rotated
-        cell gives non-whole numbers and is rejected.
-        """
-        if self.reference_lattice is None:
-            return
-        reference = np.asarray(self.reference_lattice, dtype=float)
-        cell = structure.lattice.matrix
-        multiples = np.round(cell @ np.linalg.inv(reference))
-        mismatch = np.linalg.norm(cell - multiples @ reference) / np.linalg.norm(cell)
-        if abs(np.linalg.det(multiples)) < 0.5 or mismatch > NEB_CELL_TOLERANCE:
-            raise ValueError(
-                f"NEB entry {name!r}: its cell is not a supercell of the model's "
-                f"lattice in the same orientation (off by {100 * mismatch:.0f}%). "
-                "Build NEB cells from the lattice (e.g. with make_supercell), or "
-                "rotate them back to the lattice's orientation."
-            )
 
     def correlations(self, occupation) -> np.ndarray:
         """Correlation vector of a local occupation (see ``local_states``)."""
@@ -883,7 +890,10 @@ class LocalClusterSpace:
         self.symmetry_rotations = getattr(local_lattice_structure, "symmetry_rotations", None) or symmetry_rotations(
             local_lattice_structure.template_structure
         )
-        self.reference_lattice = local_lattice_structure.template_structure.lattice.matrix.tolist()
+        self.unit_cell = LatticeStructure(
+            local_lattice_structure.active_site_order.template_structure,
+            local_lattice_structure.site_mapping,
+        )
         self.basis = ChebyshevBasis(
             max_states=max(2, max(len(allowed) for allowed in local_lattice_structure.allowed_species if allowed))
         )
@@ -1068,7 +1078,8 @@ class LocalClusterSpace:
             obj.hop_vector = list(data["hop_vector"])
             obj.hop_operations = data.get("hop_operations")
             obj.hop_swaps = data.get("hop_swaps") or []
-        obj.reference_lattice = data.get("reference_lattice")
+        if data.get("unit_cell") is not None:
+            obj.unit_cell = LatticeStructure.from_dict(data["unit_cell"])
 
         obj.correlation_fingerprints = data.get("correlation_fingerprints")
         if obj.orbits is not None:
@@ -1131,8 +1142,8 @@ class LocalClusterSpace:
             payload["hop_vector"] = self.hop_vector
             payload["hop_operations"] = self.hop_operations
             payload["hop_swaps"] = self.hop_swaps
-        if self.reference_lattice is not None:
-            payload["reference_lattice"] = self.reference_lattice
+        if self.unit_cell is not None:
+            payload["unit_cell"] = self.unit_cell.as_dict()
         return payload
 
     def __str__(self) -> str:

@@ -7,9 +7,23 @@ which was removed in 0.4.0.
 
 ## Matching Rules
 
-`model.fit(entries)` reads each `NEBEntry` without placing its cell in the
-lattice; only the local environment around the hop matters.
+`model.fit(entries)` places each `NEBEntry` on the lattice, then reads the
+local environment around the hop.
 
+- **Placing on the lattice**: the atoms of species that only occupy fixed
+  sites (e.g. the framework Zr and O of NASICON) are matched to the model's
+  unit cell (`unit_cell` in the model file) with `atommatch`. This gives
+  the supercell of the NEB cell (any, including non-diagonal ones), its
+  turn and its origin shift; a cell made from the lattice is recognized
+  without matching. Every atom of both endpoints is then moved to its
+  lattice site (`kmcpy.structure.alignment.CellAlignment`), so relaxation
+  does not change what is read. An atom more than 1 angstrom from every
+  site that allows it, between two sites, or of a species the lattice does
+  not have is an error, as is a framework that matches no supercell of the
+  lattice. A lattice without such fixed species has nothing to match: its
+  NEB cells must keep the lattice's orientation and origin. Models built
+  before kMCpy 0.5 do not store their unit cell; rebuild them with
+  `CompositeLCEModel.build(...)`.
 - **Hop**: the atom that moves most between `initial` and `final`. Both
   endpoints must have the same atom order; their cells may differ by up to
   5% (endpoints relaxed with a free cell). Paths through an intermediate
@@ -18,16 +32,9 @@ lattice; only the local environment around the hop matters.
   the hopping atom, then at its final position; the first that fits is used.
   If it is the final position, the entry is read as the reverse hop: `e_kra`
   is unchanged and `delta_e` changes sign.
-- **Sites**: each local site takes the atom within 1 angstrom of it, or is
-  vacant if there is none (only sites that may be vacant can be empty). An
-  atom of a species the site does not allow is an error.
-- **Cell check**: before anything else, the NEB cell vectors must be
-  whole-number combinations of the model's lattice vectors (any supercell,
-  including non-diagonal ones), within 5% to allow for DFT lattice
-  parameters. A rotated cell gives non-whole numbers and is rejected; the
-  origin does not matter. `model.endpoint_pairs(lattice.make_supercell((2, 2, 1),
-  in_place=False), ...)` makes NEB endpoints in a larger cell with the right
-  orientation and the same atom order in both endpoints.
+- **Sites**: each local site takes the atom on it, or is vacant if there is
+  none (only sites that may be vacant can be empty). An atom of a species the
+  site does not allow is an error.
 - **Symmetry**: environments of symmetry-equivalent sites are read through
   the crystal's symmetry rotations. A rotation is used only if the fixed
   atoms near the environment (e.g. the framework O, Zr, Co) are found at

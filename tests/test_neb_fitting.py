@@ -163,32 +163,65 @@ def test_entries_read_like_the_structure_route(lattice, pairs):
 
 
 @pytest.mark.unit
-def test_neb_cell_must_be_an_unrotated_supercell(model, pairs):
+def test_neb_cells_are_placed_on_the_lattice(model, pairs):
+    """Any supercell, strained, turned, shifted, or with atoms in another order, reads the same."""
     lce = model.kra_model
     pair = pairs[1]
     expected = lce.correlations(lce.match_neb_entry(NEBEntry(pair.initial, pair.final, [0, 0.3, 0]))[0])
 
-    def remake(structure, matrix):
-        return Structure(Lattice(matrix), structure.species, structure.frac_coords)
+    def remake(structure, matrix, shift=(0, 0, 0)):
+        return Structure(Lattice(matrix), structure.species, structure.frac_coords + shift)
 
-    # Accepted: a non-diagonal supercell, and a DFT-strained cell (+2%).
-    for transform in ([[1, 1, 0], [-1, 1, 0], [0, 0, 1]], np.eye(3) * 1.02):
-        initial, final = pair.initial.copy(), pair.final.copy()
-        if np.allclose(transform, np.round(transform)):
-            initial.make_supercell(transform)
-            final.make_supercell(transform)
-        else:
-            initial = remake(initial, initial.lattice.matrix @ transform)
-            final = remake(final, final.lattice.matrix @ transform)
-        states, _ = lce.match_neb_entry(NEBEntry(initial, final, [0, 0.3, 0]))
-        np.testing.assert_allclose(lce.correlations(states), expected)
-
-    # Rejected: the same cell rotated by 30 degrees about z.
     angle = np.radians(30)
     rotation = np.array([[np.cos(angle), -np.sin(angle), 0], [np.sin(angle), np.cos(angle), 0], [0, 0, 1]])
-    rotated = [remake(structure, structure.lattice.matrix @ rotation.T) for structure in (pair.initial, pair.final)]
-    with pytest.raises(ValueError, match="'turned': its cell is not a supercell .* same orientation"):
-        lce.match_neb_entry(NEBEntry(*rotated, [0, 0.3, 0], name="turned"))
+    order = np.random.default_rng(3).permutation(len(pair.initial))
+    variants = {
+        "non-diagonal supercell": lambda s: s.make_supercell([[1, 1, 0], [-1, 1, 0], [0, 0, 1]], in_place=False),
+        "strained by 2%": lambda s: remake(s, s.lattice.matrix * 1.02),
+        "turned by 30 degrees": lambda s: remake(s, s.lattice.matrix @ rotation.T),
+        "shifted origin": lambda s: remake(s, s.lattice.matrix, (0.13, 0.4, 0.71)),
+        "atoms reordered": lambda s: Structure.from_sites([s[int(i)] for i in order]),
+    }
+    for name, change in variants.items():
+        states, direction = lce.match_neb_entry(NEBEntry(change(pair.initial), change(pair.final), [0, 0.3, 0], name=name))
+        assert direction == 1, name
+        np.testing.assert_allclose(lce.correlations(states), expected, err_msg=name)
+
+
+@pytest.mark.unit
+def test_neb_atom_far_from_its_site_raises_instead_of_reading_a_vacancy(model, pairs):
+    """Before 0.5, a neighbor relaxed more than 1 Angstrom away was silently read as a vacancy."""
+    lce = model.kra_model
+    pair = pairs[1]
+    moving = NEBEntry(pair.initial, pair.final, [0, 0.3, 0]).moving_site
+    center = pair.initial[moving].coords
+    neighbor = min(
+        (i for i, site in enumerate(pair.initial) if site.specie.symbol == "Na" and i != moving),
+        key=lambda i: np.linalg.norm(pair.initial[i].coords - center),
+    )
+    initial, final = pair.initial.copy(), pair.final.copy()
+    for structure in (initial, final):
+        structure.translate_sites([neighbor], [0, 0, 1.3], frac_coords=False)
+    with pytest.raises(ValueError, match="'displaced': .*more than 1.0 Angstrom from every site"):
+        lce.match_neb_entry(NEBEntry(initial, final, [0, 0.3, 0], name="displaced"))
+
+
+@pytest.mark.unit
+def test_neb_entry_of_another_lattice_is_rejected(model):
+    other = Structure(Lattice.cubic(5.0), ["Na", "Zr", "O"], [[0, 0, 0], [0.5, 0.5, 0.5], [0.5, 0, 0]])
+    final = other.copy()
+    final.translate_sites([0], [0.3, 0, 0])
+    with pytest.raises(ValueError, match="'cubic': The atoms on fixed sites .* do not match"):
+        model.kra_model.match_neb_entry(NEBEntry(other, final, [0, 0.3, 0], name="cubic"))
+
+
+@pytest.mark.unit
+def test_models_without_a_unit_cell_cannot_read_neb_entries(model, pairs):
+    payload = model.kra_model.as_dict()
+    del payload["unit_cell"]
+    old = LocalClusterExpansion.from_dict(payload)
+    with pytest.raises(ValueError, match="does not store the unit cell"):
+        old.match_neb_entry(NEBEntry(pairs[0].initial, pairs[0].final, [0, 0.3, 0]))
 
 
 @pytest.mark.unit
@@ -198,14 +231,17 @@ def test_entry_of_another_hop_type_is_rejected(model, pairs):
     pair = pairs[0]
     na = [i for i, site in enumerate(pair.final) if site.specie.symbol == "Na"]
     moving = max(na, key=lambda i: pair.initial[i].distance(pair.final[i]))
-    others = [i for i in na if i != moving]
+    # The moving Na ends on a Na2 site; it hops on to the nearest other Na2 site, emptied for it.
+    na2 = [i for i in na if i != moving and pair.final[i].properties["label"] == "Na2"]
+    target = min(na2, key=lambda i: pair.final[moving].distance(pair.final[i]))
     initial = pair.final.copy()
-    final = pair.final.copy()
-    target = min(others, key=lambda i: initial[moving].distance(initial[i]))
-    final.replace(moving, initial[moving].species, coords=(initial[moving].frac_coords + initial[target].frac_coords) / 2)
+    initial.remove_sites([target])
+    moving -= int(target < moving)
+    final = initial.copy()
+    final.replace(moving, initial[moving].species, coords=pair.final[target].frac_coords)
     with pytest.raises(ValueError, match="'other' does not fit the local environment"):
         lce.match_neb_entry(NEBEntry(initial, final, [0, 0.3, 0], name="other"))
-    with pytest.raises(ValueError, match="not a supercell"):
+    with pytest.raises(ValueError, match="'nacl': The atoms on fixed sites .* do not match"):
         lce.match_neb_entry(two_atom_entry(name="nacl"))
 
 

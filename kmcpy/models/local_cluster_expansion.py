@@ -36,7 +36,7 @@ class LocalClusterExpansion(BaseModel):
     # Space methods available on the model (fields are LocalClusterSpace.FIELDS).
     SPACE_METHODS = frozenset({
         "validate_reference_lattice_structure", "local_states",
-        "match_neb_entry", "check_cell", "correlations", "features", "fill_correlations",
+        "match_neb_entry", "ideal_endpoints", "correlations", "features", "fill_correlations",
         "get_occ_corr_from_structure", "get_corr_from_structure", "build_clusters",
         "build_orbits", "is_decorated", "flat_cluster_indices", "write_representative_clusters",
         "n_sites", "n_functions",
@@ -200,7 +200,8 @@ class LocalClusterExpansion(BaseModel):
         "fixed_species",
         "fixed_offsets",
         "symmetry_rotations",
-        "reference_lattice",
+        "reference_lattice",  # before 0.5; ignored
+        "unit_cell",
         "hop",
         "hop_vector",
         "hop_operations",

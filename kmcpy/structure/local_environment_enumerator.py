@@ -11,6 +11,7 @@ from dataclasses import dataclass, field, replace
 from itertools import product
 from typing import Any, Iterable, Mapping, Sequence
 
+import atommatch
 import numpy as np
 from pymatgen.core import DummySpecies, PeriodicSite, Structure
 
@@ -103,14 +104,7 @@ def merge_equivalent_endpoint_pairs(pairs: Sequence[NEBEndpointPair]) -> list[NE
     Pairs are equivalent when their ``NEBEndpointPair.hop_structure`` match
     (with ``atommatch``), so the kept pairs are distinct NEB calculations. The first pair of each group is kept, in the original
     order, with ``metadata["equivalent_pairs"]`` set to the group size.
-    Needs the ``atommatch`` package (``pip install "kmcpy[atommatch]"``).
     """
-    try:
-        import atommatch
-    except ImportError as exc:
-        raise ImportError(
-            'Merging equivalent endpoint pairs needs atommatch: pip install "kmcpy[atommatch]"'
-        ) from exc
     if not pairs:
         return []
     raw = []
@@ -286,7 +280,7 @@ class LocalEnvironmentEnumerator:
         ``center`` defaults to the hop's first site; ``enumerate_kwargs`` are
         passed to ``enumerate``. With ``unique=True``, pairs that are the
         same NEB calculation by symmetry are merged (see
-        ``merge_equivalent_endpoint_pairs``; needs ``atommatch``).
+        ``merge_equivalent_endpoint_pairs``).
         ``max_results`` limits the enumeration, before pairs are merged.
         """
         resolved_mobile_ion_indices = _mobile_ion_indices(mobile_ion_indices)

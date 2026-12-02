@@ -253,7 +253,6 @@ def test_midpoint_structure_puts_the_hopping_ion_halfway():
 
 
 def test_unique_endpoint_pairs_merge_symmetry_equivalent_hops():
-    pytest.importorskip("atommatch")
     from pymatgen.analysis.structure_matcher import StructureMatcher
 
     from kmcpy.structure.local_environment_enumerator import EQUIVALENT_PAIR_TOLERANCES
@@ -275,14 +274,6 @@ def test_unique_endpoint_pairs_merge_symmetry_equivalent_hops():
     assert kept == sorted(kept) and kept[0] == 0
 
 
-def test_unique_endpoint_pairs_need_atommatch(monkeypatch):
-    import sys
-
-    monkeypatch.setitem(sys.modules, "atommatch", None)
-    with pytest.raises(ImportError, match=r"kmcpy\[atommatch\]"):
-        _cubic_li_pairs(unique=True)
-
-
 def _square_grid_pair(spectators):
     """A Li hop along a square plaquette's diagonal, with Na spectators."""
     from kmcpy.structure.local_environment_enumerator import NEBEndpointPair
@@ -297,7 +288,6 @@ def _square_grid_pair(spectators):
 
 
 def test_unique_endpoint_pairs_keep_crossing_hops_apart():
-    pytest.importorskip("atommatch")
     from kmcpy.structure.local_environment_enumerator import merge_equivalent_endpoint_pairs
 
     # Na at (4, 0) and (6, 4) A; the second pair is the first rotated by 90
