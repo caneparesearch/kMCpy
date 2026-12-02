@@ -11,6 +11,8 @@ from __future__ import annotations
 
 from typing import NamedTuple
 
+import math
+
 import numba as nb
 import numpy as np
 
@@ -178,6 +180,17 @@ def _lce_value(
 
 
 @nb.njit
+def arrhenius_rate(attempt_frequency, e_barrier, k_times_temperature):
+    """Rate in Hz for a barrier in meV, ``nu * exp(-E / kT)``; ``inf`` on overflow.
+
+    The batched kernel and ``CompositeLCEModel.compute_probability`` both
+    call this compiled function, so a rate rounds the same way on every CPU
+    whichever path computes it.
+    """
+    return attempt_frequency * math.exp(-e_barrier / k_times_temperature)
+
+
+@nb.njit
 def composite_lce_rates(
     rates,
     event_indices,
@@ -288,7 +301,7 @@ def composite_lce_rates(
                 site_empty_cluster,
             )
         e_barrier = e_kra + delta_e_site / 2
-        rate = attempt_frequency * np.exp(-e_barrier / k_times_temperature)
+        rate = arrhenius_rate(attempt_frequency, e_barrier, k_times_temperature)
         rates[position] = rate
         if in_table:
             rate_table[code, column] = rate

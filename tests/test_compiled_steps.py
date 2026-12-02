@@ -1,5 +1,6 @@
 """Compiled KMC steps must give the same results as the Python steps."""
 
+import math
 from pathlib import Path
 
 import numpy as np
@@ -171,3 +172,23 @@ def test_rate_sum_must_be_a_known_mode():
     assert RuntimeConfig().rate_sum == "tree"
     with pytest.raises(ValueError, match="rate_sum"):
         RuntimeConfig(rate_sum="pairwise")
+
+
+@pytest.mark.unit
+def test_sequential_picks_follow_kmcpy_03():
+    from kmcpy.simulator.rate_sums import RateSums
+
+    rng = np.random.default_rng(7)
+    for _ in range(200):
+        rates = rng.random(23) * 10.0 ** rng.integers(-3, 13, 23)
+        rates[rng.integers(0, 23, 4)] = 0.0
+        sums = RateSums(rates, "sequential")
+        seed = int(rng.integers(1 << 30))
+        index, dt = sums.pick(np.random.default_rng(seed))
+        # kMCpy 0.3: normalized cumulative sums, then the log of the second
+        # draw (np.log inside numba, i.e. the C library log, like math.log).
+        reference = np.random.default_rng(seed)
+        cumulative = np.cumsum(rates)
+        expected = np.searchsorted(cumulative / cumulative[-1], reference.random(), side="right")
+        assert index == expected
+        assert dt == (-1.0 / cumulative[-1]) * math.log(reference.random())

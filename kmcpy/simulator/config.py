@@ -180,8 +180,8 @@ class RuntimeConfig:
     kmc_passes: int = 10000
     random_seed: Optional[int] = None
     # How rates are summed to pick events: "tree" (partial sums, fast for
-    # large cells) or "sequential" (running total; reproduces seeded runs
-    # of kMCpy 0.3 and earlier).
+    # large cells) or "sequential" (running total; picks events as kMCpy
+    # 0.3 did, for the same seeded runs).
     rate_sum: str = "tree"
     
     # Simulation identification

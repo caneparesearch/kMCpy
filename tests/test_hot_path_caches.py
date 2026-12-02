@@ -424,6 +424,32 @@ def test_rate_sums_follow_updated_rates(mode):
 
 
 @pytest.mark.unit
+def test_per_event_and_batched_rates_overflow_to_inf_alike():
+    from kmcpy.simulator.config import RuntimeConfig
+
+    state = State(occupations=[0, 1, 0, 1])
+    # A site model extrapolating a huge energy drop: -E/kT overflows exp at 5 K.
+    model = CompositeLCEModel(
+        kra_model=_lce([0.0, 0.0, 0.0], 50.0),
+        site_model=_lce([0.0, 0.0, 0.0], -1.0e6),
+    )
+    model.initialize_state(simulation_state=state, event_lib=BATCH_EVENTS)
+    runtime_config = RuntimeConfig(temperature=5.0, attempt_frequency=1e13)
+    batched = model.compute_probabilities(
+        events=BATCH_EVENTS,
+        event_indices=list(range(len(BATCH_EVENTS))),
+        runtime_config=runtime_config,
+        simulation_state=state,
+    )
+    scalar = [
+        model.compute_probability(event=event, runtime_config=runtime_config, simulation_state=state)
+        for event in BATCH_EVENTS
+    ]
+    np.testing.assert_array_equal(batched, scalar)
+    assert np.isinf(batched).any()
+
+
+@pytest.mark.unit
 def test_stored_rates_reset_when_parameters_or_conditions_change():
     from kmcpy.simulator.config import RuntimeConfig
 

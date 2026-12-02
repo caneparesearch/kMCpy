@@ -267,7 +267,7 @@ def test_unique_endpoint_pairs_merge_symmetry_equivalent_hops():
     assert sum(pair.metadata["equivalent_pairs"] for pair in unique) == 32
 
     matcher = StructureMatcher(**EQUIVALENT_PAIR_TOLERANCES, primitive_cell=False, scale=False)
-    expected = matcher.group_structures([pair.midpoint_structure() for pair in pairs])
+    expected = matcher.group_structures([pair.hop_structure() for pair in pairs])
     assert sorted(len(group) for group in expected) == sorted(
         pair.metadata["equivalent_pairs"] for pair in unique
     )
@@ -282,3 +282,41 @@ def test_unique_endpoint_pairs_need_atommatch(monkeypatch):
     monkeypatch.setitem(sys.modules, "atommatch", None)
     with pytest.raises(ImportError, match=r"kmcpy\[atommatch\]"):
         _cubic_li_pairs(unique=True)
+
+
+def _square_grid_pair(spectators):
+    """A Li hop along a square plaquette's diagonal, with Na spectators."""
+    from kmcpy.structure.local_environment_enumerator import NEBEndpointPair
+
+    # 4x4 grid of sites, 2 A apart, in an 8 A square cell; one layer.
+    lattice = Lattice.tetragonal(8.0, 10.0)
+    start, end = [0.0, 0.0, 0.0], [0.25, 0.25, 0.0]
+    species = ["Li"] + ["Na"] * len(spectators)
+    initial = Structure(lattice, species, [start, *spectators])
+    final = Structure(lattice, species, [end, *spectators])
+    return NEBEndpointPair(initial, final, None, None, (0, 0))
+
+
+def test_unique_endpoint_pairs_keep_crossing_hops_apart():
+    pytest.importorskip("atommatch")
+    from kmcpy.structure.local_environment_enumerator import merge_equivalent_endpoint_pairs
+
+    # Na at (4, 0) and (6, 4) A; the second pair is the first rotated by 90
+    # degrees about the hop midpoint. That rotation maps the hop onto the
+    # crossing diagonal, so the two NEB calculations differ, although their
+    # midpoint structures match.
+    first = _square_grid_pair([[0.5, 0.0, 0.0], [0.75, 0.5, 0.0]])
+    rotated = _square_grid_pair([[0.25, 0.5, 0.0], [-0.25, 0.75, 0.0]])
+    import atommatch
+    from kmcpy.structure.local_environment_enumerator import EQUIVALENT_PAIR_TOLERANCES
+
+    midpoints = [
+        (s.lattice.matrix, s.frac_coords, [site.specie.Z for site in s])
+        for s in (first.midpoint_structure(), rotated.midpoint_structure())
+    ]
+    assert len(set(atommatch.Matcher(**EQUIVALENT_PAIR_TOLERANCES).group_labels(midpoints))) == 1
+    assert len(merge_equivalent_endpoint_pairs([first, rotated])) == 2
+    # A pair and its reverse are one calculation.
+    reverse = _square_grid_pair([[0.5, 0.0, 0.0], [0.75, 0.5, 0.0]])
+    reverse = type(reverse)(reverse.final, reverse.initial, None, None, (0, 0))
+    assert len(merge_equivalent_endpoint_pairs([first, reverse])) == 1

@@ -12,7 +12,7 @@ from itertools import product
 from typing import Any, Iterable, Mapping, Sequence
 
 import numpy as np
-from pymatgen.core import PeriodicSite, Structure
+from pymatgen.core import DummySpecies, PeriodicSite, Structure
 
 from kmcpy.structure.basis import BasisOccupation
 from kmcpy.structure.lattice_structure import LatticeStructure
@@ -55,23 +55,36 @@ class NEBEndpointPair:
     mobile_ion_indices: tuple[int, int]
     metadata: dict[str, Any] = field(default_factory=dict)
 
-    def midpoint_structure(self) -> Structure:
-        """The initial structure with the hopping ion halfway along its (minimum-image) hop.
-
-        Two pairs describe the same NEB calculation exactly when their
-        midpoint structures are related by symmetry; a hop and its reverse
-        have the same midpoint.
-        """
+    def _hop(self) -> tuple[int, np.ndarray, np.ndarray]:
+        """Index of the hopping atom, its start, and its (minimum-image) hop, fractional."""
         start = self.initial.frac_coords
         step = self.final.frac_coords - start
         moved = np.flatnonzero(np.abs(step).max(axis=1) > 1e-8)
         if len(moved) != 1:
             raise ValueError(f"Expected one hopping atom, found {len(moved)}")
         ion = int(moved[0])
-        hop = step[ion] - np.round(step[ion])
+        return ion, start[ion], step[ion] - np.round(step[ion])
+
+    def midpoint_structure(self) -> Structure:
+        """The initial structure with the hopping ion halfway along its (minimum-image) hop."""
+        ion, start, hop = self._hop()
         midpoint = self.initial.copy()
-        midpoint.replace(ion, midpoint[ion].species, coords=start[ion] + 0.5 * hop)
+        midpoint.replace(ion, midpoint[ion].species, coords=start + 0.5 * hop)
         return midpoint
+
+    def hop_structure(self) -> Structure:
+        """``midpoint_structure`` with a dummy atom ``X`` at both ends of the hop.
+
+        Two pairs describe the same NEB calculation exactly when their hop
+        structures are related by symmetry (a hop and its reverse included).
+        The midpoint alone is not enough: another hop through the same
+        midpoint could be mapped onto this one.
+        """
+        ion, start, hop = self._hop()
+        structure = self.midpoint_structure()
+        for end in (start, start + hop):
+            structure.append(DummySpecies("X"), end)
+        return structure
 
 
 # Tolerances for recognizing endpoint pairs as equivalent. The structures are
@@ -83,9 +96,8 @@ EQUIVALENT_PAIR_TOLERANCES = dict(ltol=0.01, stol=0.01, angle_tol=0.5)
 def merge_equivalent_endpoint_pairs(pairs: Sequence[NEBEndpointPair]) -> list[NEBEndpointPair]:
     """Keep one of each group of symmetry-equivalent endpoint pairs.
 
-    Pairs are equivalent when their ``NEBEndpointPair.midpoint_structure``
-    match (with ``atommatch``), so the kept pairs are distinct NEB
-    calculations. The first pair of each group is kept, in the original
+    Pairs are equivalent when their ``NEBEndpointPair.hop_structure`` match
+    (with ``atommatch``), so the kept pairs are distinct NEB calculations. The first pair of each group is kept, in the original
     order, with ``metadata["equivalent_pairs"]`` set to the group size.
     Needs the ``atommatch`` package (``pip install "kmcpy[atommatch]"``).
     """
@@ -99,10 +111,10 @@ def merge_equivalent_endpoint_pairs(pairs: Sequence[NEBEndpointPair]) -> list[NE
         return []
     raw = []
     for pair in pairs:
-        midpoint = pair.midpoint_structure()
-        raw.append(
-            (midpoint.lattice.matrix, midpoint.frac_coords, [site.specie.Z for site in midpoint])
-        )
+        structure = pair.hop_structure()
+        # Atomic numbers; 0 for the dummy atoms marking the hop's ends.
+        numbers = [0 if isinstance(site.specie, DummySpecies) else site.specie.Z for site in structure]
+        raw.append((structure.lattice.matrix, structure.frac_coords, numbers))
     labels = atommatch.Matcher(**EQUIVALENT_PAIR_TOLERANCES).group_labels(raw)
     groups: dict[int, list[int]] = {}
     for index, label in enumerate(labels):

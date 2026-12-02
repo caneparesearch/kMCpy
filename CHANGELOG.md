@@ -22,7 +22,9 @@ simulation, and makes kMC steps much faster:
 ### Breaking API changes
 
 - **Seeded trajectories differ from 0.3**: rates are summed in a tree by
-  default. Set `rate_sum: sequential` to reproduce 0.3 trajectories exactly.
+  default. `rate_sum: sequential` picks events exactly as 0.3 did. On the same machine this gives the same seeded trajectory as 0.3; a 0.3 run
+  made on a CPU where NumPy used its own `exp` (e.g. with AVX-512) can differ
+  in the last digit of a rate, and so in its trajectory.
 - The top-level `kmcpy` namespace holds only `LatticeStructure`, `Simulation`,
   `HopEvents`, `LocalBarrierModel`, `CompositeLCEModel`, `NEBEntry`,
   `BaseModel`, and `register_model`. Import the rest from its subpackage
@@ -32,8 +34,8 @@ simulation, and makes kMC steps much faster:
   objects. The fitter registry is removed and `LCEFitter` moved to
   `kmcpy.models.fitting.fitter`.
 - `KMC` needs a `BaseModel` subclass. Subclasses that override `propose` or
-  `update` use the signatures `propose() -> (event, dt, event_index)` and
-  `update(event, dt, event_index)`; `prob_cum_list` and `sample_event` are
+  `update` use the signatures `propose(events) -> (event, dt, event_index)`
+  and `update(event, dt, event_index)`; `prob_cum_list` and `sample_event` are
   replaced by `KMC.rate_sums`.
 - `kmcpy.structure.basis.Occupation` is `BasisOccupation`, and
   `kmcpy.structure.Occupation` is a configuration of a lattice.
@@ -53,10 +55,10 @@ files, and flat `Configuration` input files from 0.3 still load.
   steps below, a NASICON step takes 2.1 us on a 6x6x6 cell (2,592 events)
   and 3.7 us on a 10x10x10 cell (12,000 events), down from 98 us and 149 us
   in 0.3. Events are picked with the same probabilities, but the sums round
-  differently, so **a seed gives a different trajectory than in 0.3**; set
-  `rate_sum: sequential` (or `run_kmc --rate_sum sequential`) to reproduce
-  seeded runs of 0.3 and earlier exactly. An event with zero rate is still
-  never picked.
+  differently, so **a seed gives a different trajectory than in 0.3**.
+  `rate_sum: sequential` (or `run_kmc --rate_sum sequential`) sums and picks
+  exactly as 0.3 did, and gives the same seeded NASICON run as 0.3.0 on the
+  same machine. An event with zero rate is still never picked.
 
 - KMC runs whole stretches of steps in compiled code (numba) when the model
   provides a rate kernel through the new `BaseModel.compiled_rates` hook
@@ -150,11 +152,12 @@ files, and flat `Configuration` input files from 0.3 still load.
   `LocalEnvironmentEnumerator`) keeps one NEB endpoint pair per set of
   symmetry-equivalent ones, recording the set size in
   `metadata["equivalent_pairs"]`; also `merge_equivalent_endpoint_pairs` and
-  `NEBEndpointPair.midpoint_structure()`. Pairs are matched by their
-  hop-midpoint structures with the optional `atommatch` package
+  `NEBEndpointPair.hop_structure()`. Pairs are matched by their hop
+  structures (the hopping ion at the hop midpoint, with both ends of the hop
+  marked) with the optional `atommatch` package
   (`pip install "kmcpy[atommatch]"`). For Li hops in a 4x4x1 LiCoO2 cell, 256
-  pairs are 84 distinct calculations, found in 0.2 s (pymatgen's
-  `StructureMatcher` finds the same groups in 34 s).
+  pairs are 84 distinct calculations, found in 0.4 s (pymatgen's
+  `StructureMatcher` finds the same groups in about 100 s).
 
 - `LatticeStructure.site_index(label)` gives the template index of the first
   site with a CIF label. `HopEvents(site=...)`, `HopEvents(hop=...)`,
@@ -344,7 +347,7 @@ files, and flat `Configuration` input files from 0.3 still load.
   the Docs builds it through `.readthedocs.yaml`. `kmcpy.cli` and
   `kmcpy.models.fitting` are regular packages (with `__init__.py`).
 
-- One step path in `KMC`: `propose()` always returns `(event, dt,
+- One step path in `KMC`: `propose(events)` always returns `(event, dt,
   event_index)`, the run loop always passes `event_index` to `update()`, and
   the model hooks (`initialize_state`, `rate_sites`, `apply_event`,
   `compute_probabilities`, `compiled_rates`) are called directly. So `KMC`
@@ -610,7 +613,9 @@ files, and flat `Configuration` input files from 0.3 still load.
 
 ### Release checks
 
-- Full test suite: `475 passed`.
+Run on the release commit:
+
+- Full test suite: `478 passed`.
 - Documentation builds with Zensical without warnings, and every link in the
   built site resolves; the Read the Docs build steps were run in a clean
   Python 3.12 environment.
@@ -621,6 +626,9 @@ files, and flat `Configuration` input files from 0.3 still load.
   with the same results on both.
 - A 0.3.0 `events.json` loads (with a warning about missing site positions)
   and gives the same NASICON results as the current file.
+- With `rate_sum: sequential`, a seeded 300-pass NASICON run gives the same
+  rates, final state, time, and result files as kMCpy 0.3.0, byte for byte,
+  on the same machine.
 
 ## 0.3.0 - 2026-05-27
 

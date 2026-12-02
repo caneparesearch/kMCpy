@@ -10,13 +10,11 @@ Author: Zeyu Deng
 import logging
 from datetime import datetime
 from typing import Any, Callable, Mapping, Optional, Sequence, TYPE_CHECKING
-import math
-
 import numpy as np
 
 from kmcpy.models.base import BaseModel, CompiledRates, MODEL_FILETYPE, require_model_type
 from kmcpy.models.registry import model_class_for_payload
-from kmcpy.models.lce_kernels import LCEKernelInputs, composite_lce_rates
+from kmcpy.models.lce_kernels import LCEKernelInputs, arrhenius_rate, composite_lce_rates
 from kmcpy.models.local_cluster_expansion import LocalClusterExpansion
 from kmcpy.models.local_cluster_space import LocalClusterSpace, center_site_index, cluster_cutoff_list
 from kmcpy.models.fitting.fitter import LCEFitter
@@ -551,10 +549,9 @@ class CompositeLCEModel(BaseModel):
         temperature = runtime_config.temperature
         v = runtime_config.attempt_frequency
         
-        # Arrhenius rate. math.exp is the C library exp that the compiled
-        # kernel calls, so both paths give the same rate on every CPU (NumPy's
-        # own exp can differ in the last bit, e.g. with AVX-512).
-        rate = v * math.exp(-e_barrier / (k * temperature))
+        # Arrhenius rate through the same compiled function as the batched
+        # kernel, so both paths give identical rates (inf on overflow).
+        rate = arrhenius_rate(float(v), float(e_barrier), float(k * temperature))
         
         return rate
 

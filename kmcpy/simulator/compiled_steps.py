@@ -94,7 +94,8 @@ def run_steps(
         if use_tree:
             event = select_from_rate_tree(rate_tree, draw * total)
         else:
-            event = np.searchsorted(cumulative_rates, draw * total, side="right")
+            # Normalized sums, as in RateSums.pick (kMCpy 0.3 order).
+            event = np.searchsorted(cumulative_rates / total, draw, side="right")
         dt = (-1.0 / total) * math.log(rng.random())
 
         from_site = from_sites[event]

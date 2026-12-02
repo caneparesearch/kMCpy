@@ -121,15 +121,18 @@ class KMC:
         # Calculate initial event rates from runtime configuration and state.
         logger.info("Initializing event rates...")
         
-        # Calculate rates for all events using configured model. The historical
-        # prob_list name is kept as an internal compatibility detail.
-        self.prob_list = np.empty(len(self.event_lib), dtype=np.float64)
-        for i, event in enumerate(self.event_lib.events):
-            self.prob_list[i] = self.model.compute_probability(
-                event=event,
+        # Rates of all events, through the same batched call that refreshes
+        # them after each step, so a rate does not depend on which call
+        # computed it. The historical prob_list name is kept.
+        self.prob_list = np.array(
+            self.model.compute_probabilities(
+                events=self.event_lib.events,
+                event_indices=np.arange(len(self.event_lib), dtype=np.int64),
                 runtime_config=self.config.runtime_config,
-                simulation_state=self.simulation_state
-            )
+                simulation_state=self.simulation_state,
+            ),
+            dtype=np.float64,
+        )
         
         # Sums of the rates, for picking events (see RateSums).
         self.rate_sums = RateSums(self.prob_list, self.config.runtime_config.rate_sum)

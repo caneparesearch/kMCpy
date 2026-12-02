@@ -123,9 +123,11 @@ class RateSums:
     def pick(self, rng: np.random.Generator) -> tuple[int, float]:
         """Draw the next event index and waiting time in s.
 
-        Uses two numbers from ``rng``, like the compiled steps. The first is
-        scaled to the total rate; ``rng.random()`` is below 1, so the pick
-        lands on an event with a nonzero rate.
+        Uses two numbers from ``rng``, like the compiled steps. The first
+        picks the event: the tree compares it scaled to the total rate, and
+        ``sequential`` compares it with the sums divided by the total (as
+        kMCpy 0.3 did). ``rng.random()`` is below 1, so the pick lands on an
+        event with a nonzero rate.
         """
         draw = rng.random()
         draw_time = rng.random()
@@ -135,6 +137,8 @@ class RateSums:
         if self.mode == "tree":
             index = select_from_rate_tree(self.tree, draw * total)
         else:
-            index = np.searchsorted(self.cumulative, draw * total, side="right")
+            # Normalized sums, as in kMCpy 0.3, so seeded 0.3 runs pick the
+            # same events.
+            index = np.searchsorted(self.cumulative / total, draw, side="right")
         # math.log is the C library log that the compiled steps use as well.
         return int(index), float((-1.0 / total) * math.log(draw_time))

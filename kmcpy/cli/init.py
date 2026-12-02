@@ -79,7 +79,7 @@ def build_simulation_template() -> str:
           # Optional (defaults shown):
           # attempt_frequency: 1.0e+13    # Hz
           # equilibration_passes: 1000
-          # rate_sum: tree                # sequential: reproduce kMCpy 0.3 seeded runs
+          # rate_sum: tree                # sequential: pick events as kMCpy 0.3 did
           # name: DefaultSimulation       # label in result file names
           # dimension: 3                  # dimensionality of diffusion
           # The mobile ion, its charge, and the hop length are taken from
@@ -165,7 +165,7 @@ def build_configuration_template() -> str:
             # Optional RNG seed (null for nondeterministic)
             random_seed: null
             # How rates are summed to pick events: tree, or sequential to
-            # reproduce seeded runs of kMCpy 0.3 and earlier
+            # pick events as kMCpy 0.3 did (same seeded runs)
             rate_sum: tree
             # Simulation label used in outputs
             name: "DefaultSimulation"
