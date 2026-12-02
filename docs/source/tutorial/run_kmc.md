@@ -57,7 +57,7 @@ simulated cell.
 from kmcpy.structure import Occupation
 
 occupation = Occupation.random(lattice, {"Na": 0.75}, seed=1)   # random start, exact fractions
-occupation = Occupation.from_structure(lattice, structure)      # from an ordered Structure
+occupation = Occupation.from_structure(lattice, structure)      # from an ordered (e.g. relaxed) Structure of the cell
 final = Occupation(lattice, tracker.state.occupations)          # after a run
 final.counts()            # {"Na": 21, "X": 7, ...}
 final.as_structure()      # ordered pymatgen Structure (vacancies left out)

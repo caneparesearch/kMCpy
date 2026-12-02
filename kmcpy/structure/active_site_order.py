@@ -370,57 +370,53 @@ class ActiveSiteOrder(MSONable):
             self._cache_structure("active", cached)
         return cached.copy()
 
+    def sites_of_atoms(self, structure: Structure, tol: float | None = None) -> np.ndarray:
+        """Index (in the full supercell) of the site each atom of ``structure`` is on.
+
+        ``structure`` is a configuration of this supercell: same cell (within
+        5%), atoms within ``tol`` Angstrom (default 1) of a site that allows
+        their species. See ``kmcpy.structure.sites.assign_atoms_to_sites``.
+        """
+        from kmcpy.structure.sites import ATOM_SITE_TOLERANCE, assign_atoms_to_sites
+
+        full = self._full_structure()
+        site_species = [
+            self.allowed_species_by_primitive_site[int(index)]
+            for index in full.site_properties[PRIMITIVE_SITE_PROPERTY]
+        ]
+        return assign_atoms_to_sites(
+            structure,
+            full.frac_coords,
+            site_species,
+            full.lattice.matrix,
+            tol=ATOM_SITE_TOLERANCE if tol is None else tol,
+        )
+
     def filter_active_structure(
         self,
         structure: Structure,
-        tol: float = 1e-2,
+        tol: float | None = None,
     ) -> Structure:
-        """Filter a possibly full structure down to active sites by index metadata or position."""
+        """The atoms of ``structure`` that are on active sites, ordered by active index.
+
+        Each atom is read onto a site with ``sites_of_atoms``; the kept atoms get
+        their active index as a site property.
+        """
         if (
             len(structure) == self.active_site_count
             and ACTIVE_SITE_PROPERTY in structure.site_properties
         ):
             return structure.copy()
-
-        if len(structure) == self.original_site_count:
-            active_sites = [structure[index] for index in self.active_to_original]
-            active_structure = type(structure).from_sites(active_sites)
-            active_structure.add_site_property(
-                ACTIVE_SITE_PROPERTY, list(range(self.active_site_count))
-            )
-            return active_structure
-
-        full_reference = self._full_structure()
         original_to_active = self.original_to_active
-        kept_by_active_index = {}
-        for site in structure:
-            distances = full_reference.lattice.get_all_distances(
-                np.array([site.frac_coords]),
-                full_reference.frac_coords,
-            )[0]
-            original_index = int(np.argmin(distances))
-            if float(distances[original_index]) > tol:
-                raise ValueError(
-                    "Input structure contains a site that cannot be mapped to "
-                    "the active-site template."
-                )
-            active_index = original_to_active.get(original_index)
-            if active_index is None:
-                continue
-            if active_index in kept_by_active_index:
-                raise ValueError(
-                    "Input structure maps multiple sites to the same active site"
-                )
-            kept_by_active_index[active_index] = site
-
-        active_sites = [
-            kept_by_active_index[index]
-            for index in sorted(kept_by_active_index)
-        ]
-        active_structure = type(structure).from_sites(active_sites)
-        active_structure.add_site_property(
-            ACTIVE_SITE_PROPERTY, sorted(kept_by_active_index)
+        kept = sorted(
+            (original_to_active[int(site)], atom)
+            for atom, site in enumerate(self.sites_of_atoms(structure, tol=tol))
+            if int(site) in original_to_active
         )
+        if not kept:
+            return type(structure)(structure.lattice, [], [])
+        active_structure = type(structure).from_sites([structure[atom] for _, atom in kept])
+        active_structure.add_site_property(ACTIVE_SITE_PROPERTY, [active for active, _ in kept])
         return active_structure
 
 

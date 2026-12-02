@@ -133,7 +133,7 @@ def test_get_occ_from_structure_error_handling(simple_lattice_model):
         [[0, 0, 0], [0.5, 0.5, 0.5]]
     )
 
-    with pytest.raises(ValueError, match="No mapping found"):
+    with pytest.raises(ValueError, match=r"is not this cell .* within 5%"):
         model.get_occ_from_structure(incompatible_structure)
 
 def test_get_occ_from_structure_automatic_supercell_detection(simple_lattice_model):
@@ -235,13 +235,13 @@ def test_get_occ_from_structure_tolerance_sensitivity(simple_lattice_model):
     # Slightly perturb one atom position
     structure.translate_sites([0], [0.001, 0.001, 0.001])  # Small displacement
     
-    # Should work with default tolerance
+    # tol is in Angstrom; the atom moved by 0.005 Angstrom
     occ = model.get_occ_from_structure(structure, tol=0.1)
     expected_occ = [0] * 2
     assert np.array_equal(occ, expected_occ), f"Expected {expected_occ}, got {occ.tolist()}"
     
     # Should fail with very tight tolerance
-    with pytest.raises(ValueError, match="No mapping found"):
+    with pytest.raises(ValueError, match="more than 0.0001 Angstrom from every site"):
         model.get_occ_from_structure(structure, tol=0.0001)
 
 def test_get_occ_from_structure_like_test_py_example(complex_lattice_model):
@@ -323,7 +323,9 @@ def test_get_occ_from_structure_state_indices():
 
     assert np.array_equal(model.get_occ_from_structure(matching_structure), [0])
     assert np.array_equal(model.get_occ_from_structure(substituted_structure), [1])
-    assert np.array_equal(model.get_occ_from_structure(vacant_structure), [1])
+    # An empty Si/P site is an error, not a P.
+    with pytest.raises(ValueError, match="has no atom and no vacancy state"):
+        model.get_occ_from_structure(vacant_structure)
 
 
 def test_get_occ_from_structure_rejects_unallowed_species():

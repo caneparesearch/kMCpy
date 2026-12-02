@@ -9,11 +9,11 @@ import logging
 import warnings
 from kmcpy.structure.species import (
     SiteMapping,
-    is_vacancy_species,
     normalize_species,
     species_equivalent,
     species_label,
 )
+from kmcpy.structure.sites import ATOM_SITE_TOLERANCE, assign_atoms_to_sites
 
 logger = logging.getLogger(__name__) 
 
@@ -219,7 +219,7 @@ class LatticeStructure(ABC):
     def get_occ_from_structure(
         self,
         structure: Structure,
-        tol=0.1,
+        tol: float | None = None,
         sc_matrix=None,
         structure_site_mapping=None,
     ) -> np.ndarray:
@@ -227,189 +227,88 @@ class LatticeStructure(ABC):
         Species index of every site of the template (or of the supercell of
         the template that ``structure`` is), read from ``structure``.
 
-        The supercell relationship is inferred from lattice vectors unless
-        ``sc_matrix`` is provided. Site mapping is inferred from fractional
-        coordinates unless ``structure_site_mapping`` is provided.
+        Each atom is read onto the one site within ``tol`` Angstrom (default 1)
+        that allows its species, in the structure's own lattice, so relaxed and
+        strained (up to 5%) structures read correctly; see
+        ``kmcpy.structure.sites.assign_atoms_to_sites``. Sites without an atom
+        get their vacancy index.
 
         Args:
-            structure (Structure): The input structure, which may be a supercell
-                of the template and may contain vacancies.
-            tol (float): Tolerance for structure matching.
-            sc_matrix (np.ndarray, optional): Supercell matrix if known.
-            structure_site_mapping (Sequence[int], optional): Explicit mapping
-                from each input structure site to a site in the supercell
-                template. If provided, ``structure_site_mapping[j]`` is the
-                supercell-template index occupied by ``structure[j]``. Passing
-                this skips automatic site matching.
+            structure (Structure): An ordered structure on this lattice, possibly
+                a supercell of the template and with vacancies left out.
+            tol (float, optional): Largest atom-site distance in Angstrom.
+            sc_matrix (np.ndarray, optional): Supercell matrix; found from the
+                lattices if not given.
+            structure_site_mapping (Sequence[int], optional): Supercell-template
+                site of each atom of ``structure``; skips the position matching.
 
         Returns:
-            np.ndarray: One species index per site of the (supercell) template;
-            sites without an atom get their vacancy index.
+            np.ndarray: One species index per site of the (supercell) template,
+            in pymatgen ``make_supercell`` order.
+
+        Raises:
+            ValueError: If an atom is not on a site that allows it, two atoms
+                share a site, or a site without an atom allows no vacancy.
         """
-        # 1. Determine supercell matrix if not provided
+        template_lattice = self.template_structure.lattice.matrix
         if sc_matrix is None:
-            # Attempt to automatically detect supercell matrix
-            # Compare lattice vectors to determine the supercell transformation
-            template_lattice = self.template_structure.lattice.matrix
-            structure_lattice = structure.lattice.matrix
+            sc_matrix = np.round(structure.lattice.matrix @ np.linalg.inv(template_lattice)).astype(int)
+            if round(abs(np.linalg.det(sc_matrix))) < 1:
+                raise ValueError(
+                    "No mapping found: the structure's cell is not a supercell of the template "
+                    f"(lattice a, b, c = {np.round(structure.lattice.abc, 3).tolist()} Angstrom)."
+                )
+        sc_matrix = np.asarray(sc_matrix, dtype=int)
 
-            # Try to solve: structure_lattice = sc_matrix @ template_lattice
-            try:
-                sc_matrix_candidate = structure_lattice @ np.linalg.inv(template_lattice)
-
-                # Round to nearest integers (supercell matrix should be integer)
-                sc_matrix = np.round(sc_matrix_candidate).astype(int)
-
-                # Validate that this is a good supercell matrix
-                # Use stricter tolerance for automatic detection
-                reconstructed = sc_matrix @ template_lattice
-                strict_tol = min(tol, 0.01)  # Use at most 1% tolerance for supercell detection
-                if not np.allclose(reconstructed, structure_lattice, rtol=strict_tol, atol=strict_tol):
-                    logger.debug("Could not find integer supercell matrix, structures may be incompatible")
-                    raise ValueError("No mapping found: cannot find valid supercell transformation")
-                else:
-                    logger.debug(f"Detected supercell matrix:\n{sc_matrix}")
-            except np.linalg.LinAlgError:
-                logger.debug("Singular matrix encountered")
-                raise ValueError("No mapping found: lattice matrices are incompatible")
-
-        logger.debug(f"Using supercell matrix:\n {sc_matrix}")
-        
-        # 2. Create the supercell template
         supercell_template = self.template_structure.copy()
         supercell_template.add_site_property(
             "_kmcpy_template_index",
             list(range(len(supercell_template))),
         )
         supercell_template.make_supercell(sc_matrix)
-        template_indices = supercell_template.site_properties["_kmcpy_template_index"]
-        supercell_allowed_species = [
-            self.allowed_species[int(template_index)]
-            for template_index in template_indices
+        site_species = [
+            tuple(species_label(specie) for specie in self.allowed_species[int(template_index)])
+            for template_index in supercell_template.site_properties["_kmcpy_template_index"]
         ]
-        logger.debug(f"Supercell template has {len(supercell_template)} sites")
-        logger.debug(f"Input structure has {len(structure)} sites")
-        
-        # Initialize missing sites as the vacancy state when available.
-        occ_data = np.array(
-            [
-                self._missing_state_index(allowed_species)
-                for allowed_species in supercell_allowed_species
-            ],
-            dtype=np.int64,
-        )
-
-        # Handle empty structure case (all sites are vacant)
-        if len(structure) == 0:
-            logger.debug("Empty structure - all sites are vacant")
-            return occ_data
-        
-        # 3. Validate structure compatibility
-        # Check lattice compatibility
-        if not np.allclose(supercell_template.lattice.matrix, structure.lattice.matrix,
-                          rtol=tol, atol=tol):
-            logger.debug("Lattice mismatch detected")
-            raise ValueError("No mapping found: lattice parameters don't match within tolerance")
 
         if structure_site_mapping is None:
-            template_site_indices = self._infer_structure_site_mapping(
-                supercell_template,
+            site_of_atom = assign_atoms_to_sites(
                 structure,
-                tol=tol,
+                supercell_template.frac_coords,
+                site_species,
+                supercell_template.lattice.matrix,
+                tol=ATOM_SITE_TOLERANCE if tol is None else tol,
             )
         else:
-            template_site_indices = np.array(structure_site_mapping, dtype=int)
-            if len(template_site_indices) != len(structure):
+            site_of_atom = np.array(structure_site_mapping, dtype=int)
+            if len(site_of_atom) != len(structure):
                 raise ValueError(
                     "structure_site_mapping length must match the number of "
                     "input structure sites"
                 )
-            if (
-                len(template_site_indices) > 0
-                and (
-                    np.min(template_site_indices) < 0
-                    or np.max(template_site_indices) >= len(supercell_template)
-                )
-            ):
+            if len(site_of_atom) and (site_of_atom.min() < 0 or site_of_atom.max() >= len(supercell_template)):
                 raise ValueError(
                     "structure_site_mapping contains indices outside the "
                     "supercell template"
                 )
+            if len(set(site_of_atom.tolist())) != len(site_of_atom):
+                raise ValueError("No mapping found: multiple atoms map to the same template site")
 
-        logger.debug(f"Structure sites map to template sites: {template_site_indices}")
-
-        if len(set(template_site_indices.tolist())) != len(template_site_indices):
-            raise ValueError(
-                "No mapping found: multiple atoms map to the same template site"
-            )
-
-        # 5. Create occupation vector from species at mapped sites. Missing
-        # template sites remain mismatch/vacant.
-        for structure_site_index, template_site_index in enumerate(template_site_indices):
-            template_site_index = int(template_site_index)
-            allowed_species = supercell_allowed_species[template_site_index]
-            if not allowed_species:
+        occupation = np.full(len(supercell_template), -1, dtype=np.int64)
+        for atom, site in zip(structure, site_of_atom.tolist()):
+            label = species_label(atom.specie)
+            if label not in site_species[site]:
                 raise ValueError(
-                    f"No allowed species defined for template site {template_site_index}"
+                    f"No mapping found: species {label} is not allowed at template site {site}"
                 )
-
-            actual_species = structure[structure_site_index].specie
-            try:
-                occ_data[template_site_index] = self.state_index_for_species(
-                    template_site_index,
-                    actual_species,
-                    allowed_species=allowed_species,
-                )
-            except ValueError:
+            occupation[site] = site_species[site].index(label)
+        for site in np.flatnonzero(occupation < 0).tolist():
+            if "X" not in site_species[site]:
                 raise ValueError(
-                    "No mapping found: species "
-                    f"{actual_species} is not allowed at template site "
-                    f"{template_site_index}"
-                ) from None
-        
-        logger.debug(f"Occupation vector: {occ_data}")
-        
-        return occ_data
-
-    @staticmethod
-    def _infer_structure_site_mapping(
-        supercell_template: Structure,
-        structure: Structure,
-        tol: float,
-    ) -> np.ndarray:
-        """Infer structure-site to supercell-template indices from fractional coordinates."""
-        template_coords = supercell_template.frac_coords
-        structure_coords = structure.frac_coords
-
-        # distances[i, j] = minimum-image fractional distance from template site
-        # i to structure site j. This keeps the historical tolerance semantics
-        # while handling sites close to periodic boundaries.
-        deltas = template_coords[:, None, :] - structure_coords[None, :, :]
-        deltas -= np.round(deltas)
-        distances = np.linalg.norm(deltas, axis=2)
-
-        template_site_indices = np.argmin(distances, axis=0)
-        min_distances = np.min(distances, axis=0)
-        if np.any(min_distances > tol):
-            logger.debug(
-                "Some sites exceed tolerance: max distance = %s",
-                np.max(min_distances),
-            )
-            raise ValueError(
-                "No mapping found: some atoms are too far from template sites "
-                f"(max distance: {np.max(min_distances):.4f}, tolerance: {tol})"
-            )
-        return template_site_indices
-
-    @staticmethod
-    def _missing_state_index(allowed_species) -> int:
-        """Index of a site without an atom: its vacancy, else its second species (1 for fixed sites)."""
-        if not allowed_species:
-            return 1
-        for state_index, specie in enumerate(allowed_species):
-            if is_vacancy_species(specie):
-                return state_index
-        return 1 if len(allowed_species) > 1 else 0
+                    f"Template site {site} ({'/'.join(site_species[site])}) has no atom and no vacancy state."
+                )
+            occupation[site] = site_species[site].index("X")
+        return occupation
 
     def state_index_for_species(
         self,

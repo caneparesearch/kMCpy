@@ -108,38 +108,37 @@ class Occupation:
 
     @classmethod
     def from_structure(
-        cls, lattice_structure: "LatticeStructure", structure: Structure, tol: float = 0.1
+        cls, lattice_structure: "LatticeStructure", structure: Structure, tol: float | None = None
     ) -> "Occupation":
-        """Read an ordered structure of the simulated cell.
+        """Read an ordered structure of the simulated cell, e.g. a relaxed one.
 
-        ``structure`` has the lattice of ``lattice_structure`` with every atom
-        on a lattice site (within ``tol`` Angstrom) and vacancies left out.
-        Fixed sites are ignored.
+        ``structure`` has the cell of ``lattice_structure`` (lattice vectors
+        within 5%, so a strained cell is fine), all its fixed atoms, and one atom
+        within ``tol`` Angstrom (default 1) of each occupied active site;
+        vacancies are left out. Atom order does not matter. Raises
+        ``ValueError`` instead of guessing when an atom is not on a site that
+        allows it (for example a structure shifted against the cell), two atoms
+        share a site, or a fixed atom is missing.
         """
         order = lattice_structure.active_site_order
-        active = order.active_structure()
-        if not np.allclose(structure.lattice.matrix, active.lattice.matrix, atol=tol):
+        site_of_atom = order.sites_of_atoms(structure, tol=tol)
+        missing = sorted(set(order.fixed_original_indices) - set(site_of_atom.tolist()))
+        if missing:
             raise ValueError(
-                "The structure's lattice does not match this cell "
-                f"(supercell_shape {lattice_structure.supercell_shape})."
+                f"{len(missing)} fixed site(s) of the cell have no atom, e.g. site {missing[0]}; "
+                "give the whole structure, not only the mobile atoms."
             )
         allowed = order.allowed_species_by_active_site
+        original_to_active = order.original_to_active
         values: list[int | None] = [None] * len(allowed)
-        distances = active.lattice.get_all_distances(structure.frac_coords, active.frac_coords)
-        for atom, site_distances in zip(structure, distances):
-            site = int(np.argmin(site_distances))
-            if site_distances[site] > tol:
-                continue
-            label = species_label(atom.specie)
-            if label not in allowed[site]:
-                raise ValueError(
-                    f"{label} is not allowed on active site {site} (allowed: {list(allowed[site])})"
-                )
-            values[site] = allowed[site].index(label)
+        for atom, original in zip(structure, site_of_atom.tolist()):
+            active = original_to_active.get(original)
+            if active is not None:
+                values[active] = allowed[active].index(species_label(atom.specie))
         for site, value in enumerate(values):
             if value is None:
                 if "X" not in allowed[site]:
-                    raise ValueError(f"Active site {site} has no atom and no vacancy state")
+                    raise ValueError(f"Active site {site} ({'/'.join(allowed[site])}) has no atom and no vacancy state")
                 values[site] = allowed[site].index("X")
         return cls(lattice_structure, values)
 

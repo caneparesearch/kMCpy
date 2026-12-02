@@ -9,12 +9,131 @@ import numpy as np
 from pymatgen.core import Structure
 from pymatgen.core.lattice import Lattice
 from pymatgen.core.sites import PeriodicSite
+from pymatgen.optimization.neighbors import find_points_in_spheres
 from pymatgen.util.coord import lattice_points_in_supercell
 from scipy.spatial import cKDTree
+
+from kmcpy.structure.species import species_label
 
 #: Distance (Angstrom) within which two positions are the same site. It matches
 #: the default ``symprec`` of the symmetry analysis whose rotations place sites.
 SITE_MATCH_TOL = 1e-2
+#: Largest distance (Angstrom) between an atom and the lattice site it is read
+#: onto. Relaxed structures move atoms by a few tenths of an Angstrom; sites
+#: that allow the same species are normally more than 2 Angstrom apart.
+ATOM_SITE_TOLERANCE = 1.0
+#: Largest relative difference between the lattice vectors of a structure and
+#: those of the cell it is read into (DFT cells differ from the CIF by a few
+#: percent).
+CELL_TOLERANCE = 0.05
+
+
+def assign_atoms_to_sites(
+    structure: Structure,
+    site_frac_coords,
+    site_species: Sequence[Sequence[str]],
+    cell_matrix,
+    tol: float = ATOM_SITE_TOLERANCE,
+    cell_tol: float = CELL_TOLERANCE,
+) -> np.ndarray:
+    """Index of the site that each atom of ``structure`` sits on.
+
+    The sites are fractional positions in a cell with lattice ``cell_matrix``
+    (rows, Angstrom); ``site_species[i]`` are the species labels (``"Na"``,
+    ``"X"``, ...) allowed on site ``i``. ``structure`` must have the same cell
+    within ``cell_tol``; positions are compared in the structure's own lattice,
+    so a strained cell reads the same. Each atom goes to the nearest site
+    (minimum image) that allows its species, which must be within ``tol``
+    Angstrom; oxidation states are ignored. The next such site must be at
+    least twice as far, otherwise the atom has moved too far towards it to
+    tell which site it is on. Takes time proportional to the number of atoms.
+
+    Raises:
+        ValueError: If the cells differ, an atom has no such site within
+            ``tol`` (the structure is shifted, rotated or not a configuration
+            of this cell), an atom is between two sites, or two atoms are on
+            one site.
+    """
+    lattice = np.ascontiguousarray(structure.lattice.matrix, dtype=float)
+    cell = np.asarray(cell_matrix, dtype=float)
+    if np.any(np.linalg.norm(lattice - cell, axis=1) > cell_tol * np.linalg.norm(cell, axis=1)):
+        raise ValueError(
+            f"The structure's lattice (a, b, c = {np.round(structure.lattice.abc, 3).tolist()} Angstrom) "
+            f"is not this cell (a, b, c = {np.round(np.linalg.norm(cell, axis=1), 3).tolist()} Angstrom) "
+            f"within {cell_tol:.0%}."
+        )
+    if not structure.is_ordered:
+        raise ValueError("The structure has partial occupancies; give an ordered structure.")
+    if len(structure) == 0:
+        return np.empty(0, dtype=np.int64)
+
+    labels = [species_label(site.specie) for site in structure]
+    label_ids = {label: index for index, label in enumerate(dict.fromkeys(labels))}
+    allowed = np.zeros((len(site_species), len(label_ids)), dtype=bool)
+    for site_index, species in enumerate(site_species):
+        for label in species:
+            if label in label_ids:
+                allowed[site_index, label_ids[label]] = True
+    unknown = [label for label, index in label_ids.items() if not allowed[:, index].any()]
+    if unknown:
+        raise ValueError(f"{unknown[0]} is not allowed on any site of this cell.")
+    atom_label_ids = np.array([label_ids[label] for label in labels], dtype=np.int64)
+
+    site_cart = np.ascontiguousarray(np.asarray(site_frac_coords, dtype=float).reshape(-1, 3) @ lattice)
+    # Sites within 2 tol: the nearest must be within tol, the next at least twice as far.
+    atoms, sites, _, distances = find_points_in_spheres(
+        site_cart,
+        np.ascontiguousarray(structure.cart_coords, dtype=float),
+        r=2.0 * float(tol),
+        pbc=np.ones(3, dtype=np.int64),
+        lattice=lattice,
+        tol=1e-8,
+    )
+    atoms = np.asarray(atoms, dtype=np.int64)
+    sites = np.asarray(sites, dtype=np.int64)
+    distances = np.asarray(distances, dtype=float)
+    keep = allowed[sites, atom_label_ids[atoms]]
+    atoms, sites, distances = atoms[keep], sites[keep], distances[keep]
+    # Nearest image of each (atom, site), then the sites of each atom by distance.
+    order = np.lexsort((distances, sites, atoms))
+    atoms, sites, distances = atoms[order], sites[order], distances[order]
+    first = np.ones(len(atoms), dtype=bool)
+    first[1:] = (atoms[1:] != atoms[:-1]) | (sites[1:] != sites[:-1])
+    atoms, sites, distances = atoms[first], sites[first], distances[first]
+    order = np.lexsort((distances, atoms))
+    atoms, sites, distances = atoms[order], sites[order], distances[order]
+
+    def _atom(index: int) -> str:
+        return f"atom {index} ({labels[index]} at fractional {np.round(structure[index].frac_coords, 3).tolist()})"
+
+    nearest = np.full(len(structure), -1, dtype=np.int64)
+    found_atoms, starts = np.unique(atoms, return_index=True)
+    nearest[found_atoms] = starts
+    lost = [index for index in range(len(structure)) if nearest[index] < 0 or distances[nearest[index]] > tol]
+    if lost:
+        raise ValueError(
+            f"{len(lost)} atom(s) are more than {tol} Angstrom from every site that allows them, "
+            f"e.g. {_atom(lost[0])}. The structure may be shifted or rotated against "
+            "the cell, or not a configuration of it."
+        )
+    second = nearest + 1
+    has_second = second < len(atoms)
+    has_second[has_second] = atoms[second[has_second]] == np.flatnonzero(has_second)
+    between = np.flatnonzero(has_second & (distances[np.minimum(second, len(atoms) - 1)] < 2.0 * distances[nearest]))
+    if len(between):
+        index = int(between[0])
+        i, j = nearest[index], second[index]
+        raise ValueError(
+            f"{_atom(index)} is {distances[i]:.2f} Angstrom from site {sites[i]} and "
+            f"{distances[j]:.2f} Angstrom from site {sites[j]}; it is between sites."
+        )
+    site_of_atom = sites[nearest]
+    shared = np.flatnonzero(np.bincount(site_of_atom, minlength=len(site_species)) > 1)
+    if len(shared):
+        site = int(shared[0])
+        on_site = np.flatnonzero(site_of_atom == site).tolist()
+        raise ValueError(f"Atoms {on_site} are all on site {site}.")
+    return site_of_atom
 
 
 def structure_from_sites(

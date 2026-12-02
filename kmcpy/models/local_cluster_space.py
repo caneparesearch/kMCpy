@@ -415,7 +415,7 @@ class LocalClusterSpace:
         self,
         structure: Structure,
         reference_local_lattice_structure: Optional[LocalLatticeStructure] = None,
-        tol=1e-2,
+        tol=None,
     ):
         """
         Compute occupation and correlation vectors from a structure.
@@ -425,7 +425,7 @@ class LocalClusterSpace:
             reference_local_lattice_structure: Reference local lattice used to
                 map structure sites into the model's local site order. If omitted,
                 the model must carry ``local_lattice_structure`` from ``build``.
-            tol: Structure matching tolerance.
+            tol: Largest atom-site distance in Angstrom (default 1).
 
         Returns:
             tuple: ``(occupation, correlation)``.
@@ -462,7 +462,7 @@ class LocalClusterSpace:
         self,
         structure: Structure,
         reference_local_lattice_structure: Optional[LocalLatticeStructure] = None,
-        tol=1e-2,
+        tol=None,
     ):
         '''get_corr_from_structure() returns a correlation numpy array.
         '''

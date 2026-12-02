@@ -155,14 +155,16 @@ class LocalEnvironmentEnumerator:
         transformation: Any | None = None,
         return_ranked_list: bool | int = True,
         max_results: int = 10000,
-        tol: float = 0.1,
+        tol: float | None = None,
     ) -> list[LocalEnvironmentEnumeration]:
         """Enumerate local site assignments around ``center`` within ``cutoff``.
 
         The default path is a deterministic Cartesian product over allowed
         species on selected local sites. If ``transformation`` is provided, it
         is called as a pymatgen transformation object and its ordered
-        structures are normalized into the same result type.
+        structures are normalized into the same result type. ``tol`` is the
+        largest atom-site distance (Angstrom, default 1) used to read
+        ``base_structure`` and transformed structures.
         """
         if max_results < 1:
             raise ValueError("max_results must be at least 1")
@@ -339,7 +341,7 @@ class LocalEnvironmentEnumerator:
     def _base_occupation(
         self,
         base_structure: Structure | None,
-        tol: float,
+        tol: float | None,
     ) -> np.ndarray:
         lattice = self.active_lattice_structure
         if base_structure is not None:
@@ -418,7 +420,7 @@ class LocalEnvironmentEnumerator:
         transformation: Any,
         return_ranked_list: bool | int,
         max_results: int,
-        tol: float,
+        tol: float | None,
     ) -> list[LocalEnvironmentEnumeration]:
         disordered_structure = self._build_disordered_structure(
             base_occupation, variable_site_indices, variable_species

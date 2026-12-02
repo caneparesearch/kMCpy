@@ -89,6 +89,30 @@ one HDF5 file during the run. Runs can record their trajectory.
   included) as an input file.
 - `kmcpy convert` converts old input files.
 
+### Fixes
+
+- Reading an occupation from a structure (`Occupation.from_structure`, the
+  `occupation:` entry with a structure, `LatticeStructure.get_occ_from_structure`
+  and `ActiveSiteOrder.filter_active_structure`) works for relaxed
+  structures. Before, `Occupation.from_structure` skipped every atom more
+  than 0.1 Angstrom from its site and read the site as a vacancy without an
+  error (11 of 38 Na sites wrong for 0.05 Angstrom displacements in a
+  NASICON cell), lattices more than 0.1 Angstrom (or 1% for
+  `get_occ_from_structure`) from the cell were rejected, and
+  `filter_active_structure` assumed the atom order of the cell when the atom
+  count matched. All four now use one reader,
+  `kmcpy.structure.sites.assign_atoms_to_sites`: each atom goes to the
+  nearest site that allows its species, within `tol` (Angstrom, default 1;
+  `get_occ_from_structure` took a fractional `tol` before), compared in the
+  structure's own lattice, so cells strained by up to 5% and any atom order
+  read correctly. It raises instead of guessing when an atom is not on a
+  site (a shifted or rotated structure), sits between two sites, or shares
+  a site, when a fixed atom is missing, and when a site without an atom
+  allows no vacancy (`get_occ_from_structure` read an empty Si/P site as P).
+  It takes time proportional to the number of atoms: reading an 8381-atom
+  NASICON cell takes 0.08 s instead of 2.1 s (`from_structure`) and 0.4 s
+  instead of 10 s (`get_occ_from_structure`).
+
 ### Performance
 
 - Numba functions are cached on disk, so only the first run compiles them.
