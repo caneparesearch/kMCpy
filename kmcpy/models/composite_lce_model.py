@@ -10,6 +10,8 @@ Author: Zeyu Deng
 import logging
 from datetime import datetime
 from typing import Any, Callable, Mapping, Optional, Sequence, TYPE_CHECKING
+import math
+
 import numpy as np
 
 from kmcpy.models.base import BaseModel, CompiledRates, MODEL_FILETYPE, require_model_type
@@ -512,7 +514,7 @@ class CompositeLCEModel(BaseModel):
         - Determining the direction of the event from the occupation vector in the State.
         - Calculating the effective barrier as: e_barrier = e_kra + delta_e_site / 2
         - Using the Arrhenius equation to compute the rate:
-          rate = hop_available * v * np.exp(-e_barrier / (k * temperature))
+          rate = hop_available * v * exp(-e_barrier / (k * temperature))
 
         Args:
             event (Event): The migration event, containing mobile ion indices and local environment info.
@@ -549,8 +551,10 @@ class CompositeLCEModel(BaseModel):
         temperature = runtime_config.temperature
         v = runtime_config.attempt_frequency
         
-        # Compute rate using Arrhenius equation
-        rate = v * np.exp(-e_barrier / (k * temperature))
+        # Arrhenius rate. math.exp is the C library exp that the compiled
+        # kernel calls, so both paths give the same rate on every CPU (NumPy's
+        # own exp can differ in the last bit, e.g. with AVX-512).
+        rate = v * math.exp(-e_barrier / (k * temperature))
         
         return rate
 
