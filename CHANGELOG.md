@@ -4,6 +4,12 @@
 
 ### Performance
 
+- Numba functions are cached on disk, so only the first run compiles them.
+  A new process running a small NASICON simulation now takes 3.4 s instead
+  of 6.9 s: building the simulation went from 2.1 s to 0.7 s and the run
+  from 2.0 s to 0.02 s. The compiled steps for the built-in LCE kernel are a
+  cached function; steps for other kernels still compile in each process.
+  Seeded results are unchanged.
 - Compiled KMC steps no longer slow down with frequent property sampling.
   The tracker keeps its ion-at-site index between compiled stretches
   instead of rebuilding it each time, and a stretch that would be a single

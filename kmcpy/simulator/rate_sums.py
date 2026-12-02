@@ -17,7 +17,7 @@ import numpy as np
 RATE_SUM_MODES = ("tree", "sequential")
 
 
-@nb.njit
+@nb.njit(cache=True)
 def cumulative_sum_from(values, cumulative, start):
     """Recompute ``cumulative = np.cumsum(values)`` from index ``start`` on.
 
@@ -31,7 +31,7 @@ def cumulative_sum_from(values, cumulative, start):
         cumulative[index] = total
 
 
-@nb.njit
+@nb.njit(cache=True)
 def build_rate_tree(rates):
     """Return a binary tree of partial sums of ``rates``.
 
@@ -51,7 +51,7 @@ def build_rate_tree(rates):
     return tree
 
 
-@nb.njit
+@nb.njit(cache=True)
 def update_rate_tree(tree, rates, indices):
     """Copy ``rates[indices]`` into the leaves of ``tree`` and recompute their ancestors.
 
@@ -68,7 +68,7 @@ def update_rate_tree(tree, rates, indices):
             node //= 2
 
 
-@nb.njit
+@nb.njit(cache=True)
 def select_from_rate_tree(tree, target):
     """Index of the event whose share of the summed rates contains ``target``.
 

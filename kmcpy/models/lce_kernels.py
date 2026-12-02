@@ -101,7 +101,7 @@ def flatten_cluster_indices(cluster_site_indices, cluster_basis_indices=None):
     )
 
 
-@nb.njit
+@nb.njit(cache=True)
 def correlation(corr, occ_latt, orbit_offsets, cluster_offsets, sites):
     """
     Calculate correlation function for cluster expansion.
@@ -122,7 +122,7 @@ def correlation(corr, occ_latt, orbit_offsets, cluster_offsets, sites):
             corr[i] += corr_cluster
 
 
-@nb.njit
+@nb.njit(cache=True)
 def decorated_correlation(
     corr,
     occ_latt,
@@ -150,7 +150,7 @@ def decorated_correlation(
             corr[i] += corr_cluster
 
 
-@nb.njit
+@nb.njit(cache=True)
 def _lce_value(
     local_occupation,
     decorated,
@@ -179,7 +179,7 @@ def _lce_value(
     return np.dot(corr, keci) + empty_cluster
 
 
-@nb.njit
+@nb.njit(cache=True)
 def arrhenius_rate(attempt_frequency, e_barrier, k_times_temperature):
     """Rate in Hz for a barrier in meV, ``nu * exp(-E / kT)``; ``inf`` on overflow.
 
@@ -190,7 +190,7 @@ def arrhenius_rate(attempt_frequency, e_barrier, k_times_temperature):
     return attempt_frequency * math.exp(-e_barrier / k_times_temperature)
 
 
-@nb.njit
+@nb.njit(cache=True)
 def composite_lce_rates(
     rates,
     event_indices,

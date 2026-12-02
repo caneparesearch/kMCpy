@@ -71,7 +71,7 @@ def validate_max_records(max_records: Optional[int]) -> None:
 
 
 
-@nb.njit
+@nb.njit(cache=True)
 def schedule_due(
     step: int,
     sim_time: float,

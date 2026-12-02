@@ -35,7 +35,7 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 
-@nb.njit
+@nb.njit(cache=True)
 def index_ions_by_site(locations, ion_at_site):
     """Fill ``ion_at_site`` with the first ion row on each site, -1 elsewhere."""
     ion_at_site[:] = -1

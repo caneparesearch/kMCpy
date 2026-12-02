@@ -114,6 +114,61 @@ def test_compiled_steps_raise_when_no_event_can_happen(lattice, tmp_path):
         kmc.run(output_dir=tmp_path)
 
 
+@pytest.mark.integration
+def test_kernels_without_cached_steps_give_the_same_results(lattice, tmp_path, monkeypatch):
+    from kmcpy.simulator import compiled_steps
+
+    runs = []
+    for cached_steps in (compiled_steps.CACHED_STEPS, {}):
+        monkeypatch.setattr(compiled_steps, "CACHED_STEPS", cached_steps)
+        kmc = _simulation(lattice).build()
+        tracker = kmc.run(output_dir=tmp_path / str(len(runs)))
+        runs.append((kmc, tracker))
+    (cached_kmc, cached_tracker), (generic_kmc, generic_tracker) = runs
+    assert cached_kmc.simulation_state.occupations == generic_kmc.simulation_state.occupations
+    assert cached_kmc.simulation_state.time == generic_kmc.simulation_state.time
+    np.testing.assert_array_equal(cached_kmc.prob_list, generic_kmc.prob_list)
+    np.testing.assert_array_equal(cached_tracker.displacement, generic_tracker.displacement)
+
+
+CACHE_CHECK = """
+import sys
+from pathlib import Path
+import kmcpy
+from kmcpy.simulator.compiled_steps import run_composite_lce_steps
+from kmcpy.structure import Occupation
+files = Path(sys.argv[1])
+lattice = kmcpy.LatticeStructure.from_cif(
+    files / "EntryWithCollCode15546_Na4Zr2Si3O12_573K.cif",
+    {"Na": ["Na", "X"], "Si": ["Si", "P"]}, primitive=True).make_supercell((2, 1, 1))
+kmcpy.Simulation(
+    lattice, events=kmcpy.HopEvents(cutoffs={("Na+", "Na+"): 4.0, ("Na+", "Si4+"): 4.0}, site="Na1"),
+    model=files / "input" / "model.json", state=Occupation.random(lattice, {"Na": 0.75}, seed=1),
+    temperature=573, attempt_frequency=5e12, equilibration_passes=1, kmc_passes=2, random_seed=1,
+).build().run(output_dir=sys.argv[2])
+stats = run_composite_lce_steps.stats
+print(sum(stats.cache_hits.values()), sum(stats.cache_misses.values()))
+"""
+
+
+@pytest.mark.slow
+def test_compiled_steps_load_from_the_numba_cache_in_a_new_process(tmp_path):
+    import os
+    import subprocess
+    import sys
+
+    env = dict(os.environ, NUMBA_CACHE_DIR=str(tmp_path / "numba_cache"))
+    counts = []
+    for run in range(2):
+        completed = subprocess.run(
+            [sys.executable, "-c", CACHE_CHECK, str(FILES), str(tmp_path / f"run{run}")],
+            env=env, capture_output=True, text=True, check=True,
+        )
+        assert "Cannot cache" not in completed.stderr
+        counts.append(tuple(int(value) for value in completed.stdout.split()[-2:]))
+    assert counts == [(0, 1), (1, 0)]  # compiled and saved once, then loaded
+
+
 @pytest.mark.unit
 def test_python_steps_for_models_and_subclasses_without_a_kernel(lattice):
     rules = _simulation(lattice, model=kmcpy.LocalBarrierModel.constant_barrier(300.0)).build()
