@@ -12,6 +12,9 @@ from typing import Any, Sequence
 from monty.json import MSONable
 import numpy as np
 from pymatgen.core.structure import Molecule
+from scipy.spatial import cKDTree
+
+from kmcpy.structure.sites import SITE_MATCH_TOL
 
 logger = logging.getLogger(__name__)
 
@@ -674,3 +677,118 @@ def match_clusters(
         require_unique=require_unique,
         find_nearest_if_fail=find_nearest_if_fail,
     )
+
+
+def local_site_lookup(offsets: np.ndarray):
+    """A function giving the index of the site at a Cartesian offset (within ``SITE_MATCH_TOL``)."""
+    tree = cKDTree(offsets)
+
+    def site_at(offset) -> int:
+        distance, index = tree.query(offset, distance_upper_bound=SITE_MATCH_TOL)
+        if not np.isfinite(distance):
+            raise KeyError(f"No local site at offset {np.round(offset, 3).tolist()} Angstrom")
+        return int(index)
+
+    return site_at
+
+
+def enumerate_clusters(structure, cutoffs: Sequence[float]) -> list[Cluster]:
+    """Every point, pair, triplet and quadruplet of ``structure``'s sites smaller than its cutoff.
+
+    ``cutoffs`` is ``[pair, triplet, quadruplet]`` (Angstrom; 0 leaves that
+    size out): a cluster is kept if its longest site distance is below the
+    cutoff of its size. Every site is a point cluster.
+    """
+    limits = [np.inf, *(float(value) for value in cutoffs)]
+    logger.info(
+        "Cutoffs: pair = %s Angst, triplet = %s Angst, quadruplet = %s Angst", *limits[1:4]
+    )
+    # Check the size from the site distances first and only build the
+    # clusters that are kept (building one is far slower than the check).
+    coords = np.asarray(structure.cart_coords, dtype=float)
+    distances = np.linalg.norm(coords[:, None, :] - coords[None, :, :], axis=-1)
+    clusters = []
+    for size in (1, 2, 3, 4):
+        for site_indices in combinations(range(len(structure)), size):
+            longest = max((distances[i, j] for i, j in combinations(site_indices, 2)), default=0.0)
+            if longest >= limits[size - 1]:
+                continue
+            clusters.append(Cluster(site_indices, [structure[index] for index in site_indices]))
+    return clusters
+
+
+def orbits_by_shape(clusters: Sequence[Cluster]) -> list[Orbit]:
+    """Group clusters of the same shape (equal ``Cluster``: species and distances), in first-seen order."""
+    groups: list[list[Cluster]] = []
+    representatives: list[Cluster] = []
+    for cluster in clusters:
+        if cluster in representatives:
+            groups[representatives.index(cluster)].append(cluster)
+        else:
+            representatives.append(cluster)
+            groups.append([cluster])
+    orbits = []
+    for group in groups:
+        orbit = Orbit()
+        for cluster in group:
+            orbit.attach_cluster(cluster)
+        orbits.append(orbit)
+    return orbits
+
+
+def orbits_by_symmetry(clusters: Sequence[Cluster], structure, operations) -> list[Orbit]:
+    """Group clusters that a symmetry operation maps onto each other.
+
+    ``operations`` are rotations about the origin of ``structure`` (the
+    environment's center) that map its sites onto themselves. Each orbit
+    lists its clusters with their sites in the order of the representative's
+    image, so decorations of multicomponent sites line up.
+    """
+    offsets = np.asarray(structure.cart_coords)
+    site_at = local_site_lookup(offsets)
+    rotations = [np.asarray(operation) for operation in operations]
+    orbits = []
+    seen = set()
+    for cluster in clusters:
+        if tuple(sorted(cluster.site_indices)) in seen:
+            continue
+        members = {}
+        for rotation in rotations:
+            image = tuple(site_at(rotation @ offsets[index]) for index in cluster.site_indices)
+            members.setdefault(tuple(sorted(image)), image)
+        orbit = Orbit()
+        for sorted_sites, image in members.items():
+            seen.add(sorted_sites)
+            orbit.attach_cluster(Cluster(image, [structure[index] for index in image]))
+        orbits.append(orbit)
+    return orbits
+
+
+def cluster_orientations(orbit: Orbit, structure, operations=None) -> list[list[tuple[int, ...]]]:
+    """For each cluster of ``orbit``, the orderings of its sites that the representative maps onto.
+
+    An ordering lists, for each site of the representative, the site of
+    ``structure`` it goes to under a symmetry: one of ``operations``
+    (rotations about the origin, for orbits built by ``orbits_by_symmetry``)
+    or, without them, a distance-preserving map (orbits built by
+    ``orbits_by_shape``). A cluster with an internal symmetry has several
+    orderings.
+    """
+    representative = orbit.clusters[0]
+    if operations is not None:
+        offsets = np.asarray(structure.cart_coords)
+        site_at = local_site_lookup(offsets)
+        images: dict[tuple[int, ...], set[tuple[int, ...]]] = {}
+        for rotation in operations:
+            rotation = np.asarray(rotation)
+            image = tuple(site_at(rotation @ offsets[int(index)]) for index in representative.site_indices)
+            images.setdefault(tuple(sorted(image)), set()).add(image)
+        return [sorted(images[tuple(sorted(int(i) for i in cluster.site_indices))]) for cluster in orbit.clusters]
+    matcher = ClusterMatcher(representative)
+    return [
+        sorted({
+            tuple(int(cluster.site_indices[position]) for position in permutation)
+            for permutation in matcher.permutations(cluster)
+        })
+        for cluster in orbit.clusters
+    ]

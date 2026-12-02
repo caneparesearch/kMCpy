@@ -6,7 +6,7 @@ clusters and cluster functions on them. It describes; it predicts nothing. A
 ``LocalClusterExpansion`` is a cluster space plus fitted coefficients.
 """
 
-from itertools import combinations, product
+from itertools import product
 from typing import Mapping, Optional, Sequence
 import hashlib
 import json
@@ -15,7 +15,6 @@ import warnings
 
 import numpy as np
 from pymatgen.core import Structure
-from scipy.spatial import cKDTree
 
 from kmcpy.models.basis import BasisFunction, ChebyshevBasis
 from kmcpy.models.lce_kernels import (
@@ -24,7 +23,15 @@ from kmcpy.models.lce_kernels import (
     flatten_cluster_indices,
     typed_nested_indices,
 )
-from kmcpy.structure.cluster import Cluster, ClusterMatcher, Orbit
+from kmcpy.structure.cluster import (
+    Cluster,
+    Orbit,
+    cluster_orientations,
+    enumerate_clusters,
+    local_site_lookup,
+    orbits_by_shape,
+    orbits_by_symmetry,
+)
 from kmcpy.structure.local_lattice_structure import LocalLatticeStructure, symmetry_rotations
 from kmcpy.structure.local_site_order import (
     EVENT_SITE_ORDER,
@@ -32,28 +39,16 @@ from kmcpy.structure.local_site_order import (
     ordered_site_hash,
     ordered_site_signature,
 )
-from kmcpy.structure.alignment import CellAlignment
 from kmcpy.structure.lattice_structure import LatticeStructure
 from kmcpy.structure.species import species_label
-from kmcpy.structure.sites import SITE_MATCH_TOL
 
 logger = logging.getLogger(__name__)
 
-# Largest distance (Angstrom) between a local-environment site and the atom read
-# onto it from an NEB endpoint; relaxed endpoints move atoms by a few tenths.
-NEB_SITE_TOLERANCE = 1.0
 # Version of the correlation features in model files. 2 (kMCpy 0.5): for sites
 # with three or more species, the site functions are orthonormal and the
 # decorations are summed over every ordering of each cluster. Binary sites
 # give the same features in every version.
 FEATURE_VERSION = 2
-# Largest distance (Angstrom) between a local site and the atom read onto it
-# once an NEB endpoint has been placed on the lattice (atoms are then exactly
-# on their sites).
-IDEAL_SITE_TOLERANCE = 0.1
-# Largest difference (Angstrom) between an NEB hop (the moving atom's path)
-# and the model's hop vector.
-NEB_HOP_TOLERANCE = 0.5
 DEFAULT_CLUSTER_CUTOFFS = {2: 6.0, 3: 6.0}
 
 
@@ -63,7 +58,7 @@ class LocalClusterSpace:
     Build one with ``build`` (lattice, center site or hop, cutoff, cluster
     sizes). It gives correlation
     vectors (``correlations``, ``features`` for NEB entries) and reads
-    NEB endpoints onto its sites (``match_neb_entry``). Attach
+    NEB endpoints are read onto its sites by ``kmcpy.io.neb.match_neb_entry``. Attach
     coefficients with ``LocalClusterExpansion(space)``.
     """
 
@@ -255,163 +250,11 @@ class LocalClusterSpace:
                 "with the reference LocalLatticeStructure site order."
             )
 
-    def local_states(self, structure: Structure, center, tol: float = NEB_SITE_TOLERANCE) -> np.ndarray:
-        """Read the occupation of every local site from a structure.
-
-        The local environment is placed at ``center`` (Cartesian, Angstrom) of
-        ``structure``, which can be any cell (e.g. a relaxed NEB supercell) in
-        the orientation of the lattice the model was built on. Each local site
-        takes the species of the atom within ``tol`` of it, or the vacancy
-        state if there is none. Environments of symmetry-equivalent sites are
-        read through the crystal's symmetry rotations (identity first); a
-        rotation is used only if the fixed atoms near the environment are
-        found at their rotated positions too, so an empty position is not
-        mistaken for a vacancy because of a wrong rotation or center. Raises
-        ``ValueError`` if the structure does not fit the environment there.
-        """
-        if self.local_allowed_species is None or self.local_env_structure is None:
-            raise ValueError(
-                "This model does not record the allowed species of its local "
-                "sites (built with an older kMCpy). Rebuild it with "
-                "LCEBarrierModel.build(...) to fit NEB entries."
-            )
-        rotations = self.symmetry_rotations or [np.eye(3).tolist()]
-        error = None
-        for rotation in rotations:
-            try:
-                return self._read_local_states(
-                    structure, np.asarray(center, dtype=float), np.asarray(rotation), tol
-                )
-            except ValueError as problem:
-                error = error or problem
-        raise error
-
-    def _read_local_states(self, structure, center, rotation, tol) -> np.ndarray:
-        """Local states read with the environment turned by ``rotation`` about ``center``."""
-        fixed_offsets = np.asarray(self.fixed_offsets or [], dtype=float).reshape(-1, 3)
-        for species, offset in zip(self.fixed_species or [], fixed_offsets @ rotation.T):
-            nearby = structure.get_sites_in_sphere(center + offset, tol)
-            found = species_label(min(nearby, key=lambda site: site.nn_distance).specie) if nearby else None
-            if found != species:
-                raise ValueError(
-                    f"no {species} atom within {tol} Angstrom of the fixed {species} at "
-                    f"{np.round(offset, 2).tolist()} from the center"
-                    + (f" (found {found})" if found else "")
-                )
-        offsets = np.asarray(self.local_env_structure.cart_coords, dtype=float) @ rotation.T
-        values = []
-        for index, (offset, allowed) in enumerate(zip(offsets, self.local_allowed_species)):
-            nearby = structure.get_sites_in_sphere(center + offset, tol)
-            if nearby:
-                label = species_label(min(nearby, key=lambda site: site.nn_distance).specie)
-            elif "X" in allowed:
-                label = "X"
-            else:
-                raise ValueError(
-                    f"no atom within {tol} Angstrom of local site {index} "
-                    f"({'/'.join(allowed)})"
-                )
-            if label not in allowed:
-                raise ValueError(
-                    f"{label} found on local site {index}, which allows {'/'.join(allowed)}"
-                )
-            values.append(self.basis.state_value(allowed.index(label), len(allowed)))
-        return np.array(values)
-
-    def match_neb_entry(self, entry) -> tuple[np.ndarray, int]:
-        """Return the local occupation of an NEB entry and its direction.
-
-        Both endpoints are first placed on the lattice (``CellAlignment``):
-        the atoms on fixed sites are matched to the model's unit cell, so the
-        NEB cell may be any supercell, turned, strained and shifted, and
-        every atom is moved to its lattice site. Relaxation therefore cannot
-        make an atom look like a vacancy; an atom that is not on any site
-        (more than 1 Angstrom off, or between two sites) raises.
-
-        The environment is then centered on the end of the hop that fits it
-        (for a Na1-centered model, the Na1 end), read from the endpoint in
-        which the hopping atom sits there. ``direction`` is +1 if the entry
-        hops away from that end (the model's orientation) and -1 if it hops
-        towards it.
-
-        For a hop-centered space, the environment is placed on the midpoint
-        of the hopping atom's path, turned by a crystal rotation that maps
-        the model's hop onto the path (``direction`` +1) or onto the
-        reversed path (-1).
-        """
-        initial, final = self.ideal_endpoints(entry)
-        moving = entry.moving_site
-        if self.hop_vector is not None:
-            return self._match_hop_entry(initial, final, moving, entry.name)
-        problems = []
-        for structure, direction in ((initial, 1), (final, -1)):
-            try:
-                return self.local_states(structure, structure[moving].coords, IDEAL_SITE_TOLERANCE), direction
-            except ValueError as error:
-                problems.append(str(error))
-        raise ValueError(
-            f"NEB entry {entry.name!r} does not fit the local environment at either "
-            f"end of its hop (initial end: {problems[0]}; final end: {problems[1]}). "
-            "Check that it is the same kind of hop as the model's."
-        )
-
-    def ideal_endpoints(self, entry) -> tuple[Structure, Structure]:
-        """The endpoints of an NEB entry with every atom on its lattice site.
-
-        One alignment, found from the initial endpoint, places both, so the
-        two keep their atom order and their relation (see ``match_neb_entry``).
-        """
-        if self.unit_cell is None:
-            raise ValueError(
-                "This model does not store the unit cell of its lattice (built before "
-                "kMCpy 0.5), which reading NEB entries needs. Rebuild it with "
-                "LCEBarrierModel.build(...)."
-            )
-        try:
-            alignment = CellAlignment.find(self.unit_cell, entry.initial)
-            return alignment.ideal_structure(entry.initial), alignment.ideal_structure(entry.final)
-        except ValueError as error:
-            raise ValueError(f"NEB entry {entry.name!r}: {error}") from error
-
-    def _match_hop_entry(self, initial, final, moving, name) -> tuple[np.ndarray, int]:
-        """``match_neb_entry`` for a hop-centered space, on ideal endpoints."""
-        start = initial[moving].coords
-        delta = final[moving].frac_coords - initial[moving].frac_coords
-        delta -= np.round(delta)
-        path = initial.lattice.get_cartesian_coords(delta)
-        midpoint = start + path / 2
-        hop_vector = np.asarray(self.hop_vector, dtype=float)
-        rotations = [np.asarray(rotation) for rotation in self.symmetry_rotations or [np.eye(3).tolist()]]
-        problems = []
-        for direction in (1, -1):
-            for rotation in rotations:
-                if np.linalg.norm(rotation @ hop_vector - direction * path) > NEB_HOP_TOLERANCE:
-                    continue
-                for structure in (initial, final):
-                    try:
-                        return self._read_local_states(structure, midpoint, rotation, IDEAL_SITE_TOLERANCE), direction
-                    except ValueError as error:
-                        problems.append(str(error))
-        if not problems:
-            raise ValueError(
-                f"NEB entry {name!r}: its hop ({np.linalg.norm(path):.2f} Angstrom) is not "
-                f"a {'-'.join(self.hop)} hop ({np.linalg.norm(hop_vector):.2f} Angstrom) in any "
-                "symmetric orientation."
-            )
-        raise ValueError(
-            f"NEB entry {name!r} does not fit the {'-'.join(self.hop)} hop environment "
-            f"({problems[0]}). Check that it is the same kind of hop as the model's."
-        )
-
     def correlations(self, occupation) -> np.ndarray:
-        """Correlation vector of a local occupation (see ``local_states``)."""
+        """Correlation vector of a local occupation (one state per local site)."""
         corr = np.empty(len(self.cluster_site_indices))
         self.fill_correlations(corr, np.asarray(occupation))
         return corr
-
-    def features(self, entries) -> np.ndarray:
-        """Correlation matrix of NEB entries, one row per entry."""
-        return np.array([self.correlations(self.match_neb_entry(entry)[0]) for entry in entries])
 
     def get_occ_corr_from_structure(
         self,
@@ -475,87 +318,10 @@ class LocalClusterSpace:
         )
         return corr
 
-    def build_clusters(self, local_env_structure, indexes, cutoff):  # return a list of Cluster
-        clusters = []
-        logger.info("\nGenerating possible clusters within this migration unit...")
-        logger.info(
-            "Cutoffs: pair = %s Angst, triplet = %s Angst, quadruplet = %s Angst",
-            cutoff[1],
-            cutoff[2],
-            cutoff[3],
-        )
-        # Check the size from the site distances first and only build the
-        # clusters that are kept (building one is far slower than the check).
-        coords = np.asarray(local_env_structure.cart_coords, dtype=float)
-        distances = np.linalg.norm(coords[:, None, :] - coords[None, :, :], axis=-1)
-        for site_indices in indexes:
-            size = len(site_indices)
-            longest = max(
-                (distances[i, j] for i, j in combinations(site_indices, 2)), default=0.0
-            )
-            if longest >= cutoff[size - 1]:
-                continue
-            sites = [local_env_structure[s] for s in site_indices]
-            clusters.append(Cluster(site_indices, sites))
-        return clusters
-
-    def build_symmetry_orbits(self, clusters, operations):
-        """Group clusters that a symmetry operation maps onto each other (hop-centered spaces).
-
-        ``operations`` are rotations about the environment's center that map
-        the environment onto itself. Site-centered spaces keep grouping by
-        equal distances (``build_orbits``, ``ClusterMatcher``). Each orbit lists its clusters with their
-        sites in the order of the representative's image, so decorations of
-        multicomponent sites line up.
-        """
-        offsets = np.asarray(self.local_env_structure.cart_coords)
-        site_at = _local_site_lookup(offsets)
-        rotations = [np.asarray(operation) for operation in operations]
-        orbits = []
-        seen = set()
-        for cluster in clusters:
-            if tuple(sorted(cluster.site_indices)) in seen:
-                continue
-            members = {}
-            for rotation in rotations:
-                image = tuple(site_at(rotation @ offsets[index]) for index in cluster.site_indices)
-                members.setdefault(tuple(sorted(image)), image)
-            orbit = Orbit()
-            for sorted_sites, image in members.items():
-                seen.add(sorted_sites)
-                orbit.attach_cluster(Cluster(image, [self.local_env_structure[index] for index in image]))
-            orbits.append(orbit)
-        return orbits
-
-    def cluster_orientations(self, orbit: Orbit) -> list[list[tuple[int, ...]]]:
-        """For each cluster of ``orbit``, the orderings of its sites that the representative maps onto.
-
-        An ordering lists, for each site of the representative, the local site
-        it goes to under a symmetry of this space: an operation of the hop
-        (hop-centered spaces, whose orbits are built from those operations) or
-        a distance-preserving map (site-centered spaces, whose orbits group
-        clusters of the same shape). A cluster with an internal symmetry has
-        several orderings; multicomponent decorations are summed over all of
-        them, so a feature does not depend on how a cluster is turned.
-        """
-        representative = orbit.clusters[0]
-        if self.hop_vector is not None and self.hop_operations is not None:
-            offsets = np.asarray(self.local_env_structure.cart_coords)
-            site_at = _local_site_lookup(offsets)
-            images: dict[tuple[int, ...], set[tuple[int, ...]]] = {}
-            for rotation in self.hop_operations:
-                rotation = np.asarray(rotation)
-                image = tuple(site_at(rotation @ offsets[int(index)]) for index in representative.site_indices)
-                images.setdefault(tuple(sorted(image)), set()).add(image)
-            return [sorted(images[tuple(sorted(int(i) for i in cluster.site_indices))]) for cluster in orbit.clusters]
-        matcher = ClusterMatcher(representative)
-        return [
-            sorted({
-                tuple(int(cluster.site_indices[position]) for position in permutation)
-                for permutation in matcher.permutations(cluster)
-            })
-            for cluster in orbit.clusters
-        ]
+    def _cluster_orientations(self, orbit: Orbit) -> list[list[tuple[int, ...]]]:
+        """``cluster_orientations`` of ``orbit`` under this space's symmetry (the hop's operations, if hop-centered)."""
+        operations = self.hop_operations if self.hop_vector is not None else None
+        return cluster_orientations(orbit, self.local_env_structure, operations)
 
     def feature_partners(self) -> list[int] | None:
         """For each cluster function, the function it becomes when the hop is reversed.
@@ -566,7 +332,7 @@ class LocalClusterSpace:
         if not self.hop_swaps:
             return None
         offsets = np.asarray(self.local_env_structure.cart_coords)
-        site_at = _local_site_lookup(offsets)
+        site_at = local_site_lookup(offsets)
         swap = np.asarray(self.hop_swaps[0])
         member_of = {}
         for orbit_index, orbit in enumerate(self.orbits):
@@ -598,7 +364,7 @@ class LocalClusterSpace:
                 if partner not in automorphisms:
                     orbit = self.orbits[partner]
                     automorphisms[partner] = _automorphisms(
-                        orbit.clusters[0].site_indices, self.cluster_orientations(orbit)[0]
+                        orbit.clusters[0].site_indices, self._cluster_orientations(orbit)[0]
                     )
                 moved = _canonical_decoration(moved, automorphisms[partner])
             partners.append(feature_of[(partner, moved)])
@@ -633,31 +399,6 @@ class LocalClusterSpace:
                 raise ValueError(f"symmetry must be 'symmetric' or 'antisymmetric', got {symmetry!r}")
             columns.append(column)
         return np.array(columns).T.reshape(count, len(columns))
-
-    def build_orbits(self, clusters):
-        """
-        return a list of Orbit
-
-        For each orbit, loop over clusters
-            for each cluster, check if this cluster exists in this orbit
-                if not, attach the cluster to orbit
-                else,
-        """
-        orbit_clusters = []
-        grouped_clusters = []
-        for i in clusters:
-            if i not in orbit_clusters:
-                orbit_clusters.append(i)
-                grouped_clusters.append([i])
-            else:
-                grouped_clusters[orbit_clusters.index(i)].append(i)
-        orbits = []
-        for i in grouped_clusters:
-            orbit = Orbit()
-            for cl in i:
-                orbit.attach_cluster(cl)
-            orbits.append(orbit)
-        return orbits
 
     def _configure_correlation_terms(
         self,
@@ -704,7 +445,7 @@ class LocalClusterSpace:
             # decoration of those the representative's own symmetry relates.
             orderings = automorphisms = None
             if site_count > 1 and max(basis_counts) > 1:
-                orderings = self.cluster_orientations(orbit)
+                orderings = self._cluster_orientations(orbit)
                 automorphisms = _automorphisms(representative.site_indices, orderings[0])
 
             for decoration in product(*(range(count) for count in basis_counts)):
@@ -892,30 +633,16 @@ class LocalClusterSpace:
         )
         self.local_environment_hash = local_lattice_structure.get_ordered_site_hash()
 
-        # List all possible point, pair and triplet clusters
-        atom_index_list = np.arange(0, len(local_lattice_structure.structure))
-
-        cluster_indexes = (
-            list(combinations(atom_index_list, 1))
-            + list(combinations(atom_index_list, 2))
-            + list(combinations(atom_index_list, 3))
-            + list(combinations(atom_index_list, 4))
-        )
-
-        logger.info(f"{len(cluster_indexes)} clusters will be generated ...")
-
-        self.clusters = self.build_clusters(
-            local_lattice_structure.structure, cluster_indexes, [10] + list(cutoff_cluster)
-        )
+        self.clusters = enumerate_clusters(local_lattice_structure.structure, cutoff_cluster)
 
         if getattr(local_lattice_structure, "hop", None) is not None:
             self.hop = tuple(local_lattice_structure.hop)
             self.hop_vector = list(local_lattice_structure.hop_vector)
             self.hop_operations = list(local_lattice_structure.hop_operations)
             self.hop_swaps = list(local_lattice_structure.hop_swaps)
-            self.orbits = self.build_symmetry_orbits(self.clusters, self.hop_operations)
+            self.orbits = orbits_by_symmetry(self.clusters, self.local_env_structure, self.hop_operations)
         else:
-            self.orbits = self.build_orbits(self.clusters)
+            self.orbits = orbits_by_shape(self.clusters)
         self._configure_correlation_terms(local_lattice_structure)
         self.orbit_fingerprints = self.get_orbit_fingerprints()
         
@@ -1182,16 +909,3 @@ def _automorphisms(sites, orderings) -> list[tuple[int, ...]]:
 def _canonical_decoration(decoration, automorphisms) -> tuple[int, ...]:
     """The smallest of the decorations that the cluster's own symmetry relates to ``decoration``."""
     return min(tuple(decoration[position] for position in permutation) for permutation in automorphisms)
-
-
-def _local_site_lookup(offsets: np.ndarray):
-    """A function giving the index of the local site at a Cartesian offset (within ``SITE_MATCH_TOL``)."""
-    tree = cKDTree(offsets)
-
-    def site_at(offset) -> int:
-        distance, index = tree.query(offset, distance_upper_bound=SITE_MATCH_TOL)
-        if not np.isfinite(distance):
-            raise KeyError(f"No local site at offset {np.round(offset, 3).tolist()} Angstrom")
-        return int(index)
-
-    return site_at

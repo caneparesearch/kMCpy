@@ -44,7 +44,7 @@ local environment around the hop.
   kMCpy recorded these atoms are read without this check; rebuild them with
   `LCEBarrierModel.build(...)` to get it.
 
-`model.kra_model.cluster_space.match_neb_entry(entry)` returns the local occupation and the
+`kmcpy.io.neb.match_neb_entry(model.kra_model.cluster_space, entry)` returns the local occupation and the
 direction for one entry, which helps when an entry is rejected.
 
 ## Model File

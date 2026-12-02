@@ -10,6 +10,7 @@ import kmcpy
 from kmcpy.models import LocalClusterSpace
 from kmcpy.structure import LocalLatticeStructure, Occupation
 from kmcpy.structure.local_lattice_structure import symmetry_rotations
+from kmcpy.io.neb import match_neb_entry
 
 CIF = Path(__file__).parent / "files" / "EntryWithCollCode15546_Na4Zr2Si3O12_573K.cif"
 
@@ -352,7 +353,7 @@ def _check_neb_reading_matches_kmc(model, supercell, mobile, seed=3):
         for entry, sign in ((kmcpy.NEBEntry(initial, final, [0, 0.3, 0]), 1),
                             (kmcpy.NEBEntry(final, initial, [0, 0.3, 0]), -1)):
             for part, symmetric in ((model.kra_model, True), (model.delta_e_model, False)):
-                states, direction = part.cluster_space.match_neb_entry(entry)
+                states, direction = match_neb_entry(part.cluster_space, entry)
                 read = float(np.dot(part.keci, part.cluster_space.correlations(states)) + part.empty_cluster)
                 computed = part.predict(events=[event], event_indices=[0], state=state)[0]
                 if symmetric:
@@ -370,7 +371,7 @@ def test_hop_model_fit_matches_kmc(lattice, tmp_path):
     pairs = model.endpoint_pairs(lattice.make_supercell((2, 2, 2), in_place=False),
                                  variable_species=["Si", "P"], max_results=40)
     entries = _synthetic_entries(pairs, seed=1)
-    assert [model.kra_model.cluster_space.match_neb_entry(entry)[1] for entry in entries[:3]] == [-1, 1, 1]
+    assert [match_neb_entry(model.kra_model.cluster_space, entry)[1] for entry in entries[:3]] == [-1, 1, 1]
     model.fit(entries, alpha=0.01)
     _check_neb_reading_matches_kmc(model, lattice.make_supercell((3, 2, 2), in_place=False), "Na")
 
@@ -407,7 +408,7 @@ def test_neb_entry_of_another_hop_is_rejected(lattice):
     final = structure.copy()
     final.translate_sites([0], [0.05, 0, 0])  # a short move that is no Na1-Na2 hop
     with pytest.raises(ValueError, match="not a Na1-Na2 hop"):
-        model.kra_model.cluster_space.match_neb_entry(kmcpy.NEBEntry(structure, final, [0, 0.3, 0]))
+        match_neb_entry(model.kra_model.cluster_space, kmcpy.NEBEntry(structure, final, [0, 0.3, 0]))
 
 
 @pytest.mark.integration

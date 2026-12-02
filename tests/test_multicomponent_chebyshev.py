@@ -12,6 +12,7 @@ from kmcpy.models.basis import ChebyshevBasis
 from kmcpy.structure.lattice_structure import LatticeStructure
 from kmcpy.structure.local_lattice_structure import LocalLatticeStructure
 from kmcpy.structure import LocalEnvironmentEnumerator
+from kmcpy.io.neb import match_neb_entry
 
 
 def test_chebyshev_basis_uses_q_minus_one_functions_for_multicomponent_sites():
@@ -234,7 +235,7 @@ def test_neb_fitting_and_simulation_see_the_same_features(environment):
         final = initial.copy()
         final.replace(atom, "Li", coords=frac[end], coords_are_cartesian=False)
         entry = NEBEntry(initial, final, [0.0, 0.3, 0.0], name=f"event {start}->{end}")
-        states, direction = space.match_neb_entry(entry)
+        states, direction = match_neb_entry(space, entry)
         assert direction == 1
         np.testing.assert_allclose(
             space.correlations(states), space.correlations(values[list(event.local_site_indices)]), atol=1e-10

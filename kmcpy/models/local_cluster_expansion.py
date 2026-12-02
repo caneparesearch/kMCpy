@@ -5,6 +5,7 @@ This module provides classes and functions to build a Local Cluster Expansion (L
 import numpy as np
 import logging
 import warnings
+from kmcpy.io.neb import match_neb_entry
 from kmcpy.models.base import PropertyModel
 from kmcpy.event.hop import event_direction
 from kmcpy.models.local_cluster_space import LocalClusterSpace
@@ -27,8 +28,7 @@ class LocalClusterExpansion(PropertyModel):
     space, ``LocalClusterExpansion(space)``, or load it with
     ``from_dict``/``from_file``; then fit it (``fit_data``) or attach
     coefficients with ``set_parameters``. The space's fields and methods
-    (``orbits``, ``correlations``, ``match_neb_entry``, ...) are on
-    ``cluster_space``.
+    (``orbits``, ``correlations``, ...) are on ``cluster_space``.
 
     ``target`` says what the model predicts and so how its value depends on
     the hop direction: ``"kra"`` (E_KRA, the same both ways) or ``"delta_e"``
@@ -98,7 +98,7 @@ class LocalClusterExpansion(PropertyModel):
         """Fit the coefficients to NEB entries and return a ``PartFit``.
 
         Each entry is read on this model's local sites
-        (``cluster_space.match_neb_entry``) and fitted to ``entry.e_kra``
+        (``kmcpy.io.neb.match_neb_entry``) and fitted to ``entry.e_kra``
         (``target="kra"``) or to ``entry.delta_e`` in the model's hop
         direction (``target="delta_e"``).
 
@@ -116,7 +116,7 @@ class LocalClusterExpansion(PropertyModel):
         if names is None:
             names = [entry.name or f"#{index}" for index, entry in enumerate(entries)]
         space = self.cluster_space
-        matches = [space.match_neb_entry(entry) for entry in entries]
+        matches = [match_neb_entry(space, entry) for entry in entries]
         correlation_matrix = np.array([space.correlations(states) for states, _ in matches])
         attribute = self.ENTRY_TARGETS[self.target]
         targets = np.array([

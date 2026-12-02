@@ -160,6 +160,12 @@ one HDF5 file during the run. Runs can record their trajectory.
   (`fit_lce_coefficients`, `leave_one_out_rmse`, `select_alpha`). Old
   `fitting_results.json` files load with `LCEModelParameters.from_file`
   (latest fit).
+- NEB reading moved from `LocalClusterSpace` to `kmcpy.io.neb`:
+  `match_neb_entry(space, entry)` and `neb_correlations(space, entries)`
+  (was `space.features(entries)`). Cluster and orbit building moved to
+  `kmcpy.structure.cluster` (`enumerate_clusters`, `orbits_by_shape`,
+  `orbits_by_symmetry`, `cluster_orientations`); the `build_clusters`,
+  `build_orbits` and `build_symmetry_orbits` methods are removed.
 
 ### New features
 
