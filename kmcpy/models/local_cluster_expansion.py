@@ -192,6 +192,7 @@ class LocalClusterExpansion(BaseModel):
         "site_basis_values",
         "correlation_feature_metadata",
         "correlation_fingerprints",
+        "feature_version",
         "local_site_order",
         "local_environment_signature",
         "local_environment_hash",

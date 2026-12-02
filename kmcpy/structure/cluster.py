@@ -479,6 +479,16 @@ class ClusterMatcher:
 
         raise ValueError("No matching cluster permutation found")
 
+    def permutations(self, candidate: Cluster) -> list[tuple[int, ...]]:
+        """Every ordering of ``candidate``'s sites that matches the reference.
+
+        Each entry gives, for each reference site, the index of the matching
+        candidate site (same label, same distances). A cluster with an
+        internal symmetry matches in several orderings.
+        """
+        self._validate_signature(candidate)
+        return self._matching_permutations(candidate, stop_after=None)
+
     def ordered_candidate_indices(
         self,
         candidate: Cluster,

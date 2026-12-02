@@ -113,6 +113,29 @@ one HDF5 file during the run. Runs can record their trajectory.
   NASICON cell takes 0.08 s instead of 2.1 s (`from_structure`) and 0.4 s
   instead of 10 s (`get_occ_from_structure`).
 
+- Local cluster expansions with three or more species per site gave
+  features that changed when the local environment was turned by one of its
+  own symmetry operations: a decoration was applied to each cluster's sites
+  in index order, not in the order the symmetry maps the representative
+  cluster's sites to, and decorations related by a cluster's internal
+  symmetry (`phi_1 phi_2` and `phi_2 phi_1` on two equivalent sites) were
+  separate features. So NEB fitting (which reads environments with one
+  symmetry operation) and simulations (which use the event's site order) could
+  see different features: for a three-species NASICON model, 486 of 972 event
+  features differed. Each decorated feature is now summed over every ordering
+  of each cluster that a symmetry of the environment allows (crystal
+  operations of the hop for hop-centered models, distance-preserving maps for
+  site-centered models, matching how their orbits are built), and related
+  decorations are one feature. Binary models (two species per site) give the
+  same features as before.
+- The site functions for three or more species are now orthonormal on the
+  species states (discrete Chebyshev polynomials). The continuous Chebyshev
+  polynomials used before are not orthogonal on those points; for three
+  species the quadratic function had a nonzero mean, so it overlapped with the
+  constant. Two species still use `-1, +1`. Model files record
+  `feature_version: 2`; loading a multicomponent model built before 0.5 warns
+  that it should be rebuilt and refitted.
+
 ### Performance
 
 - Numba functions are cached on disk, so only the first run compiles them.

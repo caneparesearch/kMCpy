@@ -296,15 +296,28 @@ class ChebyshevBasis(BasisFunction):
         """
         Return discrete Chebyshev values for a site's allowed species.
 
-        The species states are encoded as equally spaced points in ``[-1, 1]``.
-        For ``q`` species, the returned columns are ``T_1`` through
-        ``T_{q-1}`` evaluated at those points.
+        The species states are equally spaced points ``x`` in ``[-1, 1]``. For
+        ``q`` species the columns are the polynomials of degree 1 to ``q - 1``
+        that are orthonormal on those points with equal weights,
+        ``mean_s f(s) g(s) = delta_fg``, and orthogonal to the constant
+        (discrete Chebyshev, or Gram, polynomials; Gram-Schmidt on
+        ``x, x^2, ...``). Each has a positive leading coefficient. For two
+        species this is ``x = -1, +1``, the usual spin variable. (Before kMCpy
+        0.5, ``q >= 3`` used the continuous Chebyshev polynomials at these
+        points, which are not orthogonal there.)
         """
         n_states = int(n_states)
         if n_states < 2:
             return np.ones((n_states, 1), dtype=float)
         encoded = np.linspace(-1.0, 1.0, n_states)
-        return np.polynomial.chebyshev.chebvander(encoded, n_states - 1)[:, 1:]
+        if n_states == 2:
+            return encoded[:, None].copy()
+        powers = np.vander(encoded, n_states, increasing=True)
+        q, r = np.linalg.qr(powers)
+        # Columns of q are orthonormal under the plain sum; scale to the mean.
+        values = q * np.sign(np.diag(r)) * np.sqrt(n_states)
+        values[np.abs(values) < 1e-12] = 0.0
+        return values[:, 1:]
 
     def as_dict(self) -> dict:
         payload = super().as_dict()

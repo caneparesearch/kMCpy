@@ -11,6 +11,7 @@ from typing import Mapping, Optional, Sequence
 import hashlib
 import json
 import logging
+import warnings
 
 import numpy as np
 from pymatgen.core import Structure
@@ -23,7 +24,7 @@ from kmcpy.models.lce_kernels import (
     flatten_cluster_indices,
     typed_nested_indices,
 )
-from kmcpy.structure.cluster import Cluster, Orbit
+from kmcpy.structure.cluster import Cluster, ClusterMatcher, Orbit
 from kmcpy.structure.local_lattice_structure import LocalLatticeStructure, symmetry_rotations
 from kmcpy.structure.local_site_order import (
     EVENT_SITE_ORDER,
@@ -39,6 +40,11 @@ logger = logging.getLogger(__name__)
 # Largest distance (Angstrom) between a local-environment site and the atom read
 # onto it from an NEB endpoint; relaxed endpoints move atoms by a few tenths.
 NEB_SITE_TOLERANCE = 1.0
+# Version of the correlation features in model files. 2 (kMCpy 0.5): for sites
+# with three or more species, the site functions are orthonormal and the
+# decorations are summed over every ordering of each cluster. Binary sites
+# give the same features in every version.
+FEATURE_VERSION = 2
 # Largest relative difference between an NEB cell and the nearest supercell of
 # the space's lattice: DFT cell parameters differ from the CIF by a few percent.
 NEB_CELL_TOLERANCE = 0.05
@@ -525,6 +531,36 @@ class LocalClusterSpace:
             orbits.append(orbit)
         return orbits
 
+    def cluster_orientations(self, orbit: Orbit) -> list[list[tuple[int, ...]]]:
+        """For each cluster of ``orbit``, the orderings of its sites that the representative maps onto.
+
+        An ordering lists, for each site of the representative, the local site
+        it goes to under a symmetry of this space: an operation of the hop
+        (hop-centered spaces, whose orbits are built from those operations) or
+        a distance-preserving map (site-centered spaces, whose orbits group
+        clusters of the same shape). A cluster with an internal symmetry has
+        several orderings; multicomponent decorations are summed over all of
+        them, so a feature does not depend on how a cluster is turned.
+        """
+        representative = orbit.clusters[0]
+        if self.hop_vector is not None and self.hop_operations is not None:
+            offsets = np.asarray(self.local_env_structure.cart_coords)
+            site_at = _local_site_lookup(offsets)
+            images: dict[tuple[int, ...], set[tuple[int, ...]]] = {}
+            for rotation in self.hop_operations:
+                rotation = np.asarray(rotation)
+                image = tuple(site_at(rotation @ offsets[int(index)]) for index in representative.site_indices)
+                images.setdefault(tuple(sorted(image)), set()).add(image)
+            return [sorted(images[tuple(sorted(int(i) for i in cluster.site_indices))]) for cluster in orbit.clusters]
+        matcher = ClusterMatcher(representative)
+        return [
+            sorted({
+                tuple(int(cluster.site_indices[position]) for position in permutation)
+                for permutation in matcher.permutations(cluster)
+            })
+            for cluster in orbit.clusters
+        ]
+
     def feature_partners(self) -> list[int] | None:
         """For each cluster function, the function it becomes when the hop is reversed.
 
@@ -555,12 +591,21 @@ class LocalClusterSpace:
             (int(meta["orbit_index"]), tuple(meta["basis_indices"])): index
             for index, meta in enumerate(self.correlation_feature_metadata)
         }
+        automorphisms = {}
         partners = []
         for meta in self.correlation_feature_metadata:
             orbit_index = int(meta["orbit_index"])
             decoration = meta["basis_indices"]
             moved = tuple(decoration[position] for position in position_maps[orbit_index])
-            partners.append(feature_of[(orbit_partner[orbit_index], moved)])
+            partner = orbit_partner[orbit_index]
+            if len(set(moved)) > 1:
+                if partner not in automorphisms:
+                    orbit = self.orbits[partner]
+                    automorphisms[partner] = _automorphisms(
+                        orbit.clusters[0].site_indices, self.cluster_orientations(orbit)[0]
+                    )
+                moved = _canonical_decoration(moved, automorphisms[partner])
+            partners.append(feature_of[(partner, moved)])
         return partners
 
     def tie_matrix(self, symmetry: str) -> np.ndarray:
@@ -653,24 +698,31 @@ class LocalClusterSpace:
         for orbit_index, orbit in enumerate(self.orbits):
             representative = orbit.clusters[0]
             site_count = len(representative.site_indices)
-            basis_counts = []
-            for position in range(site_count):
-                counts_for_position = [
-                    self.basis.num_site_basis_functions(
-                        self.basis_site_state_counts[int(cluster.site_indices[position])]
-                    )
-                    for cluster in orbit.clusters
-                ]
-                basis_counts.append(min(counts_for_position))
+            basis_counts = [
+                self.basis.num_site_basis_functions(self.basis_site_state_counts[int(site)])
+                for site in representative.site_indices
+            ]
+            # A decoration that puts different functions on the sites depends on
+            # which site is which: sum it over every ordering of each cluster
+            # that the representative's ordering maps onto, and keep one
+            # decoration of those the representative's own symmetry relates.
+            orderings = automorphisms = None
+            if site_count > 1 and max(basis_counts) > 1:
+                orderings = self.cluster_orientations(orbit)
+                automorphisms = _automorphisms(representative.site_indices, orderings[0])
 
             for decoration in product(*(range(count) for count in basis_counts)):
                 decoration = tuple(int(index) for index in decoration)
-                cluster_site_indices.append(
-                    [cluster.site_indices for cluster in orbit.clusters]
-                )
-                cluster_basis_indices.append(
-                    [decoration for _cluster in orbit.clusters]
-                )
+                mixed = len(set(decoration)) > 1
+                if mixed:
+                    if _canonical_decoration(decoration, automorphisms) != decoration:
+                        continue
+                    sites = [ordering for cluster_orderings in orderings for ordering in cluster_orderings]
+                else:
+                    # The same function on every site: the order does not matter.
+                    sites = [cluster.site_indices for cluster in orbit.clusters]
+                cluster_site_indices.append(sites)
+                cluster_basis_indices.append([decoration] * len(sites))
                 site_state_counts = [
                     self.basis_site_state_counts[int(site_index)]
                     for site_index in representative.site_indices
@@ -680,6 +732,8 @@ class LocalClusterSpace:
                     "basis_indices": list(decoration),
                     "site_state_counts": site_state_counts,
                 }
+                if mixed:
+                    metadata["symmetrized"] = True
                 feature_metadata.append(metadata)
                 feature_fingerprints.append(
                     self._decorated_feature_fingerprint(orbit, metadata)
@@ -720,6 +774,8 @@ class LocalClusterSpace:
             "basis_indices": metadata["basis_indices"],
             "site_state_counts": metadata["site_state_counts"],
         }
+        if metadata.get("symmetrized"):
+            payload["symmetrized"] = True
         encoded = json.dumps(payload, sort_keys=True, separators=(",", ":"))
         return hashlib.sha256(encoded.encode("utf-8")).hexdigest()
 
@@ -971,6 +1027,20 @@ class LocalClusterSpace:
             obj.site_basis_values = np.asarray(data["site_basis_values"], dtype=float)
         obj.correlation_feature_metadata = data.get("correlation_feature_metadata")
         if (
+            obj.site_basis_values is not None
+            and obj.site_basis_values.shape[-1] > 1
+            and int(data.get("feature_version", 1)) < FEATURE_VERSION
+        ):
+            warnings.warn(
+                "This model has sites with three or more species and was built before "
+                "kMCpy 0.5, whose multicomponent correlation features change when the "
+                "local environment is turned by one of its own symmetry operations, so "
+                "simulations and NEB fitting can see different features. Rebuild the "
+                "model (CompositeLCEModel.build) and fit it again.",
+                UserWarning,
+                stacklevel=2,
+            )
+        if (
             getattr(obj.basis, "uses_state_indices", False)
             and obj.cluster_site_indices is not None
             and not obj.is_decorated()
@@ -1041,6 +1111,7 @@ class LocalClusterSpace:
             payload["correlation_basis_indices"] = correlation_basis_indices
         if self.site_basis_values is not None:
             payload["site_basis_values"] = self.site_basis_values.tolist()
+        payload["feature_version"] = FEATURE_VERSION
         if self.correlation_feature_metadata is not None:
             payload["correlation_feature_metadata"] = self.correlation_feature_metadata
         payload["local_site_order"] = self.local_site_order.as_dict()
@@ -1100,6 +1171,17 @@ def _distance_matrix(points) -> np.ndarray:
     """Pairwise distances of the center (origin) and ``points``."""
     points = np.vstack([np.zeros(3), np.asarray(points, dtype=float)])
     return np.linalg.norm(points[:, None, :] - points[None, :, :], axis=-1)
+
+
+def _automorphisms(sites, orderings) -> list[tuple[int, ...]]:
+    """The orderings of a cluster onto itself, as permutations of its positions."""
+    position = {int(site): index for index, site in enumerate(sites)}
+    return [tuple(position[int(site)] for site in ordering) for ordering in orderings]
+
+
+def _canonical_decoration(decoration, automorphisms) -> tuple[int, ...]:
+    """The smallest of the decorations that the cluster's own symmetry relates to ``decoration``."""
+    return min(tuple(decoration[position] for position in permutation) for permutation in automorphisms)
 
 
 def _local_site_lookup(offsets: np.ndarray):
