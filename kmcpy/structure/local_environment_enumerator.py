@@ -140,7 +140,6 @@ class LocalEnvironmentEnumerator:
         return_ranked_list: bool | int = True,
         max_results: int = 10000,
         tol: float = 0.1,
-        angle_tol: float = 5,
     ) -> list[LocalEnvironmentEnumeration]:
         """Enumerate local site assignments around ``center`` within ``cutoff``.
 
@@ -155,7 +154,7 @@ class LocalEnvironmentEnumerator:
         local_site_indices = self.local_site_indices(
             center, cutoff, local_site_order, exclude_center_site
         )
-        base_occupation = self._base_occupation(base_structure, tol, angle_tol)
+        base_occupation = self._base_occupation(base_structure, tol)
         variable_sites = self._resolve_variable_site_indices(
             local_site_indices, variable_site_indices, variable_species
         )
@@ -176,7 +175,6 @@ class LocalEnvironmentEnumerator:
                 return_ranked_list=return_ranked_list,
                 max_results=max_results,
                 tol=tol,
-                angle_tol=angle_tol,
             )
 
         lattice = self.active_lattice_structure
@@ -324,7 +322,6 @@ class LocalEnvironmentEnumerator:
         self,
         base_structure: Structure | None,
         tol: float,
-        angle_tol: float,
     ) -> BasisOccupation:
         lattice = self.active_lattice_structure
         if base_structure is not None:
@@ -334,7 +331,6 @@ class LocalEnvironmentEnumerator:
             return lattice.get_occ_from_structure(
                 active_base_structure,
                 tol=tol,
-                angle_tol=angle_tol,
             )
         data = np.full(
             len(lattice.template_structure),
@@ -410,7 +406,6 @@ class LocalEnvironmentEnumerator:
         return_ranked_list: bool | int,
         max_results: int,
         tol: float,
-        angle_tol: float,
     ) -> list[LocalEnvironmentEnumeration]:
         disordered_structure = self._build_disordered_structure(
             base_occupation, variable_site_indices, variable_species
@@ -430,7 +425,6 @@ class LocalEnvironmentEnumerator:
             occupation = self.active_lattice_structure.get_occ_from_structure(
                 structure,
                 tol=tol,
-                angle_tol=angle_tol,
             )
             species_by_site = self._species_by_site(occupation, variable_site_indices)
             if not _matches_counts(species_by_site, species_counts):

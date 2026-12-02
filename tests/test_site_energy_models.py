@@ -40,7 +40,7 @@ class StatefulSiteDifferenceModel(FixedSiteDifferenceModel):
         self.initialized_occupations = None
         self.applied_occupations = []
 
-    def initialize_state(self, *, simulation_state, event_lib=None, structure=None, config=None):
+    def initialize_state(self, *, simulation_state, event_lib=None, structure=None, config=None, active_site_order=None):
         self.initialized_occupations = list(simulation_state.occupations)
 
     def apply_event(self, *, event, simulation_state):

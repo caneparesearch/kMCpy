@@ -12,7 +12,6 @@ from datetime import datetime
 from typing import Any, Callable, Mapping, Optional, Sequence, TYPE_CHECKING
 import numpy as np
 
-from kmcpy.callables import accepts_keyword
 from kmcpy.models.base import BaseModel, CompiledRates, MODEL_FILETYPE, require_model_type
 from kmcpy.models.registry import model_class_for_payload
 from kmcpy.models.lce_kernels import LCEKernelInputs, composite_lce_rates
@@ -423,18 +422,13 @@ class CompositeLCEModel(BaseModel):
         for model in (self.kra_model, self.site_model):
             initialize_state = getattr(model, "initialize_state", None)
             if callable(initialize_state):
-                kwargs = {
-                    "simulation_state": simulation_state,
-                    "event_lib": event_lib,
-                    "structure": structure,
-                    "config": config,
-                }
-                if active_site_order is not None and accepts_keyword(
-                    initialize_state,
-                    "active_site_order",
-                ):
-                    kwargs["active_site_order"] = active_site_order
-                initialize_state(**kwargs)
+                initialize_state(
+                    simulation_state=simulation_state,
+                    event_lib=event_lib,
+                    structure=structure,
+                    config=config,
+                    active_site_order=active_site_order,
+                )
 
         self._batch_evaluator = _LCEBatchRateEvaluator.build(
             self,

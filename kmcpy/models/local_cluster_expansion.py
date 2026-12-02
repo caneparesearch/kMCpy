@@ -43,8 +43,6 @@ class LocalClusterExpansion(BaseModel):
     })
 
     def __init__(self, cluster_space: LocalClusterSpace | None = None, name: str = "LocalClusterExpansion"):
-        if isinstance(cluster_space, str):  # LocalClusterExpansion("name"), the old signature
-            cluster_space, name = None, cluster_space
         super().__init__(name=name)
         self.name = name
         self.cluster_space = cluster_space

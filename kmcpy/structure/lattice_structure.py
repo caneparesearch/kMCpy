@@ -244,7 +244,6 @@ class LatticeStructure(ABC):
         self,
         structure: Structure,
         tol=0.1,
-        angle_tol=5,
         sc_matrix=None,
         structure_site_mapping=None,
     ) -> BasisOccupation:
@@ -260,7 +259,6 @@ class LatticeStructure(ABC):
             structure (Structure): The input structure, which may be a supercell
                 of the template and may contain vacancies.
             tol (float): Tolerance for structure matching.
-            angle_tol (float): Kept for API compatibility.
             sc_matrix (np.ndarray, optional): Supercell matrix if known.
             structure_site_mapping (Sequence[int], optional): Explicit mapping
                 from each input structure site to a site in the supercell

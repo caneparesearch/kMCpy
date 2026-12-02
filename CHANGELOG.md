@@ -419,6 +419,17 @@
     `enumerate_neb_endpoint_pairs`: use the `LocalEnvironmentEnumerator`
     methods of the same purpose.
   - `HopEvents(labels=(start, target))`: use `HopEvents(site=start)`.
+  - `LocalClusterExpansion("name")`: pass the name as `name=`.
+  - The unused `angle_tol` parameter of
+    `LatticeStructure.get_occ_from_structure`,
+    `LocalClusterExpansion.get_occ_corr_from_structure`/`get_corr_from_structure`,
+    and `LocalEnvironmentEnumerator.enumerate`.
+  - `CompositeLCEModel` no longer checks whether a submodel's
+    `initialize_state` accepts `active_site_order`; it always passes it, as
+    `BaseModel.initialize_state` does.
+  - The GUI's KMC options are named after the configuration fields
+    (`model_file`, `structure_file`, `temperature`, `kmc_passes`, ...)
+    instead of `lce_fname`, `prim_fname`, `T`, `kmc_pass`, ...
 
 - The `exclude_species` parameters of `LocalLatticeStructure`,
   `LocalClusterExpansion.get_occ_corr_from_structure`/`get_corr_from_structure`,

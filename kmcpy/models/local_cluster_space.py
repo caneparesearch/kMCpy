@@ -415,7 +415,6 @@ class LocalClusterSpace:
         structure: Structure,
         reference_local_lattice_structure: Optional[LocalLatticeStructure] = None,
         tol=1e-2,
-        angle_tol=5,
     ):
         """
         Compute occupation and correlation vectors from a structure.
@@ -426,7 +425,6 @@ class LocalClusterSpace:
                 map structure sites into the model's local site order. If omitted,
                 the model must carry ``local_lattice_structure`` from ``build``.
             tol: Structure matching tolerance.
-            angle_tol: Structure matching angle tolerance.
 
         Returns:
             tuple: ``(occupation, correlation)``.
@@ -453,7 +451,6 @@ class LocalClusterSpace:
         occ = reference.get_occ_from_structure(
             structure_for_occ,
             tol=tol,
-            angle_tol=angle_tol,
         )
         local_occ = occ[reference.site_indices]
         corr = np.empty(shape=len(self.cluster_site_indices))
@@ -465,7 +462,6 @@ class LocalClusterSpace:
         structure: Structure,
         reference_local_lattice_structure: Optional[LocalLatticeStructure] = None,
         tol=1e-2,
-        angle_tol=5,
     ):
         '''get_corr_from_structure() returns a correlation numpy array.
         '''
@@ -473,7 +469,6 @@ class LocalClusterSpace:
             structure,
             reference_local_lattice_structure=reference_local_lattice_structure,
             tol=tol,
-            angle_tol=angle_tol,
         )
         return corr
 

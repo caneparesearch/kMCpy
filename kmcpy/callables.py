@@ -2,8 +2,7 @@
 
 KMC property callbacks and ``SiteEnergyModel`` compute/apply functions can be
 given as ``"package.module:function"`` strings and may accept only a subset of
-the keyword arguments kMCpy offers. The model hooks use the same keyword checks
-to stay compatible with older hook signatures.
+the keyword arguments kMCpy offers.
 """
 
 from __future__ import annotations
