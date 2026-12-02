@@ -15,8 +15,8 @@ from typing import Any, Callable, Mapping
 
 # kMCpy callables renamed in 0.5: references from before still resolve.
 RENAMED_REFERENCES = {
-    "kmcpy.models.site_energy:constant_site_energy_difference": "kmcpy.models.external_delta_e:constant_delta_e",
-    "kmcpy.models.site_energy.constant_site_energy_difference": "kmcpy.models.external_delta_e:constant_delta_e",
+    "kmcpy.models.site_energy:constant_site_energy_difference": "kmcpy.models.external.delta_e:constant_delta_e",
+    "kmcpy.models.site_energy.constant_site_energy_difference": "kmcpy.models.external.delta_e:constant_delta_e",
 }
 
 

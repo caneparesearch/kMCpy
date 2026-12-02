@@ -38,7 +38,7 @@ are in meV. If the LCE is used as a `kra_model`, the fitted target is `E_KRA`.
 If it is used as a `delta_e_model`, the fitted target is the site-energy-difference
 contribution expected by the composite model.
 
-[`ExternalDeltaEModel`][kmcpy.models.external_delta_e.ExternalDeltaEModel] can accept external values in
+[`ExternalDeltaEModel`][kmcpy.models.external.delta_e.ExternalDeltaEModel] can accept external values in
 `eV` or `meV` through its `units` argument and converts them to meV for kMCpy.
 
 ## Differences From Other Codes

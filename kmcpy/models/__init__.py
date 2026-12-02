@@ -22,8 +22,8 @@ from .basis import (
 from .local_cluster_space import LocalClusterSpace
 from .local_cluster_expansion import LocalClusterExpansion
 from .rule_barrier_model import BarrierRule, RuleBarrierModel
-from .external_site_mapping import ExternalSiteMapping
-from .external_delta_e import ExternalDeltaEModel, MappedOccupationChange
+from .external import ExternalSiteMapping
+from .external import ExternalDeltaEModel, ExternalPropertyModel, MappedOccupationChange
 from .lce_barrier_model import LCEBarrierModel
 
 __all__ = [
@@ -36,6 +36,7 @@ __all__ = [
     "RuleBarrierModel",
     "BarrierRule",
     "MappedOccupationChange",
+    "ExternalPropertyModel",
     "ExternalDeltaEModel",
     "ExternalSiteMapping",
     "LCEBarrierModel",

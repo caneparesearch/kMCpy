@@ -7,7 +7,7 @@ from kmcpy.models.base import PropertyModel, RateModel
 from kmcpy.models.lce_barrier_model import LCEBarrierModel
 from kmcpy.models.local_cluster_expansion import LocalClusterExpansion
 from kmcpy.models.local_cluster_space import LocalClusterSpace
-from kmcpy.models.external_delta_e import ExternalDeltaEModel
+from kmcpy.models.external.delta_e import ExternalDeltaEModel
 from kmcpy.simulator.engine import KMCEngine
 from kmcpy.simulator.rate_sums import RateSums
 from kmcpy.simulator.settings import SimulationSettings
@@ -198,7 +198,7 @@ def test_a_delta_e_lce_gives_the_energy_change_for_the_events_direction():
 @pytest.mark.unit
 def test_external_delta_e_model_converts_ev_to_mev(hop_event):
     model = ExternalDeltaEModel(
-        delta_ref="kmcpy.models.external_delta_e:constant_delta_e",
+        delta_ref="kmcpy.models.external.delta_e:constant_delta_e",
         units="eV",
         delta_kwargs={"value": 0.04},
     )
@@ -211,7 +211,7 @@ def test_external_delta_e_model_converts_ev_to_mev(hop_event):
 @pytest.mark.unit
 def test_external_delta_e_model_roundtrip_keeps_callable(hop_event):
     model = ExternalDeltaEModel(
-        delta_ref="kmcpy.models.external_delta_e:constant_delta_e",
+        delta_ref="kmcpy.models.external.delta_e:constant_delta_e",
         units="meV",
         delta_kwargs={"value": 35.0},
     )

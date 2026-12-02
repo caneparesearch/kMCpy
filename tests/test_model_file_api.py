@@ -7,7 +7,7 @@ from kmcpy.models.lce_barrier_model import LCEBarrierModel
 from kmcpy.models.parameters import LCEModelParameters
 from kmcpy.models.rule_barrier_model import RuleBarrierModel
 from kmcpy.models.local_cluster_expansion import LocalClusterExpansion
-from kmcpy.models.external_delta_e import ExternalDeltaEModel
+from kmcpy.models.external.delta_e import ExternalDeltaEModel
 from kmcpy.models.base import RateModel
 
 
@@ -73,7 +73,7 @@ def test_local_barrier_model_type_is_inferred_from_model_file(tmp_path: Path):
 def test_external_delta_e_model_direct_callable_type_is_inferred_from_model_file(tmp_path: Path):
     model_file = tmp_path / "direct_site_energy.json"
     ExternalDeltaEModel(
-        delta_ref="kmcpy.models.external_delta_e:constant_delta_e",
+        delta_ref="kmcpy.models.external.delta_e:constant_delta_e",
         delta_kwargs={"value": 10.0},
     ).to(str(model_file))
     payload = json.loads(model_file.read_text(encoding="utf-8"))

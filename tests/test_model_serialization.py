@@ -8,7 +8,7 @@ import kmcpy.models as model_module
 from kmcpy.models.lce_barrier_model import LCEBarrierModel
 from kmcpy.models.rule_barrier_model import RuleBarrierModel
 from kmcpy.models.local_cluster_expansion import LocalClusterExpansion
-from kmcpy.models.external_delta_e import (
+from kmcpy.models.external.delta_e import (
     ExternalDeltaEModel,
 )
 from kmcpy.structure.local_lattice_structure import LocalLatticeStructure
@@ -252,7 +252,7 @@ def test_lce_barrier_model_serializes_an_external_delta_e_model():
     root = Path(__file__).parent / "files" / "input"
     model = LCEBarrierModel.from_file(str(root / "model.json"))
     model.delta_e_model = ExternalDeltaEModel(
-        delta_ref="kmcpy.models.external_delta_e:constant_delta_e",
+        delta_ref="kmcpy.models.external.delta_e:constant_delta_e",
         units="eV",
         delta_kwargs={"value": 0.04},
     )

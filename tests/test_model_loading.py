@@ -17,7 +17,7 @@ def _barrier_model() -> RuleBarrierModel:
 
 def _external_delta_e_model() -> ExternalDeltaEModel:
     return ExternalDeltaEModel(
-        delta_ref="kmcpy.models.external_delta_e:constant_delta_e",
+        delta_ref="kmcpy.models.external.delta_e:constant_delta_e",
         delta_kwargs={"value": 0.02},
         name="site",
     )

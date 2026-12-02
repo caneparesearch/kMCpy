@@ -137,7 +137,10 @@ one HDF5 file during the run. Runs can record their trajectory.
   `model.target = "delta_e"` (inside an `LCEBarrierModel` file it is set
   for you).
 - `SiteEnergyModel` is `ExternalDeltaEModel` (model type `external_delta_e`,
-  module `kmcpy.models.external_delta_e`). `compute_fn` / `compute_ref` /
+  module `kmcpy.models.external.delta_e`). `ExternalSiteMapping` is in
+  `kmcpy.models.external.site_mapping`. The runtime, site mapping and
+  `apply_fn` handling is in the new base class `ExternalPropertyModel`
+  (`kmcpy.models.external.base`), for later external models. `compute_fn` / `compute_ref` /
   `compute_kwargs` are `delta_fn` / `delta_ref` / `delta_kwargs`, and
   `site_mapping=` is `external_sites=` (also on `ExternalSiteMapping`).
   Arguments after `delta_fn` are keyword-only. Model files from before still

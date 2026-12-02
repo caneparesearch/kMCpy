@@ -21,11 +21,11 @@ MODEL_CLASS_REGISTRY: dict[str, type | str] = {
     "lce": "kmcpy.models.local_cluster_expansion.LocalClusterExpansion",
     "local_cluster_expansion": "kmcpy.models.local_cluster_expansion.LocalClusterExpansion",
     "rule_barrier": "kmcpy.models.rule_barrier_model.RuleBarrierModel",
-    "external_delta_e": "kmcpy.models.external_delta_e.ExternalDeltaEModel",
+    "external_delta_e": "kmcpy.models.external.delta_e.ExternalDeltaEModel",
     # Names before 0.5; files with them still load.
     "composite_lce": "kmcpy.models.lce_barrier_model.LCEBarrierModel",
     "local_barrier": "kmcpy.models.rule_barrier_model.RuleBarrierModel",
-    "site_energy": "kmcpy.models.external_delta_e.ExternalDeltaEModel",
+    "site_energy": "kmcpy.models.external.delta_e.ExternalDeltaEModel",
 }
 
 # Model classes renamed in 0.5: a payload's ``@class`` from before still loads.

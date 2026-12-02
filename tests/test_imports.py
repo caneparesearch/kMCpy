@@ -9,7 +9,7 @@ import pytest
     "kmcpy.event.hop",
     "kmcpy.models.rule_barrier_model",
     "kmcpy.models.lce_kernels",
-    "kmcpy.models.external_site_mapping",
+    "kmcpy.models.external.site_mapping",
     "kmcpy.callables",
     "kmcpy.simulator",
     "kmcpy.simulator.engine",

@@ -14,7 +14,7 @@ from kmcpy.models.lce_kernels import (
 )
 from kmcpy.models.local_cluster_expansion import LocalClusterExpansion
 from kmcpy.models.local_cluster_space import LocalClusterSpace
-from kmcpy.models.external_delta_e import ExternalDeltaEModel
+from kmcpy.models.external.delta_e import ExternalDeltaEModel
 from tests.helpers import make_state
 
 
