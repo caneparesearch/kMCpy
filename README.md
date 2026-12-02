@@ -181,14 +181,21 @@ This writes `input.yaml`, `model.json`, and `initial_state.json` using a
 constant-barrier `LocalBarrierModel`.
 
 2. Edit the required file paths and simulation settings in `input_template.yaml`
-   or `kmcpy_sample/input.yaml`.
+   or `kmcpy_sample/input.yaml`. The sample input expects your `structure.cif`
+   and `events.json` next to it, and its `initial_state.json` is a two-site
+   placeholder. For your own structure, generate the events and the state,
+   e.g. `events: {type: hop, cutoff: 4.0}` and
+   `state: {type: random, fractions: {Li: 0.5}, seed: 1}`.
 
-3. Run the simulation:
+3. Run the simulation with the input you edited:
 ```shell
 kmcpy run --input input_template.yaml
+# or, for the sample files:
+kmcpy run --input kmcpy_sample/input.yaml
 ```
 
-The standalone `run_kmc --input input_template.yaml` command is also supported.
+Relative paths in the input are resolved from its folder. The standalone
+`run_kmc --input ...` command is also supported.
 
 To print out all arguments, you can run:
 ```shell
