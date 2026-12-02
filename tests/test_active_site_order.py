@@ -28,6 +28,26 @@ def test_active_site_order_infers_mutable_and_fixed_sites():
     ]
 
 
+def test_active_site_order_builds_its_supercell_once_and_returns_copies(monkeypatch):
+    from kmcpy.structure import active_site_order as module
+
+    builds = []
+    make = module._make_supercell_with_properties
+    monkeypatch.setattr(module, "_make_supercell_with_properties", lambda **kw: builds.append(1) or make(**kw))
+    mapping = {"Na": ["Na", "X"], "O": "O", "Si": ["Si", "P"]}
+    order = ActiveSiteOrder.from_structure_and_mapping(_structure(), mapping, supercell_shape=(2, 1, 1))
+
+    first = order.active_structure()
+    first.replace(0, "K")
+    full = order.full_structure_with_properties()
+    full.remove_site_property("_kmcpy_active_site_index")
+
+    assert order.active_structure()[0].species_string == "Na"
+    assert "_kmcpy_active_site_index" in order.full_structure_with_properties().site_properties
+    assert len(builds) == 1
+    assert order == ActiveSiteOrder.from_dict(order.as_dict())
+
+
 def test_active_site_order_supercell_properties_and_fingerprint_are_stable():
     mapping = {"Na": ["Na", "X"], "O": "O", "Si": ["Si", "P"]}
     first = ActiveSiteOrder.from_structure_and_mapping(

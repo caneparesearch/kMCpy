@@ -127,7 +127,7 @@ class ActiveSiteOrder(MSONable):
                 ),
             }
         )
-        return cls(
+        order = cls(
             primitive_site_count=len(template_structure),
             original_site_count=len(full_structure),
             primitive_active_indices=primitive_active_indices,
@@ -144,6 +144,8 @@ class ActiveSiteOrder(MSONable):
                 full_structure.frac_coords[active_to_original]
             ),
         )
+        order._cache_structure("full", full_structure)
+        return order
 
     @classmethod
     def from_dict(cls, data: Mapping[str, Any]) -> "ActiveSiteOrder":
@@ -318,18 +320,32 @@ class ActiveSiteOrder(MSONable):
             f"got {len(values)}."
         )
 
-    def full_structure_with_properties(self) -> Structure:
-        """Return the full supercell with index-space site properties."""
+    def _cache_structure(self, name: str, structure: Structure) -> Structure:
+        """Keep ``structure`` for later calls (not a field: not compared or serialized)."""
+        object.__setattr__(self, f"_cached_{name}_structure", structure)
+        return structure
+
+    def _full_structure(self) -> Structure:
+        """The full supercell with index-space site properties, built once."""
+        cached = self.__dict__.get("_cached_full_structure")
+        if cached is not None:
+            return cached
         if self.template_structure is None:
             raise ValueError(
                 "Cannot build structures from serialized active-site order metadata only"
             )
-        primitive_active_lookup = self.primitive_to_active
-        return _make_supercell_with_properties(
-            template_structure=self.template_structure,
-            primitive_active_lookup=primitive_active_lookup,
-            supercell_shape=self.supercell_shape,
+        return self._cache_structure(
+            "full",
+            _make_supercell_with_properties(
+                template_structure=self.template_structure,
+                primitive_active_lookup=self.primitive_to_active,
+                supercell_shape=self.supercell_shape,
+            ),
         )
+
+    def full_structure_with_properties(self) -> Structure:
+        """Return the full supercell with index-space site properties (a new copy)."""
+        return self._full_structure().copy()
 
     def full_structure(self) -> Structure:
         """The full simulated cell (all sites), without kMCpy's index site properties."""
@@ -339,17 +355,20 @@ class ActiveSiteOrder(MSONable):
         return structure
 
     def active_structure(self) -> Structure:
-        """Return active sites only, ordered by compact active index."""
-        full_structure = self.full_structure_with_properties()
-        active_sites = [
-            full_structure[original_index]
-            for original_index in self.active_to_original
-        ]
-        active_structure = type(full_structure).from_sites(active_sites)
-        active_structure.add_site_property(
-            ACTIVE_SITE_PROPERTY, list(range(self.active_site_count))
-        )
-        return active_structure
+        """Return active sites only, ordered by compact active index (a new copy)."""
+        cached = self.__dict__.get("_cached_active_structure")
+        if cached is None:
+            full_structure = self._full_structure()
+            active_sites = [
+                full_structure[original_index]
+                for original_index in self.active_to_original
+            ]
+            cached = type(full_structure).from_sites(active_sites)
+            cached.add_site_property(
+                ACTIVE_SITE_PROPERTY, list(range(self.active_site_count))
+            )
+            self._cache_structure("active", cached)
+        return cached.copy()
 
     def filter_active_structure(
         self,
@@ -371,7 +390,7 @@ class ActiveSiteOrder(MSONable):
             )
             return active_structure
 
-        full_reference = self.full_structure_with_properties()
+        full_reference = self._full_structure()
         original_to_active = self.original_to_active
         kept_by_active_index = {}
         for site in structure:
