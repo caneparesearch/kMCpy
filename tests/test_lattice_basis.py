@@ -79,7 +79,7 @@ def test_metadata_from_another_basis_is_rejected(primitive):
 def test_metadata_without_positions_is_accepted_with_a_warning(primitive):
     current = ActiveSiteOrder.from_structure_and_mapping(primitive, SITE_MAPPING, (2, 1, 1))
     legacy = current.as_dict()
-    del legacy["supercell_lattice"], legacy["active_site_frac_coords"]
+    del legacy["unit_lattice"], legacy["unit_frac_coords"]
 
     with pytest.warns(UserWarning, match="no site positions"):
         current.assert_same_order(legacy)

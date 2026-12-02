@@ -6,6 +6,7 @@ import hashlib
 import json
 import warnings
 from dataclasses import dataclass, field
+from functools import cached_property
 from typing import Any, Mapping, Sequence
 
 import numpy as np
@@ -22,7 +23,16 @@ from kmcpy.structure.sites import (
 from kmcpy.structure.species import SiteMapping, species_label
 
 
-ACTIVE_SITE_ORDER_FORMAT = "kmcpy.active_site_order.v1"
+ACTIVE_SITE_ORDER_FORMAT = "kmcpy.active_site_order.v2"
+LEGACY_ACTIVE_SITE_ORDER_FORMAT = "kmcpy.active_site_order.v1"
+# The fields that determine every active-site index (hashed into the fingerprint).
+FINGERPRINT_FIELDS = (
+    "primitive_site_count",
+    "primitive_active_indices",
+    "supercell_shape",
+    "species_by_primitive_site",
+    "allowed_species_by_primitive_site",
+)
 ORIGINAL_SITE_PROPERTY = "_kmcpy_original_site_index"
 PRIMITIVE_SITE_PROPERTY = "_kmcpy_primitive_site_index"
 PRIMITIVE_ACTIVE_SITE_PROPERTY = "_kmcpy_primitive_active_site_index"
@@ -32,29 +42,31 @@ GEOMETRY_TOLERANCE = 1e-2  # Angstrom
 
 @dataclass(frozen=True)
 class ActiveSiteOrder(MSONable):
-    """Map full template sites to compact mutable active-site indices."""
+    """Map full supercell sites to compact active-site indices.
+
+    The supercell repeats the unit cell (``template_structure``)
+    ``supercell_shape`` times; full site ``i * n_cells + k`` is unit-cell site
+    ``i`` in cell ``k``. The active sites are the copies of the unit-cell
+    sites in ``primitive_active_indices`` (those with more than one allowed
+    species), in full-site order. Everything per site is computed from
+    these few fields, as arrays, when first used; the ``fingerprint`` hashes
+    them (it identifies the active-site index space). ``unit_lattice`` and
+    ``unit_frac_coords`` record the unit-cell geometry so that metadata read
+    back from a file can be checked against a structure (see
+    ``assert_same_order``).
+    """
 
     primitive_site_count: int
-    original_site_count: int
     primitive_active_indices: tuple[int, ...]
-    active_to_original: tuple[int, ...]
-    active_to_primitive: tuple[int, ...]
-    fixed_original_indices: tuple[int, ...]
     supercell_shape: tuple[int, int, int]
     species_by_primitive_site: tuple[str, ...]
     allowed_species_by_primitive_site: tuple[tuple[str, ...], ...]
     fingerprint: str
-    template_structure: Structure | None = field(
-        default=None, repr=False, compare=False
-    )
-    # Supercell lattice (rows, Angstrom) and fractional active-site positions.
-    # Site indices only make sense for this geometry; see assert_same_order().
-    supercell_lattice: tuple[tuple[float, float, float], ...] | None = field(
-        default=None, repr=False, compare=False
-    )
-    active_site_frac_coords: tuple[tuple[float, float, float], ...] | None = field(
-        default=None, repr=False, compare=False
-    )
+    template_structure: Structure | None = field(default=None, repr=False, compare=False)
+    unit_lattice: tuple[tuple[float, float, float], ...] | None = field(default=None, repr=False, compare=False)
+    unit_frac_coords: tuple[tuple[float, float, float], ...] | None = field(default=None, repr=False, compare=False)
+    # Per-site metadata of a payload written before 0.5 (format v1), for comparisons.
+    legacy: Mapping[str, Any] | None = field(default=None, repr=False, compare=False)
 
     @classmethod
     def from_lattice_structure(
@@ -78,171 +90,166 @@ class ActiveSiteOrder(MSONable):
     ) -> "ActiveSiteOrder":
         """Build an active-site order from a full template and site mapping."""
         shape = _normalize_supercell_shape(supercell_shape)
-        allowed_species = SiteMapping(site_mapping).allowed_species_by_site(
-            template_structure
-        )
-        primitive_active_indices = tuple(
-            index
-            for index, allowed in enumerate(allowed_species)
-            if len(allowed) > 1
-        )
+        allowed_species = SiteMapping(site_mapping).allowed_species_by_site(template_structure)
+        primitive_active_indices = tuple(index for index, allowed in enumerate(allowed_species) if len(allowed) > 1)
         if not primitive_active_indices:
-            raise ValueError(
-                "site_mapping does not define any mutable active sites"
-            )
-
-        primitive_active_lookup = {
-            original_index: active_index
-            for active_index, original_index in enumerate(primitive_active_indices)
-        }
-        lattice, frac_coords, unit_site, cells = kmc_supercell_sites(template_structure, shape)
-        is_active = np.isin(unit_site, primitive_active_indices)
-        active_to_original = np.flatnonzero(is_active).tolist()
-        active_to_primitive = unit_site[is_active].tolist()
-        fixed_original_indices = np.flatnonzero(~is_active).tolist()
-
-        species_by_primitive_site = tuple(
-            species_label(site.specie) for site in template_structure
+            raise ValueError("site_mapping does not define any mutable active sites")
+        return cls._create(
+            primitive_site_count=len(template_structure),
+            primitive_active_indices=primitive_active_indices,
+            supercell_shape=shape,
+            species_by_primitive_site=tuple(species_label(site.specie) for site in template_structure),
+            allowed_species_by_primitive_site=tuple(
+                tuple(species_label(specie) for specie in allowed) for allowed in allowed_species
+            ),
+            template_structure=template_structure.copy(),
         )
-        allowed_species_by_primitive_site = tuple(
-            tuple(species_label(specie) for specie in allowed)
-            for allowed in allowed_species
-        )
-        fingerprint = _fingerprint(
+
+    @classmethod
+    def _create(cls, **fields) -> "ActiveSiteOrder":
+        """An order from its fields, with the fingerprint computed and the unit-cell geometry recorded."""
+        template = fields.get("template_structure")
+        if template is not None:
+            fields.setdefault("unit_lattice", _rounded_rows(template.lattice.matrix))
+            fields.setdefault("unit_frac_coords", _rounded_rows(template.frac_coords))
+        fields["fingerprint"] = _fingerprint(
             {
                 "format": ACTIVE_SITE_ORDER_FORMAT,
-                "primitive_site_count": len(template_structure),
-                "original_site_count": len(unit_site),
-                "primitive_active_indices": primitive_active_indices,
-                "active_to_original": active_to_original,
-                "active_to_primitive": active_to_primitive,
-                "supercell_shape": shape,
-                "species_by_primitive_site": species_by_primitive_site,
-                "allowed_species_by_primitive_site": (
-                    allowed_species_by_primitive_site
-                ),
+                **{key: fields[key] for key in FINGERPRINT_FIELDS},
             }
         )
-        order = cls(
-            primitive_site_count=len(template_structure),
-            original_site_count=len(unit_site),
-            primitive_active_indices=primitive_active_indices,
-            active_to_original=tuple(active_to_original),
-            active_to_primitive=tuple(active_to_primitive),
-            fixed_original_indices=tuple(fixed_original_indices),
-            supercell_shape=shape,
-            species_by_primitive_site=species_by_primitive_site,
-            allowed_species_by_primitive_site=allowed_species_by_primitive_site,
-            fingerprint=fingerprint,
-            template_structure=template_structure.copy(),
-            supercell_lattice=_rounded_rows(lattice.matrix),
-            active_site_frac_coords=_rounded_rows(frac_coords[active_to_original]),
-        )
-        object.__setattr__(order, "_cached_supercell_sites", (lattice, frac_coords, unit_site))
-        object.__setattr__(order, "_cached_supercell_cells", cells)
-        return order
+        return cls(**fields)
 
     @classmethod
     def from_dict(cls, data: Mapping[str, Any]) -> "ActiveSiteOrder":
-        """Restore serialized active-site order metadata."""
-        if data.get("format") != ACTIVE_SITE_ORDER_FORMAT:
-            raise ValueError(
-                f"Unsupported active-site order format: {data.get('format')}"
-            )
-        return cls(
+        """Restore serialized active-site order metadata (format v2, or v1 from before 0.5)."""
+        file_format = data.get("format")
+        if file_format not in (ACTIVE_SITE_ORDER_FORMAT, LEGACY_ACTIVE_SITE_ORDER_FORMAT):
+            raise ValueError(f"Unsupported active-site order format: {file_format}")
+        shape = tuple(int(value) for value in data["supercell_shape"])
+        fields = dict(
             primitive_site_count=int(data["primitive_site_count"]),
-            original_site_count=int(data["original_site_count"]),
-            primitive_active_indices=tuple(
-                int(index) for index in data["primitive_active_indices"]
-            ),
-            active_to_original=tuple(
-                int(index) for index in data["active_to_original"]
-            ),
-            active_to_primitive=tuple(
-                int(index) for index in data["active_to_primitive"]
-            ),
-            fixed_original_indices=tuple(
-                int(index) for index in data.get("fixed_original_indices", ())
-            ),
-            supercell_shape=tuple(int(value) for value in data["supercell_shape"]),
+            primitive_active_indices=tuple(int(index) for index in data["primitive_active_indices"]),
+            supercell_shape=shape,
             species_by_primitive_site=tuple(data["species_by_primitive_site"]),
             allowed_species_by_primitive_site=tuple(
-                tuple(site_species) for site_species in data[
-                    "allowed_species_by_primitive_site"
-                ]
+                tuple(site_species) for site_species in data["allowed_species_by_primitive_site"]
             ),
-            fingerprint=str(data["fingerprint"]),
-            template_structure=None,
-            supercell_lattice=_optional_rows(data.get("supercell_lattice")),
-            active_site_frac_coords=_optional_rows(data.get("active_site_frac_coords")),
+            unit_lattice=_optional_rows(data.get("unit_lattice")),
+            unit_frac_coords=_optional_rows(data.get("unit_frac_coords")),
         )
+        if file_format == LEGACY_ACTIVE_SITE_ORDER_FORMAT:
+            fields["legacy"] = {
+                key: data.get(key)
+                for key in ("fingerprint", "active_to_original", "supercell_lattice", "active_site_frac_coords")
+            }
+        order = cls._create(**fields)
+        if order.legacy is not None and order.legacy["active_to_original"] is not None:
+            if list(order.legacy["active_to_original"]) != order.active_to_original.tolist():
+                raise ValueError("Active-site order metadata from before 0.5 does not use kMCpy's site order")
+        return order
+
+    @cached_property
+    def n_cells(self) -> int:
+        return int(np.prod(self.supercell_shape))
+
+    @property
+    def original_site_count(self) -> int:
+        return self.primitive_site_count * self.n_cells
 
     @property
     def active_site_count(self) -> int:
-        return len(self.active_to_original)
+        return len(self.primitive_active_indices) * self.n_cells
+
+    @cached_property
+    def active_to_original(self) -> np.ndarray:
+        """Full-supercell index of each active site (``int64``)."""
+        units = np.asarray(self.primitive_active_indices, dtype=np.int64)
+        return (units[:, None] * self.n_cells + np.arange(self.n_cells, dtype=np.int64)[None, :]).ravel()
+
+    @cached_property
+    def active_to_primitive(self) -> np.ndarray:
+        """Unit-cell site of each active site (``int64``)."""
+        return np.repeat(np.asarray(self.primitive_active_indices, dtype=np.int64), self.n_cells)
+
+    @cached_property
+    def fixed_original_indices(self) -> np.ndarray:
+        """Full-supercell indices of the fixed (not active) sites."""
+        is_active = np.zeros(self.original_site_count, dtype=bool)
+        is_active[self.active_to_original] = True
+        return np.flatnonzero(~is_active)
 
     @property
     def allowed_species_by_active_site(self) -> tuple[tuple[str, ...], ...]:
         """Allowed species labels of each active site; occupation ``i`` is entry ``i``."""
-        return tuple(
-            self.allowed_species_by_primitive_site[primitive_site]
-            for primitive_site in self.active_to_primitive
-        )
+        allowed = self.allowed_species_by_primitive_site
+        return tuple(allowed[unit] for unit in self.active_to_primitive.tolist())
 
-    @property
+    @cached_property
     def original_to_active(self) -> dict[int, int]:
-        return {
-            int(original_index): active_index
-            for active_index, original_index in enumerate(self.active_to_original)
-        }
+        return {original: active for active, original in enumerate(self.active_to_original.tolist())}
 
     @property
     def primitive_to_active(self) -> dict[int, int]:
-        return {
-            int(original_index): active_index
-            for active_index, original_index in enumerate(self.primitive_active_indices)
-        }
+        return {int(original): active for active, original in enumerate(self.primitive_active_indices)}
+
+    @property
+    def supercell_lattice(self) -> np.ndarray | None:
+        """The supercell's lattice vectors (rows, Angstrom), or ``None`` without geometry."""
+        if self.unit_lattice is None:
+            return None
+        return np.asarray(self.supercell_shape, dtype=float)[:, None] * np.asarray(self.unit_lattice, dtype=float)
+
+    @property
+    def active_site_frac_coords(self) -> np.ndarray | None:
+        """Fractional coordinates of the active sites in the supercell, or ``None`` without geometry."""
+        if self.template_structure is None and self.unit_frac_coords is None:
+            return None
+        _, frac_coords, _ = self.supercell_sites()
+        return frac_coords[self.active_to_original]
+
+    @cached_property
+    def legacy_fingerprint(self) -> str:
+        """The fingerprint kMCpy wrote before 0.5 (a hash of every per-site index; computed on request)."""
+        return _fingerprint(
+            {
+                "format": LEGACY_ACTIVE_SITE_ORDER_FORMAT,
+                "primitive_site_count": self.primitive_site_count,
+                "original_site_count": self.original_site_count,
+                "primitive_active_indices": self.primitive_active_indices,
+                "active_to_original": self.active_to_original.tolist(),
+                "active_to_primitive": self.active_to_primitive.tolist(),
+                "supercell_shape": self.supercell_shape,
+                "species_by_primitive_site": self.species_by_primitive_site,
+                "allowed_species_by_primitive_site": self.allowed_species_by_primitive_site,
+            }
+        )
+
+    def matches_fingerprint(self, fingerprint: str) -> bool:
+        """Whether ``fingerprint`` identifies this order (the fingerprint from before 0.5 too)."""
+        return fingerprint == self.fingerprint or fingerprint == self.legacy_fingerprint
 
     def as_dict(self) -> dict[str, Any]:
-        """Serialize active-site order metadata without storing the full structure."""
-        return {
+        """Serialize active-site order metadata (no per-site data, no structure)."""
+        payload = {
             "format": ACTIVE_SITE_ORDER_FORMAT,
-            "primitive_site_count": self.primitive_site_count,
-            "original_site_count": self.original_site_count,
-            "primitive_active_indices": list(self.primitive_active_indices),
-            "active_to_original": list(self.active_to_original),
-            "active_to_primitive": list(self.active_to_primitive),
-            "fixed_original_indices": list(self.fixed_original_indices),
-            "supercell_shape": list(self.supercell_shape),
-            "species_by_primitive_site": list(self.species_by_primitive_site),
-            "allowed_species_by_primitive_site": [
-                list(species) for species in self.allowed_species_by_primitive_site
-            ],
+            **{key: getattr(self, key) for key in FINGERPRINT_FIELDS},
             "fingerprint": self.fingerprint,
-            **(
-                {
-                    "supercell_lattice": [list(row) for row in self.supercell_lattice],
-                    "active_site_frac_coords": [
-                        list(row) for row in self.active_site_frac_coords
-                    ],
-                }
-                if self.has_geometry
-                else {}
-            ),
         }
+        payload["primitive_active_indices"] = list(self.primitive_active_indices)
+        payload["supercell_shape"] = list(self.supercell_shape)
+        payload["species_by_primitive_site"] = list(self.species_by_primitive_site)
+        payload["allowed_species_by_primitive_site"] = [list(species) for species in self.allowed_species_by_primitive_site]
+        if self.unit_lattice is not None and self.unit_frac_coords is not None:
+            payload["unit_lattice"] = [list(row) for row in self.unit_lattice]
+            payload["unit_frac_coords"] = [list(row) for row in self.unit_frac_coords]
+        return payload
 
     def assert_same_order(self, other: "ActiveSiteOrder | Mapping[str, Any]") -> None:
         """Raise if another order or metadata payload describes different active sites."""
-        other_order = (
-            ActiveSiteOrder.from_dict(other)
-            if isinstance(other, Mapping)
-            else other
-        )
+        other_order = ActiveSiteOrder.from_dict(other) if isinstance(other, Mapping) else other
         if self.fingerprint != other_order.fingerprint:
-            raise ValueError(
-                "Active-site order metadata does not match the current "
-                "site_mapping and structure."
-            )
+            raise ValueError("Active-site order metadata does not match the current site_mapping and structure.")
         if not (self.has_geometry and other_order.has_geometry):
             warnings.warn(
                 "Active-site order metadata has no site positions, so it cannot "
@@ -263,44 +270,54 @@ class ActiveSiteOrder(MSONable):
 
     @property
     def has_geometry(self) -> bool:
-        return (
-            self.supercell_lattice is not None
-            and self.active_site_frac_coords is not None
+        legacy = self.legacy or {}
+        return (self.unit_lattice is not None and self.unit_frac_coords is not None) or (
+            legacy.get("supercell_lattice") is not None and legacy.get("active_site_frac_coords") is not None
         )
 
-    def _geometry_mismatch(
-        self, other: "ActiveSiteOrder", tol: float = GEOMETRY_TOLERANCE
-    ) -> str | None:
+    def _geometry_mismatch(self, other: "ActiveSiteOrder", tol: float = GEOMETRY_TOLERANCE) -> str | None:
         """Describe the first lattice or site-position difference above ``tol`` (Angstrom)."""
-        lattice = np.array(self.supercell_lattice)
-        lattice_difference = np.max(np.abs(lattice - np.array(other.supercell_lattice)))
+        first, second = self, other
+        if (first.unit_lattice is None) != (second.unit_lattice is None):
+            # One side is per-site metadata from before 0.5: compare per site.
+            pairs = [first._per_site_geometry(), second._per_site_geometry()]
+            label = "active site"
+        elif first.unit_lattice is None:
+            pairs = [first._per_site_geometry(), second._per_site_geometry()]
+            label = "active site"
+        else:
+            pairs = [
+                (np.asarray(order.unit_lattice, dtype=float), np.asarray(order.unit_frac_coords, dtype=float))
+                for order in (first, second)
+            ]
+            label = "unit-cell site"
+        (lattice, frac), (other_lattice, other_frac) = pairs
+        lattice_difference = np.max(np.abs(lattice - other_lattice))
         if lattice_difference > tol:
-            return f"supercell lattice differs by {lattice_difference:.3g} Angstrom"
-        delta = np.array(self.active_site_frac_coords) - np.array(
-            other.active_site_frac_coords
-        )
+            return f"lattice differs by {lattice_difference:.3g} Angstrom"
+        if frac.shape != other_frac.shape:
+            return "different number of sites"
+        delta = frac - other_frac
         delta -= np.round(delta)
         distances = np.linalg.norm(delta @ lattice, axis=1)
-        worst = int(np.argmax(distances))
-        if distances[worst] > tol:
-            return f"active site {worst} is {distances[worst]:.3g} Angstrom away"
+        worst = int(np.argmax(distances)) if len(distances) else 0
+        if len(distances) and distances[worst] > tol:
+            return f"{label} {worst} is {distances[worst]:.3g} Angstrom away"
         return None
 
-    def validate_active_indices(
-        self,
-        indices: Sequence[int],
-        field_name: str = "indices",
-    ) -> None:
+    def _per_site_geometry(self) -> tuple[np.ndarray, np.ndarray]:
+        """Supercell lattice and active-site fractional coordinates."""
+        legacy = self.legacy or {}
+        if legacy.get("supercell_lattice") is not None:
+            return np.asarray(legacy["supercell_lattice"], dtype=float), np.asarray(legacy["active_site_frac_coords"], dtype=float)
+        return self.supercell_lattice, self.active_site_frac_coords
+
+    def validate_active_indices(self, indices: Sequence[int], field_name: str = "indices") -> None:
         """Validate compact active-site indices."""
-        invalid = [
-            int(index)
-            for index in indices
-            if int(index) < 0 or int(index) >= self.active_site_count
-        ]
+        values = np.asarray(indices, dtype=np.int64).ravel()
+        invalid = values[(values < 0) | (values >= self.active_site_count)].tolist()
         if invalid:
-            raise IndexError(
-                f"{field_name} contains indices outside the active-site range: {invalid}"
-            )
+            raise IndexError(f"{field_name} contains indices outside the active-site range: {invalid}")
 
     def select_active_values(self, values: Sequence[Any]) -> list[Any]:
         """Return compact active-site values from active or full-supercell input."""
@@ -328,13 +345,13 @@ class ActiveSiteOrder(MSONable):
         """
         cached = self.__dict__.get("_cached_supercell_sites")
         if cached is None:
-            if self.template_structure is None:
-                raise ValueError(
-                    "Cannot build structures from serialized active-site order metadata only"
-                )
-            lattice, frac_coords, unit_site, cells = kmc_supercell_sites(
-                self.template_structure, self.supercell_shape
-            )
+            unit_cell = self.template_structure
+            if unit_cell is None:
+                if self.unit_lattice is None or self.unit_frac_coords is None:
+                    raise ValueError("Cannot build structures from serialized active-site order metadata only")
+                # Only positions matter here; the species are placeholders.
+                unit_cell = Structure(Lattice(self.unit_lattice), ["H"] * self.primitive_site_count, self.unit_frac_coords)
+            lattice, frac_coords, unit_site, cells = kmc_supercell_sites(unit_cell, self.supercell_shape)
             cached = (lattice, frac_coords, unit_site)
             object.__setattr__(self, "_cached_supercell_sites", cached)
             object.__setattr__(self, "_cached_supercell_cells", cells)

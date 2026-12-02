@@ -18,7 +18,7 @@ def test_active_site_order_infers_mutable_and_fixed_sites():
     active_site_order = ActiveSiteOrder.from_structure_and_mapping(_structure(), mapping)
 
     assert active_site_order.primitive_active_indices == (0, 2, 3)
-    assert active_site_order.active_to_original == (0, 2, 3)
+    assert active_site_order.active_to_original.tolist() == [0, 2, 3]
     assert active_site_order.original_to_active == {0: 0, 2: 1, 3: 2}
     assert active_site_order.active_site_count == 3
     assert [site.species_string for site in active_site_order.active_structure()] == [

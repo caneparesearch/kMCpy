@@ -216,7 +216,7 @@ class Occupation:
                 structure = Structure.from_dict(structure)
             return cls.from_structure(lattice_structure, structure)
         fingerprint = d.pop("active_site_fingerprint", None)
-        if fingerprint and fingerprint != lattice_structure.active_site_order.fingerprint:
+        if fingerprint and not lattice_structure.active_site_order.matches_fingerprint(fingerprint):
             raise ValueError("This occupation belongs to a lattice with different active sites")
         for key in ("values", "occupations", "occupation"):
             if key in d:

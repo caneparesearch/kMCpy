@@ -142,7 +142,11 @@ class TestNASICONbulk(unittest.TestCase):
         np.testing.assert_array_equal(generated.mobile_site_indices, expected.mobile_site_indices)
         np.testing.assert_array_equal(generated.local_offsets, expected.local_offsets)
         np.testing.assert_array_equal(generated.local_sites, expected.local_sites)
-        self.assertEqual(generated.index_metadata, expected.index_metadata)
+        # The fixture's metadata is the per-site format from before 0.5 (v1): same order.
+        from kmcpy.structure.active_site_order import ActiveSiteOrder
+
+        self.assertEqual(ActiveSiteOrder.from_dict(generated.index_metadata), ActiveSiteOrder.from_dict(expected.index_metadata))
+        ActiveSiteOrder.from_dict(generated.index_metadata).assert_same_order(expected.index_metadata)
         # Dependencies: the events using either end site of an event.
         events = generated.events
         for index, event in enumerate(events):

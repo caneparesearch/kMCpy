@@ -42,8 +42,8 @@ def resolve_center_site(structure: Structure, center) -> tuple[PeriodicSite, int
     coordinates, the center is a dummy ``X`` site and ``center_index`` is
     ``None``.
     """
-    if isinstance(center, int):
-        return structure[center], center
+    if isinstance(center, (int, np.integer)) and not isinstance(center, bool):
+        return structure[int(center)], int(center)
     if isinstance(center, (list, tuple, np.ndarray)):
         return (
             PeriodicSite(
@@ -86,7 +86,8 @@ class LocalLatticeStructure(LatticeStructure):
         active_site_order = ActiveSiteOrder.from_structure_and_mapping(
             working_structure, site_mapping
         )
-        if isinstance(center, int):
+        if isinstance(center, (int, np.integer)) and not isinstance(center, bool):
+            center = int(center)
             primitive_to_active = active_site_order.primitive_to_active
             if center not in primitive_to_active:
                 raise ValueError(

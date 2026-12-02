@@ -28,30 +28,18 @@ class HopStateLookup:
         mobile_ion_specie: str,
     ) -> "HopStateLookup":
         """Build site-indexed state-code arrays from active-site metadata."""
-        mobile = np.full(
-            active_site_order.active_site_count,
-            INVALID_STATE,
-            dtype=np.int64,
-        )
-        vacancy = np.full(
-            active_site_order.active_site_count,
-            INVALID_STATE,
-            dtype=np.int64,
-        )
-
-        for active_index, primitive_index in enumerate(
-            active_site_order.active_to_primitive
-        ):
-            allowed = active_site_order.allowed_species_by_primitive_site[
-                int(primitive_index)
-            ]
+        # Per unit-cell site, then copied to its active sites.
+        unit_count = len(active_site_order.allowed_species_by_primitive_site)
+        unit_mobile = np.full(unit_count, INVALID_STATE, dtype=np.int64)
+        unit_vacancy = np.full(unit_count, INVALID_STATE, dtype=np.int64)
+        for unit, allowed in enumerate(active_site_order.allowed_species_by_primitive_site):
             for state_index, specie_label in enumerate(allowed):
                 if str(specie_label) == str(mobile_ion_specie):
-                    mobile[active_index] = int(state_index)
+                    unit_mobile[unit] = state_index
                 if is_vacancy_species(specie_label):
-                    vacancy[active_index] = int(state_index)
-
-        return cls(mobile_state_by_site=mobile, vacancy_state_by_site=vacancy)
+                    unit_vacancy[unit] = state_index
+        units = np.asarray(active_site_order.active_to_primitive, dtype=np.int64)
+        return cls(mobile_state_by_site=unit_mobile[units], vacancy_state_by_site=unit_vacancy[units])
 
     def annotate_event(self, event: Any) -> None:
         """Attach hot-loop state codes to an event in compact active-site space."""

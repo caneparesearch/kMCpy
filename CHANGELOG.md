@@ -205,6 +205,16 @@ one HDF5 file during the run. Runs can record their trajectory.
   `clear_event_dependencies`, `get_event_dependencies_info`; assigning
   `events`. Event files store the arrays and no dependencies; event files
   from before (a list of events) still load.
+- `ActiveSiteOrder` stores only the unit-cell inputs (active unit-cell
+  sites, species, allowed species, supercell shape, unit-cell geometry);
+  `active_to_original`, `active_to_primitive`, `fixed_original_indices`,
+  `supercell_lattice` and `active_site_frac_coords` are NumPy arrays computed
+  when first used, and `original_site_count` / `active_site_count` are
+  properties. The fingerprint hashes the inputs (format
+  `kmcpy.active_site_order.v2`), so metadata no longer grows with the cell.
+  Metadata, event files, initial states and external-model files from before
+  (v1, per-site lists) still load and match:
+  `ActiveSiteOrder.matches_fingerprint` also accepts the old fingerprint.
 
 ### New features
 
@@ -337,6 +347,11 @@ one HDF5 file during the run. Runs can record their trajectory.
   per atom; 12x12x12 hop events 12 s -> 0.5 s (peak 2.4 GB -> 0.3 GB).
   Events, dependencies and seeded results are unchanged.
   `scripts/benchmark_scale.py` measures time and memory per atom.
+- Events are stored as arrays, a supercell's active-site order is computed
+  from the unit cell, and dependencies are generated once (by the engine,
+  with the model's sites). NASICON 24x24x24 (581k atoms) with the fitted
+  LCE: setup 17 -> 5.6 us per atom, peak memory 1.6 -> 1.2 KB per atom
+  (including about 250 MB of imports).
 - Numba functions are cached on disk, so only the first run compiles them.
   A new process running a small NASICON simulation now takes 3.4 s instead
   of 6.9 s: building the simulation went from 2.1 s to 0.7 s and the run
