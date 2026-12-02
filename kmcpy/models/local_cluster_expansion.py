@@ -8,12 +8,12 @@ import warnings
 from kmcpy.models.base import PropertyModel
 from kmcpy.event.hop import event_direction
 from kmcpy.models.local_cluster_space import LocalClusterSpace
-from kmcpy.models.fitting.fitter import LCEFitter
+from kmcpy.models.fitting.lasso import fit_lce_coefficients, select_alpha
+from kmcpy.models.fitting.report import PartFit
 from kmcpy.models.lce_kernels import (
     EMPTY_SITE_BASIS_VALUES,
     LCEKernelInputs,
 )
-from kmcpy.structure.local_lattice_structure import LocalLatticeStructure
 
 logger = logging.getLogger(__name__) 
 logging.getLogger('pymatgen').setLevel(logging.WARNING)
@@ -24,12 +24,11 @@ class LocalClusterExpansion(PropertyModel):
 
     A cluster space (``LocalClusterSpace``: the local sites and their clusters)
     plus fitted coefficients (``keci``, ``empty_cluster``). Create it from a
-    space, ``LocalClusterExpansion(space)``, with ``build``, or load it
-    with ``from_dict``/``from_file``; then fit it (``fit_data``)
-    or attach coefficients with ``set_parameters``. The space's fields
-    (``orbits``, ``cluster_site_indices``, ...) and methods
-    (``correlations``, ``match_neb_entry``, ...) are also available on the
-    model.
+    space, ``LocalClusterExpansion(space)``, or load it with
+    ``from_dict``/``from_file``; then fit it (``fit_data``) or attach
+    coefficients with ``set_parameters``. The space's fields and methods
+    (``orbits``, ``correlations``, ``match_neb_entry``, ...) are on
+    ``cluster_space``.
 
     ``target`` says what the model predicts and so how its value depends on
     the hop direction: ``"kra"`` (E_KRA, the same both ways) or ``"delta_e"``
@@ -40,15 +39,6 @@ class LocalClusterExpansion(PropertyModel):
 
     #: Values of ``target``.
     TARGETS = ("kra", "delta_e")
-
-    # Space methods available on the model (fields are LocalClusterSpace.FIELDS).
-    SPACE_METHODS = frozenset({
-        "validate_reference_lattice_structure", "local_states",
-        "match_neb_entry", "ideal_endpoints", "correlations", "features", "fill_correlations",
-        "get_occ_corr_from_structure", "get_corr_from_structure", "build_clusters",
-        "build_orbits", "is_decorated", "flat_cluster_indices", "write_representative_clusters",
-        "n_sites", "n_functions",
-    })
 
     def __init__(
         self,
@@ -72,45 +62,26 @@ class LocalClusterExpansion(PropertyModel):
         # compute() cache; see _validate_keci_once().
         self._keci_cache = None
 
-    def __getattr__(self, name):
-        # Called only for names not found on the model: read them from the space.
-        if name in LocalClusterSpace.FIELDS or name in LocalClusterExpansion.SPACE_METHODS:
-            space = self.__dict__.get("cluster_space")
-            if space is None:
-                if name in LocalClusterSpace.FIELDS:
-                    return None
-                raise AttributeError(f"{name} needs a cluster space; build the model first")
-            return getattr(space, name)
-        raise AttributeError(f"{type(self).__name__!r} object has no attribute {name!r}")
+    @classmethod
+    def build(cls, structure, *, target: str = "kra", name: str = "LocalClusterExpansion", **space_options):
+        """An unfitted LCE on a new cluster space (see ``LocalClusterSpace.build`` for the options)."""
+        return cls(LocalClusterSpace.build(structure, **space_options), name=name, target=target)
 
     def __setattr__(self, name, value):
         if name == "target" and value not in self.TARGETS:
             raise ValueError(f"target must be one of {self.TARGETS}, not {value!r}")
-        if name in LocalClusterSpace.FIELDS:
-            space = self.__dict__.get("cluster_space")
-            if space is None:
-                space = LocalClusterSpace()
-                object.__setattr__(self, "cluster_space", space)
-            setattr(space, name, value)
-        else:
-            object.__setattr__(self, name, value)
+        object.__setattr__(self, name, value)
+
+    @property
+    def local_environment_hash(self) -> str | None:
+        """Fingerprint of the ordered local environment (``None`` without a space)."""
+        space = self.cluster_space
+        return space.local_environment_hash if space is not None else None
 
     def get_orbit_fingerprints(self) -> list[str]:
         """Fingerprints of the cluster functions, in correlation-vector order ([] without a space)."""
         space = self.cluster_space
         return space.get_orbit_fingerprints() if space is not None else []
-
-    def build(self, local_lattice_structure: LocalLatticeStructure, cutoff_cluster=(6, 6, 6), **kwargs) -> None:
-        """Set up the cluster space on ``local_lattice_structure``.
-
-        ``cutoff_cluster`` is the largest [pair, triplet, quadruplet] size in
-        Angstrom. Same as ``LocalClusterExpansion(LocalClusterSpace.from_local_lattice_structure(...))``.
-        """
-        logger.info("Initializing LocalClusterExpansion ...")
-        self.name = "LocalClusterExpansion"
-        self.cluster_space = LocalClusterSpace.from_local_lattice_structure(
-            local_lattice_structure, cutoff_cluster
-        )
 
     def initialize_state(self, *, state, event_library=None, settings=None) -> None:
         """Check that the events have this model's local sites (see ``LocalClusterSpace.check_events``)."""
@@ -120,16 +91,74 @@ class LocalClusterExpansion(PropertyModel):
             )
 
 
-    def fit(self, *args, **kwargs):
-        """Fit parameters from fitting files (see ``LCEFitter.fit``).
+    #: NEBEntry attribute each target is fitted to.
+    ENTRY_TARGETS = {"kra": "e_kra", "delta_e": "delta_e"}
 
-        Includes this model's local-environment metadata. Returns the
-        parameters without attaching them; see ``fit_data`` for in-memory
-        fitting that also sets them.
+    def fit(self, entries, alpha: float | None = None, weights=None, names=None) -> PartFit:
+        """Fit the coefficients to NEB entries and return a ``PartFit``.
+
+        Each entry is read on this model's local sites
+        (``cluster_space.match_neb_entry``) and fitted to ``entry.e_kra``
+        (``target="kra"``) or to ``entry.delta_e`` in the model's hop
+        direction (``target="delta_e"``).
+
+        Args:
+            entries: ``NEBEntry`` objects of this model's kind of hop (at least 3).
+            alpha: Lasso regularization; ``None`` chooses it by leave-one-out
+                cross-validation.
+            weights: Per-entry weights (default 1): ``{entry name: weight}``
+                (unlisted entries keep 1) or a function ``entry -> weight``.
+            names: Entry names for the report (default ``entry.name`` or ``#index``).
         """
-        for key, value in self._fit_metadata().items():
-            kwargs.setdefault(key, value)
-        return LCEFitter().fit(*args, **kwargs)
+        entries = list(entries)
+        if len(entries) < 3:
+            raise ValueError(f"fit needs at least 3 NEB entries, got {len(entries)}")
+        if names is None:
+            names = [entry.name or f"#{index}" for index, entry in enumerate(entries)]
+        space = self.cluster_space
+        matches = [space.match_neb_entry(entry) for entry in entries]
+        correlation_matrix = np.array([space.correlations(states) for states, _ in matches])
+        attribute = self.ENTRY_TARGETS[self.target]
+        targets = np.array([
+            getattr(entry, attribute) * (direction if self.target == "delta_e" else 1)
+            for entry, (_, direction) in zip(entries, matches)
+        ])
+        if weights is None:
+            weight_values = np.ones(len(entries))
+        elif callable(weights):
+            weight_values = np.array([float(weights(entry)) for entry in entries])
+        else:
+            unknown = sorted(set(weights) - set(names))
+            if unknown:
+                raise ValueError(f"weights name unknown entries: {unknown}")
+            weight_values = np.array([float(weights.get(name, 1.0)) for name in names])
+
+        symmetry = "symmetric" if self.target == "kra" else "antisymmetric"
+        alpha_from_cv = alpha is None
+        if alpha_from_cv:
+            tie = space.tie_matrix(symmetry) if space.hop_swaps else None
+            alpha = select_alpha(
+                correlation_matrix if tie is None else correlation_matrix @ tie,
+                targets,
+                fit_intercept=not (tie is not None and symmetry == "antisymmetric"),
+            )
+        parameters, predicted, _ = self.fit_data(
+            correlation_matrix, targets, weights=weight_values, alpha=float(alpha), symmetry=symmetry
+        )
+        return PartFit(
+            part=self.target,
+            target=attribute,
+            alpha=float(alpha),
+            alpha_from_cv=alpha_from_cv,
+            names=list(names),
+            targets=targets.tolist(),
+            predicted=np.asarray(predicted, dtype=float).tolist(),
+            weights=weight_values.tolist(),
+            rmse=float(parameters.rmse),
+            loocv=float(parameters.loocv),
+            n_nonzero=int(np.count_nonzero(np.abs(parameters.keci) > 1e-8)),
+            n_features=len(parameters.keci),
+        )
 
     def fit_data(
         self,
@@ -161,7 +190,7 @@ class LocalClusterExpansion(PropertyModel):
         tie = None
         if symmetry is not None and self.cluster_space is not None and self.cluster_space.hop_swaps:
             tie = self.cluster_space.tie_matrix(symmetry)
-        parameters, predicted, actual = LCEFitter().fit_arrays(
+        parameters, predicted, actual = fit_lce_coefficients(
             correlation_matrix,
             targets,
             weights,
@@ -178,9 +207,12 @@ class LocalClusterExpansion(PropertyModel):
     def _fit_metadata(self) -> dict:
         """Orbit fingerprints and local-environment hash recorded with fitted ECIs."""
         metadata = {}
-        orbit_fingerprints = self.orbit_fingerprints
-        if orbit_fingerprints is None and self.orbits is not None:
-            orbit_fingerprints = self.get_orbit_fingerprints()
+        space = self.cluster_space
+        if space is None:
+            return metadata
+        orbit_fingerprints = space.orbit_fingerprints
+        if orbit_fingerprints is None and space.orbits is not None:
+            orbit_fingerprints = space.get_orbit_fingerprints()
         if orbit_fingerprints is not None:
             metadata["orbit_fingerprints"] = orbit_fingerprints
         if self.local_environment_hash is not None:

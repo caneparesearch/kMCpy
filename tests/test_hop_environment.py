@@ -155,14 +155,14 @@ def test_hop_symmetry_of_nasicon_and_licoo2(local, licoo2):
 
 @pytest.mark.unit
 def test_clusters_grouped_by_hop_symmetry(lattice, local, licoo2):
-    nasicon = LocalClusterSpace.from_local_lattice_structure(local, [6.0, 6.0, 0.0])
+    nasicon = LocalClusterSpace.build(local, cluster_cutoffs={2: 6.0, 3: 6.0})
     # No local symmetry: every cluster is its own orbit.
     assert len(nasicon.orbits) == len(nasicon.clusters)
     assert _invariance_error(nasicon, local) == 0.0
 
     label = licoo2.template_structure[0].properties["label"]
     li = LocalLatticeStructure.from_hop(licoo2, (label, label), 4.0)
-    space = LocalClusterSpace.from_local_lattice_structure(li, [6.0, 6.0, 0.0])
+    space = LocalClusterSpace.build(li, cluster_cutoffs={2: 6.0, 3: 6.0})
     assert len(space.orbits) < len(space.clusters)
     assert _invariance_error(space, li) == 0.0
 
@@ -189,7 +189,7 @@ def test_reversed_hop_ties_kra_and_site_energy(licoo2):
 
     label = licoo2.template_structure[0].properties["label"]
     li = LocalLatticeStructure.from_hop(licoo2, (label, label), 4.0)
-    space = LocalClusterSpace.from_local_lattice_structure(li, [6.0, 6.0, 0.0])
+    space = LocalClusterSpace.build(li, cluster_cutoffs={2: 6.0, 3: 6.0})
     partners = space.feature_partners()
     assert sorted(partners[partner] for partner in partners) == list(range(space.n_functions))
     assert space.tie_matrix("symmetric").shape[1] > space.tie_matrix("antisymmetric").shape[1]
@@ -267,7 +267,7 @@ def test_site_environment_keeps_center_images_and_sites_at_the_cutoff(licoo2):
     cubic = Structure(Lattice.cubic(3.0), ["Li"], [[0, 0, 0]])
     lattice = kmcpy.LatticeStructure(cubic, {"Li": ["Li", "X"]})
     model = kmcpy.LCEBarrierModel.build(lattice, site=None, cutoff=3.0, cluster_cutoffs={2: 3.0})
-    assert len(model.kra_model.local_env_structure) == 6
+    assert len(model.kra_model.cluster_space.local_env_structure) == 6
     supercell = lattice.make_supercell(4, in_place=False)
     events = model.hop_events().generate(supercell)
     assert {len(event.local_site_indices) for event in events.events} == {6}
@@ -275,7 +275,7 @@ def test_site_environment_keeps_center_images_and_sites_at_the_cutoff(licoo2):
 
     # LiCoO2 has one Li per cell, so its six in-plane Li neighbours are images too.
     li = kmcpy.LCEBarrierModel.build(licoo2, site=None, cutoff=3.0, cluster_cutoffs={2: 3.0})
-    assert len(li.kra_model.local_env_structure) == 6
+    assert len(li.kra_model.cluster_space.local_env_structure) == 6
     with pytest.raises(ValueError, match="No active site within 2.0 Angstrom"):
         kmcpy.LCEBarrierModel.build(licoo2, site=None, cutoff=2.0)
 
@@ -352,8 +352,8 @@ def _check_neb_reading_matches_kmc(model, supercell, mobile, seed=3):
         for entry, sign in ((kmcpy.NEBEntry(initial, final, [0, 0.3, 0]), 1),
                             (kmcpy.NEBEntry(final, initial, [0, 0.3, 0]), -1)):
             for part, symmetric in ((model.kra_model, True), (model.delta_e_model, False)):
-                states, direction = part.match_neb_entry(entry)
-                read = float(np.dot(part.keci, part.correlations(states)) + part.empty_cluster)
+                states, direction = part.cluster_space.match_neb_entry(entry)
+                read = float(np.dot(part.keci, part.cluster_space.correlations(states)) + part.empty_cluster)
                 computed = part.predict(events=[event], event_indices=[0], state=state)[0]
                 if symmetric:
                     assert read == pytest.approx(computed, abs=1e-9)
@@ -370,7 +370,7 @@ def test_hop_model_fit_matches_kmc(lattice, tmp_path):
     pairs = model.endpoint_pairs(lattice.make_supercell((2, 2, 2), in_place=False),
                                  variable_species=["Si", "P"], max_results=40)
     entries = _synthetic_entries(pairs, seed=1)
-    assert [model.kra_model.match_neb_entry(entry)[1] for entry in entries[:3]] == [-1, 1, 1]
+    assert [model.kra_model.cluster_space.match_neb_entry(entry)[1] for entry in entries[:3]] == [-1, 1, 1]
     model.fit(entries, alpha=0.01)
     _check_neb_reading_matches_kmc(model, lattice.make_supercell((3, 2, 2), in_place=False), "Na")
 
@@ -407,7 +407,7 @@ def test_neb_entry_of_another_hop_is_rejected(lattice):
     final = structure.copy()
     final.translate_sites([0], [0.05, 0, 0])  # a short move that is no Na1-Na2 hop
     with pytest.raises(ValueError, match="not a Na1-Na2 hop"):
-        model.kra_model.match_neb_entry(kmcpy.NEBEntry(structure, final, [0, 0.3, 0]))
+        model.kra_model.cluster_space.match_neb_entry(kmcpy.NEBEntry(structure, final, [0, 0.3, 0]))
 
 
 @pytest.mark.integration

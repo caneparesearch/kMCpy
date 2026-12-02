@@ -1,1 +1,1 @@
-"""Fitting of local cluster expansions: the Lasso fitter and fit reports."""
+"""Fitting of local cluster expansions: Lasso fits (``lasso``) and fit reports (``report``)."""

@@ -107,8 +107,7 @@ def test_lce_expands_multicomponent_chebyshev_decorated_features():
             "exclude_center_site": False,
         },
     )
-    model = LocalClusterExpansion()
-    model.build(local_lattice, cutoff_cluster=[3.0, 0.0, 0.0])
+    model = LocalClusterExpansion.build(local_lattice, cluster_cutoffs={2: 3.0})
 
     structure = Structure(
         lattice,
@@ -116,12 +115,12 @@ def test_lce_expands_multicomponent_chebyshev_decorated_features():
         [[0, 0, 0], [1, 0, 0]],
         coords_are_cartesian=True,
     )
-    _, corr = model.get_occ_corr_from_structure(structure)
+    _, corr = model.cluster_space.get_occ_corr_from_structure(structure)
 
     # Al = 0 -> (-1.2247, 0.7071), Mg = 2 -> (1.2247, 0.7071). The point orbit
     # has both sites; the pair's (0, 1) and (1, 0) decorations are one
     # feature (the two sites are equivalent), summed over both orderings.
-    assert model.basis.uses_state_indices
+    assert model.cluster_space.basis.uses_state_indices
     assert [meta["basis_indices"] for meta in model.cluster_space.correlation_feature_metadata] == [
         [0], [1], [0, 0], [0, 1], [1, 1],
     ]
@@ -130,7 +129,7 @@ def test_lce_expands_multicomponent_chebyshev_decorated_features():
 
     payload = model.as_dict()
     reloaded = LocalClusterExpansion.from_dict(payload)
-    reloaded_corr = np.empty(len(reloaded.cluster_site_indices))
+    reloaded_corr = np.empty(len(reloaded.cluster_space.cluster_site_indices))
     reloaded.cluster_space.fill_correlations(
         reloaded_corr,
         np.array([0, 2]),

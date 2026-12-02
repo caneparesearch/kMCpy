@@ -139,27 +139,26 @@ def test_path_through_an_intermediate_site_is_split():
 def test_entries_read_like_the_structure_route(lattice, pairs):
     """Unit cell, reversed hops, and relaxed supercells give the same correlations."""
     local = LocalLatticeStructure.from_lattice_structure(lattice, center=0, cutoff=4.0)
-    lce = LocalClusterExpansion()
-    lce.build(local, cutoff_cluster=[6.0, 6.0, 0.0])
+    lce = LocalClusterExpansion.build(local, cluster_cutoffs={2: 6.0, 3: 6.0})
     rng = np.random.default_rng(0)
     for pair in pairs[:6]:
-        expected = lce.get_occ_corr_from_structure(pair.initial)[1]
+        expected = lce.cluster_space.get_occ_corr_from_structure(pair.initial)[1]
         entry = NEBEntry(pair.initial, pair.final, [0.0, 0.3, 0.05])
-        states, direction = lce.match_neb_entry(entry)
+        states, direction = lce.cluster_space.match_neb_entry(entry)
         assert direction == 1
-        np.testing.assert_allclose(lce.correlations(states), expected)
+        np.testing.assert_allclose(lce.cluster_space.correlations(states), expected)
 
-        states, direction = lce.match_neb_entry(entry.reversed())
+        states, direction = lce.cluster_space.match_neb_entry(entry.reversed())
         assert direction == -1
-        np.testing.assert_allclose(lce.correlations(states), expected)
+        np.testing.assert_allclose(lce.cluster_space.correlations(states), expected)
 
         initial, final = pair.initial.copy(), pair.final.copy()
         initial.make_supercell([2, 2, 1])
         final.make_supercell([2, 2, 1])
         for site in initial:  # relaxation-sized displacements
             site.coords = site.coords + rng.uniform(-0.25, 0.25, 3)
-        states, _ = lce.match_neb_entry(NEBEntry(initial, final, [0.0, 0.3, 0.05]))
-        np.testing.assert_allclose(lce.correlations(states), expected)
+        states, _ = lce.cluster_space.match_neb_entry(NEBEntry(initial, final, [0.0, 0.3, 0.05]))
+        np.testing.assert_allclose(lce.cluster_space.correlations(states), expected)
 
 
 @pytest.mark.unit
@@ -167,7 +166,7 @@ def test_neb_cells_are_placed_on_the_lattice(model, pairs):
     """Any supercell, strained, turned, shifted, or with atoms in another order, reads the same."""
     lce = model.kra_model
     pair = pairs[1]
-    expected = lce.correlations(lce.match_neb_entry(NEBEntry(pair.initial, pair.final, [0, 0.3, 0]))[0])
+    expected = lce.cluster_space.correlations(lce.cluster_space.match_neb_entry(NEBEntry(pair.initial, pair.final, [0, 0.3, 0]))[0])
 
     def remake(structure, matrix, shift=(0, 0, 0)):
         return Structure(Lattice(matrix), structure.species, structure.frac_coords + shift)
@@ -183,9 +182,9 @@ def test_neb_cells_are_placed_on_the_lattice(model, pairs):
         "atoms reordered": lambda s: Structure.from_sites([s[int(i)] for i in order]),
     }
     for name, change in variants.items():
-        states, direction = lce.match_neb_entry(NEBEntry(change(pair.initial), change(pair.final), [0, 0.3, 0], name=name))
+        states, direction = lce.cluster_space.match_neb_entry(NEBEntry(change(pair.initial), change(pair.final), [0, 0.3, 0], name=name))
         assert direction == 1, name
-        np.testing.assert_allclose(lce.correlations(states), expected, err_msg=name)
+        np.testing.assert_allclose(lce.cluster_space.correlations(states), expected, err_msg=name)
 
 
 @pytest.mark.unit
@@ -203,7 +202,7 @@ def test_neb_atom_far_from_its_site_raises_instead_of_reading_a_vacancy(model, p
     for structure in (initial, final):
         structure.translate_sites([neighbor], [0, 0, 1.3], frac_coords=False)
     with pytest.raises(ValueError, match="'displaced': .*more than 1.0 Angstrom from every site"):
-        lce.match_neb_entry(NEBEntry(initial, final, [0, 0.3, 0], name="displaced"))
+        lce.cluster_space.match_neb_entry(NEBEntry(initial, final, [0, 0.3, 0], name="displaced"))
 
 
 @pytest.mark.unit
@@ -212,7 +211,7 @@ def test_neb_entry_of_another_lattice_is_rejected(model):
     final = other.copy()
     final.translate_sites([0], [0.3, 0, 0])
     with pytest.raises(ValueError, match="'cubic': The structure .* does not match any supercell"):
-        model.kra_model.match_neb_entry(NEBEntry(other, final, [0, 0.3, 0], name="cubic"))
+        model.kra_model.cluster_space.match_neb_entry(NEBEntry(other, final, [0, 0.3, 0], name="cubic"))
 
 
 @pytest.mark.unit
@@ -221,7 +220,7 @@ def test_models_without_a_unit_cell_cannot_read_neb_entries(model, pairs):
     del payload["unit_cell"]
     old = LocalClusterExpansion.from_dict(payload)
     with pytest.raises(ValueError, match="does not store the unit cell"):
-        old.match_neb_entry(NEBEntry(pairs[0].initial, pairs[0].final, [0, 0.3, 0]))
+        old.cluster_space.match_neb_entry(NEBEntry(pairs[0].initial, pairs[0].final, [0, 0.3, 0]))
 
 
 @pytest.mark.unit
@@ -240,9 +239,9 @@ def test_entry_of_another_hop_type_is_rejected(model, pairs):
     final = initial.copy()
     final.replace(moving, initial[moving].species, coords=pair.final[target].frac_coords)
     with pytest.raises(ValueError, match="'other' does not fit the local environment"):
-        lce.match_neb_entry(NEBEntry(initial, final, [0, 0.3, 0], name="other"))
+        lce.cluster_space.match_neb_entry(NEBEntry(initial, final, [0, 0.3, 0], name="other"))
     with pytest.raises(ValueError, match="'nacl': The structure .* does not match any supercell"):
-        lce.match_neb_entry(two_atom_entry(name="nacl"))
+        lce.cluster_space.match_neb_entry(two_atom_entry(name="nacl"))
 
 
 @pytest.mark.integration
@@ -268,11 +267,11 @@ def test_auto_and_manual_fit(model, entries, tmp_path):
     used = [entry for entry in entries if entry.name != "neb/005"]
     reference = LocalClusterExpansion.from_dict(model.kra_model.as_dict())
     weights = [0.2 if entry.name == "neb/002" else 1.0 for entry in used]
-    reference.fit_data(reference.features(used), [entry.e_kra for entry in used], weights=weights, alpha=0.01)
+    reference.fit_data(reference.cluster_space.features(used), [entry.e_kra for entry in used], weights=weights, alpha=0.01)
     np.testing.assert_allclose(model.kra_model.keci, reference.keci)
 
     # Site targets follow the model's hop direction.
-    directions = [model.delta_e_model.match_neb_entry(entry)[1] for entry in used]
+    directions = [model.delta_e_model.cluster_space.match_neb_entry(entry)[1] for entry in used]
     np.testing.assert_allclose(site.targets, [d * entry.delta_e for d, entry in zip(directions, used)])
 
     # model.json keeps the entries and the report; a loaded model can be refitted.
@@ -318,9 +317,9 @@ def test_fitted_model_matches_kmc_evaluation(lattice, model, entries):
         for entry, expected_direction in ((NEBEntry(initial, final, [0, 0.3, 0]), 1),
                                           (NEBEntry(final, initial, [0, 0.3, 0]), -1)):
             for part in (model.kra_model, model.delta_e_model):
-                states, direction = part.match_neb_entry(entry)
+                states, direction = part.cluster_space.match_neb_entry(entry)
                 assert direction == expected_direction
-                value = float(np.dot(part.keci, part.correlations(states)) + part.empty_cluster)
+                value = float(np.dot(part.keci, part.cluster_space.correlations(states)) + part.empty_cluster)
                 assert value == pytest.approx(part.predict(events=[event], event_indices=[0], state=state)[0], abs=1e-9)
 
 
@@ -357,10 +356,10 @@ def test_neb_reading_checks_fixed_atoms_to_place_the_environment():
     lattice = kmcpy.LatticeStructure(crystal, {"Li": ["Li", "X"]})
     model = LCEBarrierModel.build(lattice, site="Li", cutoff=3.5, cluster_cutoffs={2: 3.5, 3: 3.5})
     kra = model.kra_model
-    assert set(map(tuple, kra.local_allowed_species)) == {("Li", "X")} and set(kra.fixed_species) == {"O"}
+    assert set(map(tuple, kra.cluster_space.local_allowed_species)) == {("Li", "X")} and set(kra.cluster_space.fixed_species) == {"O"}
     restored = LocalClusterSpace.from_dict(kra.cluster_space.as_dict())
-    assert restored.fixed_species == kra.fixed_species and restored.fixed_offsets == kra.fixed_offsets
-    kra.keci = np.random.default_rng(0).normal(size=kra.n_functions)
+    assert restored.fixed_species == kra.cluster_space.fixed_species and restored.fixed_offsets == kra.cluster_space.fixed_offsets
+    kra.keci = np.random.default_rng(0).normal(size=kra.cluster_space.n_functions)
     kra.empty_cluster = 0.0
 
     supercell = lattice.make_supercell((3, 3, 3), in_place=False)
@@ -376,16 +375,16 @@ def test_neb_reading_checks_fixed_atoms_to_place_the_environment():
         moving = next(i for i, site in enumerate(initial) if site.distance(positions[start]) < 1e-6)
         final = initial.copy()
         final.replace(moving, initial[moving].species, coords=positions[end].frac_coords)
-        states, direction = kra.match_neb_entry(NEBEntry(initial, final, [0, 0.3, 0]))
+        states, direction = kra.cluster_space.match_neb_entry(NEBEntry(initial, final, [0, 0.3, 0]))
         assert direction == 1
-        read = float(np.dot(kra.keci, kra.correlations(states)))
+        read = float(np.dot(kra.keci, kra.cluster_space.correlations(states)))
         assert read == pytest.approx(kra.predict(events=[event], event_indices=[0], state=SimulationState(Occupation(supercell, occupations)))[0], abs=1e-9)
 
     # Without the O atoms nothing fixes the orientation: the entry is rejected.
     initial.remove_species(["O"])
     final.remove_species(["O"])
     with pytest.raises(ValueError, match="no O atom"):
-        kra.match_neb_entry(NEBEntry(initial, final, [0, 0.3, 0]))
+        kra.cluster_space.match_neb_entry(NEBEntry(initial, final, [0, 0.3, 0]))
 
 
 @pytest.mark.unit
@@ -417,7 +416,7 @@ def test_model_records_its_hop_and_generates_matching_events(lattice, model, ent
     # NEB endpoints for the model's hop, in the unit cell and in a supercell.
     for cell in (lattice, lattice.make_supercell((2, 2, 1), in_place=False)):
         pair = model.endpoint_pairs(cell, variable_species=["Si", "P"], max_results=2)[1]
-        assert model.kra_model.match_neb_entry(NEBEntry(pair.initial, pair.final, [0, 0.3, 0]))[1] == 1
+        assert model.kra_model.cluster_space.match_neb_entry(NEBEntry(pair.initial, pair.final, [0, 0.3, 0]))[1] == 1
 
     # The simulation takes the events from the model; the hop survives model.json.
     model.fit(entries, alpha=0.01)
@@ -458,10 +457,10 @@ def test_cluster_space_is_shared_and_separate_from_coefficients(lattice, model):
     assert str(space) == "LocalClusterSpace: 12 local sites, 19 cluster functions, centered on Na1"
 
     # A space on its own; a model is a space plus coefficients.
-    standalone = LocalClusterSpace.from_lattice_structure(lattice, site="Na1", cutoff=4.0)
+    standalone = LocalClusterSpace.build(lattice, site="Na1", cutoff=4.0)
     assert standalone.get_orbit_fingerprints() == space.get_orbit_fingerprints()
     lce = LocalClusterExpansion(standalone)
-    assert lce.orbits is standalone.orbits and not lce.has_parameters()
+    assert lce.cluster_space.orbits is standalone.orbits and not lce.has_parameters()
     assert LocalClusterSpace.from_dict(standalone.as_dict()).get_orbit_fingerprints() == space.get_orbit_fingerprints()
 
     # Different cluster sizes per part give two spaces.

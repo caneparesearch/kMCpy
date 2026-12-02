@@ -186,7 +186,7 @@ model. `delta_e_model` may be omitted.
 ```python
 from kmcpy.models import LocalClusterExpansion, LocalClusterSpace
 
-space = LocalClusterSpace.from_lattice_structure(
+space = LocalClusterSpace.build(
     lattice, site="Na1", cutoff=4.0, cluster_cutoffs={2: 6.0, 3: 6.0}
 )
 print(space)    # LocalClusterSpace: 12 local sites, 19 cluster functions, centered on Na1

@@ -76,14 +76,10 @@ class TestNa3SbS4(unittest.TestCase):
         structure = load_labeled_structure_from_cif(
             filename=f"{file_path}/Na3SbS4_cubic.cif", primitive=True
         )
-        a = LocalClusterExpansion()
         local_lattice_structure = LocalLatticeStructure(template_structure=structure, center=0, cutoff=5,
                                      site_mapping={"Na": ["Na", "X"], "Sb": "Sb", "S": "S"})
-        a.build(
-            local_lattice_structure=local_lattice_structure,
-            cutoff_cluster=[6, 6, 0],
-        )
-        self.assertGreater(len(a.orbits), 0)
+        a = LocalClusterExpansion.build(local_lattice_structure, cluster_cutoffs={2: 6, 3: 6})
+        self.assertGreater(len(a.cluster_space.orbits), 0)
 
 
 if __name__ == "__main__":

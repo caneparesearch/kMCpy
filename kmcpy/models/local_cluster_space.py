@@ -60,23 +60,12 @@ DEFAULT_CLUSTER_CUTOFFS = {2: 6.0, 3: 6.0}
 class LocalClusterSpace:
     """The local environment of a hop and the clusters on it (no coefficients).
 
-    Build one with ``from_lattice_structure`` (center, cutoff, cluster
-    sizes) or ``from_local_lattice_structure``. It gives correlation
+    Build one with ``build`` (lattice, center site or hop, cutoff, cluster
+    sizes). It gives correlation
     vectors (``correlations``, ``features`` for NEB entries) and reads
     NEB endpoints onto its sites (``match_neb_entry``). Attach
     coefficients with ``LocalClusterExpansion(space)``.
     """
-
-    # Fields of the space; a LocalClusterExpansion reads and sets them through its space.
-    FIELDS = frozenset({
-        "local_lattice_structure", "center_site", "local_env_structure", "basis",
-        "local_site_order", "local_environment_signature", "local_environment_hash",
-        "local_allowed_species", "fixed_species", "fixed_offsets", "symmetry_rotations",
-        "unit_cell", "clusters",
-        "orbits", "orbit_fingerprints", "basis_site_state_counts", "cluster_site_indices",
-        "correlation_basis_indices", "site_basis_values", "correlation_feature_metadata",
-        "correlation_fingerprints", "hop", "hop_vector", "hop_operations", "hop_swaps",
-    })
 
     def __init__(self):
         # Local environment.
@@ -122,28 +111,22 @@ class LocalClusterSpace:
         self._flat_cluster_indices_cache = None
 
     @classmethod
-    def from_local_lattice_structure(
-        cls, local_lattice_structure: LocalLatticeStructure, cutoff_cluster=(6, 6, 6)
-    ) -> "LocalClusterSpace":
-        """Cluster space on a ``LocalLatticeStructure``; ``cutoff_cluster`` is [pair, triplet, quadruplet]."""
-        space = cls()
-        space._build(local_lattice_structure, cutoff_cluster)
-        return space
-
-    @classmethod
-    def from_lattice_structure(
+    def build(
         cls,
-        lattice_structure,
+        structure,
         site=None,
         hop=None,
         cutoff: float = 4.0,
         cluster_cutoffs: Mapping[int, float] | None = None,
         local_site_order=None,
     ) -> "LocalClusterSpace":
-        """Cluster space of a lattice's hops.
+        """Cluster space of a lattice's hops (a new object).
 
         Args:
-            lattice_structure: The ``LatticeStructure`` (unit cell).
+            structure: The ``LatticeStructure`` (unit cell), or a
+                ``LocalLatticeStructure`` that already defines the local
+                sites (then ``site``, ``hop``, ``cutoff`` and
+                ``local_site_order`` are not used).
             site: Center the local environment on the hops' start site: a CIF
                 site label such as ``"Na1"`` (or a template site index).
                 Default: the first site that can hold a vacancy.
@@ -159,20 +142,26 @@ class LocalClusterSpace:
                 order of the event generator, so the space lines up with
                 events from ``kmcpy.HopEvents``.
         """
-        if hop is not None:
+        if isinstance(structure, LocalLatticeStructure):
+            if site is not None or hop is not None:
+                raise ValueError("site= and hop= need a LatticeStructure, not a LocalLatticeStructure")
+            local = structure
+        elif hop is not None:
             if site is not None:
                 raise ValueError("Give one of site= or hop=")
             local = LocalLatticeStructure.from_hop(
-                lattice_structure, tuple(hop), cutoff, local_site_order=local_site_order
+                structure, tuple(hop), cutoff, local_site_order=local_site_order
             )
-            return cls.from_local_lattice_structure(local, cluster_cutoff_list(cluster_cutoffs))
-        local = LocalLatticeStructure.from_lattice_structure(
-            lattice_structure,
-            center=center_site_index(lattice_structure, site),
-            cutoff=cutoff,
-            local_site_order=EVENT_SITE_ORDER if local_site_order is None else local_site_order,
-        )
-        return cls.from_local_lattice_structure(local, cluster_cutoff_list(cluster_cutoffs))
+        else:
+            local = LocalLatticeStructure.from_lattice_structure(
+                structure,
+                center=center_site_index(structure, site),
+                cutoff=cutoff,
+                local_site_order=EVENT_SITE_ORDER if local_site_order is None else local_site_order,
+            )
+        space = cls()
+        space._build(local, cluster_cutoff_list(cluster_cutoffs))
+        return space
 
     @property
     def n_sites(self) -> int:
@@ -616,7 +605,7 @@ class LocalClusterSpace:
         return partners
 
     def tie_matrix(self, symmetry: str) -> np.ndarray:
-        """Matrix tying coefficients of reversed-hop partners (see ``LCEFitter.fit_arrays``).
+        """Matrix tying coefficients of reversed-hop partners (see ``fit_lce_coefficients``).
 
         ``"symmetric"``: partners share a coefficient (E_KRA, unchanged when
         the hop is reversed). ``"antisymmetric"``: partners get opposite

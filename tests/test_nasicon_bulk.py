@@ -169,10 +169,7 @@ class TestNASICONbulk(unittest.TestCase):
             primitive=True,
         )
         local_lattice_structure = LocalLatticeStructure(template_structure=structure,center=0, cutoff=4.0,site_mapping={"Na": ["Na", "X"],"Zr":"Zr","Si":["Si","P"],"O":"O"})
-        a = LocalClusterExpansion()
-        a.build(local_lattice_structure=local_lattice_structure,
-            cutoff_cluster=[6, 6, 0],
-        )
+        a = LocalClusterExpansion.build(local_lattice_structure, cluster_cutoffs={2: 6, 3: 6})
         a.to(str(self.tmp_path / "lce.json"))
         reloaded = LocalClusterExpansion.from_file(str(self.tmp_path / "lce.json"))
         self.assertEqual(reloaded.get_orbit_fingerprints(), a.get_orbit_fingerprints())
@@ -181,16 +178,12 @@ class TestNASICONbulk(unittest.TestCase):
         from kmcpy.models.local_cluster_expansion import LocalClusterExpansion
         import numpy as np
 
-        _, y_pred, y_true = LocalClusterExpansion().fit(
+        fit_data = f"{file_path}/fitting/local_cluster_expansion"
+        _, y_pred, y_true = LocalClusterExpansion().fit_data(
+            np.loadtxt(f"{fit_data}/correlation_matrix.txt"),
+            np.loadtxt(f"{fit_data}/e_kra.txt"),
+            weights=np.loadtxt(f"{fit_data}/weight.txt"),
             alpha=1.5,
-            max_iter=1000000,
-            ekra_fname=f"{file_path}/fitting/local_cluster_expansion/e_kra.txt",
-            keci_fname=str(self.tmp_path / "keci.txt"),
-            weight_fname=f"{file_path}/fitting/local_cluster_expansion/weight.txt",
-            corr_fname=f"{file_path}/fitting/local_cluster_expansion/correlation_matrix.txt",
-            fit_results_fname=str(self.tmp_path / "fitting_results.json"),
-            lce_params_fname=None,
-            lce_params_history_fname=None,
         )
         print("fitting", y_pred, y_true)
         self.assertTrue(np.allclose(y_pred, y_true, rtol=0.3, atol=10.0))

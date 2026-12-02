@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
@@ -53,9 +53,18 @@ class LCEModelParameters(MSONable):
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> "LCEModelParameters":
-        """Create fitted parameters from a dictionary payload."""
+        """Create fitted parameters from a dictionary payload.
+
+        A fitting-results table from before 0.5 (``fitting_results.json``,
+        one record per fit under ``"0"``, ``"1"``, ...) gives its latest fit.
+        """
         if not isinstance(data, dict):
             raise ValueError("LCEModelParameters.from_dict expects a dictionary")
+        if "keci" not in data:
+            records = {int(key): value for key, value in data.items() if str(key).isdigit() and isinstance(value, dict)}
+            if not records:
+                raise ValueError("LCEModelParameters payload has no 'keci'")
+            data = records[max(records)]
         payload = {
             key: value
             for key, value in data.items()
@@ -99,72 +108,6 @@ class LCEModelParameters(MSONable):
             if not key.startswith("@")
         )
         return f"{self.name}: {values}"
-
-
-@dataclass
-class LCEModelParamHistory(MSONable):
-    """Ordered fitted-parameter records from repeated LCE fits."""
-
-    history: list[LCEModelParameters] = field(default_factory=list)
-
-    def append(self, parameters: LCEModelParameters) -> None:
-        """Add one fitted parameter record."""
-        self.history.append(parameters)
-
-    def as_dict(self) -> dict[str, Any]:
-        """Return a Monty/pymatgen-style dictionary payload."""
-        return {
-            "@module": self.__class__.__module__,
-            "@class": self.__class__.__name__,
-            "history": [parameters.as_dict() for parameters in self.history],
-        }
-
-    @classmethod
-    def from_dict(
-        cls,
-        data: dict[str, Any] | list[dict[str, Any]],
-    ) -> "LCEModelParamHistory":
-        """Create a history from either the current or legacy list payload."""
-        if isinstance(data, list):
-            records = data
-        elif isinstance(data, dict):
-            records = data.get("history", [])
-        else:
-            raise ValueError(
-                "LCEModelParamHistory.from_dict expects a dictionary or list"
-            )
-        return cls(history=[LCEModelParameters.from_dict(record) for record in records])
-
-    @classmethod
-    def from_file(cls, filename: str | Path) -> "LCEModelParamHistory":
-        """Load fitted-parameter history from JSON/YAML or HDF5."""
-        filename = Path(filename)
-        if filename.suffix == ".h5":
-            records = []
-            try:
-                import h5py
-            except ImportError as exc:
-                raise ImportError("h5py required for HDF5 parameter history") from exc
-            with h5py.File(filename, "r") as h5file:
-                for key in sorted(h5file.keys()):
-                    records.append(_read_hdf5_group(h5file[key]))
-            return cls.from_dict(records)
-        return cls.from_dict(loadfn(filename, cls=None))
-
-    def to(self, filename: str | Path, indent: int = 4) -> None:
-        """Write fitted-parameter history to JSON/YAML or HDF5."""
-        filename = Path(filename)
-        if filename.suffix == ".h5":
-            try:
-                import h5py
-            except ImportError as exc:
-                raise ImportError("h5py required for HDF5 parameter history") from exc
-            with h5py.File(filename, "w") as h5file:
-                for index, parameters in enumerate(self.history):
-                    group = h5file.create_group(f"parameter_set_{index}")
-                    _write_hdf5_group(group, parameters.as_dict())
-            return
-        dumpfn(self.as_dict(), filename, indent=indent)
 
 
 def _read_hdf5_parameter_group(filename: Path) -> dict[str, Any]:

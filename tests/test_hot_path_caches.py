@@ -13,6 +13,7 @@ from kmcpy.models.lce_kernels import (
     typed_nested_indices,
 )
 from kmcpy.models.local_cluster_expansion import LocalClusterExpansion
+from kmcpy.models.local_cluster_space import LocalClusterSpace
 from kmcpy.models.external_delta_e import ExternalDeltaEModel
 from tests.helpers import make_state
 
@@ -106,8 +107,8 @@ def test_flat_decorated_kernel_matches_nested_reference():
 
 
 def _plain_lce():
-    model = LocalClusterExpansion()
-    model.cluster_site_indices = typed_nested_indices([[[0]], [[1]]])
+    model = LocalClusterExpansion(LocalClusterSpace())
+    model.cluster_space.cluster_site_indices = typed_nested_indices([[[0]], [[1]]])
     model.keci = [1.0, 10.0]
     model.empty_cluster = 0.5
     return model
@@ -128,7 +129,7 @@ def test_lce_predict_uses_reassigned_parameters_and_clusters():
     model.keci[1] = 4.0
     assert model.predict(events=[event], event_indices=[0], state=state)[0] == pytest.approx(6.5)
 
-    model.cluster_site_indices = typed_nested_indices([[[0, 1]], [[1]]])
+    model.cluster_space.cluster_site_indices = typed_nested_indices([[[0, 1]], [[1]]])
     state.occupations[2] = -1
     # Local occupations are [1, -1]: corr = [1 * -1, -1], keci = [2, 4].
     assert model.predict(events=[event], event_indices=[0], state=state)[0] == pytest.approx(-5.5)
@@ -204,8 +205,8 @@ BATCH_EVENTS = [
 
 
 def _lce(keci, empty_cluster, target="kra"):
-    model = LocalClusterExpansion(target=target)
-    model.cluster_site_indices = typed_nested_indices(
+    model = LocalClusterExpansion(LocalClusterSpace(), target=target)
+    model.cluster_space.cluster_site_indices = typed_nested_indices(
         [[[0]], [[1]], [[0, 1]]]
     )
     model.keci = list(keci)
@@ -296,8 +297,8 @@ def test_batched_composite_rates_fall_back_for_custom_submodels():
             return super().predict(events=events, event_indices=event_indices, state=state) + 100.0
 
     state = make_state([0, 1, 0, 1])
-    delta_e_model = OffsetLCE(target="delta_e")
-    delta_e_model.cluster_site_indices = typed_nested_indices([[[0]]])
+    delta_e_model = OffsetLCE(LocalClusterSpace(), target="delta_e")
+    delta_e_model.cluster_space.cluster_site_indices = typed_nested_indices([[[0]]])
     delta_e_model.keci = [1.0]
     delta_e_model.empty_cluster = 0.0
     model = _initialized_composite(delta_e_model, state)

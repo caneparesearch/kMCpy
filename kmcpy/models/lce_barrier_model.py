@@ -17,8 +17,7 @@ from kmcpy.models.registry import model_class_for_payload
 from kmcpy.models.lce_kernels import LCEKernelInputs, lce_barrier_rates
 from kmcpy.models.local_cluster_expansion import LocalClusterExpansion
 from kmcpy.models.local_cluster_space import LocalClusterSpace, center_site_index, cluster_cutoff_list
-from kmcpy.models.fitting.fitter import LCEFitter
-from kmcpy.models.fitting.report import FitReport, PartFit
+from kmcpy.models.fitting.report import FitReport
 from kmcpy.event import Event
 from kmcpy.event.generators import hop_target_labels
 from kmcpy.event.hop import DEFAULT_HOP_STATE_CODES
@@ -37,7 +36,6 @@ PART_TARGETS = {"kra": "e_kra", "delta_e": "delta_e"}
 # Payload key of the energy-change part ("site" before 0.5).
 DELTA_E_KEY = "delta_e"
 # Alphas tried when fit() chooses alpha by leave-one-out cross-validation.
-ALPHA_GRID = np.logspace(-3, 2, 26)
 
 
 
@@ -180,7 +178,7 @@ class LCEBarrierModel(BarrierModel):
         for part in ("kra", "delta_e") if delta_e else ("kra",):
             sizes = tuple(cluster_cutoff_list(_per_part(cluster_cutoffs, part)))
             if sizes not in spaces:
-                spaces[sizes] = LocalClusterSpace.from_lattice_structure(
+                spaces[sizes] = LocalClusterSpace.build(
                     lattice_structure,
                     **center,
                     cutoff=cutoff,
@@ -304,45 +302,23 @@ class LCEBarrierModel(BarrierModel):
         if len(used) < 3:
             raise ValueError(f"fit needs at least 3 NEB entries, got {len(used)}")
 
+        used_names = {name for name, _ in used}
         parts = {"kra": self.kra_model}
         if isinstance(self.delta_e_model, LocalClusterExpansion):
             parts["delta_e"] = self.delta_e_model
         results = {}
         for part, model in parts.items():
-            matches = [model.match_neb_entry(entry) for _, entry in used]
-            correlation_matrix = np.array([model.correlations(states) for states, _ in matches])
-            targets = np.array([
-                getattr(entry, PART_TARGETS[part]) * (direction if part == "delta_e" else 1)
-                for (_, entry), (_, direction) in zip(used, matches)
-            ])
-            part_weights = _entry_weights(_per_part(weights, part), used, names)
-            part_alpha = _per_part(alpha, part)
-            symmetry = "symmetric" if part == "kra" else "antisymmetric"
-            alpha_from_cv = part_alpha is None
-            if alpha_from_cv:
-                tied = model.cluster_space is not None and bool(model.cluster_space.hop_swaps)
-                tie = model.cluster_space.tie_matrix(symmetry) if tied else None
-                part_alpha = _select_alpha(
-                    correlation_matrix if tie is None else correlation_matrix @ tie,
-                    targets,
-                    fit_intercept=not (tied and symmetry == "antisymmetric"),
-                )
-            parameters, predicted, _ = model.fit_data(
-                correlation_matrix, targets, weights=part_weights, alpha=float(part_alpha), symmetry=symmetry
-            )
-            results[part] = PartFit(
-                part=part,
-                target=PART_TARGETS[part],
-                alpha=float(part_alpha),
-                alpha_from_cv=alpha_from_cv,
+            part_weights = _per_part(weights, part)
+            if isinstance(part_weights, Mapping):
+                unknown = sorted(set(part_weights) - set(names))
+                if unknown:
+                    raise ValueError(f"weights name unknown entries: {unknown}")
+                part_weights = {name: value for name, value in part_weights.items() if name in used_names}
+            results[part] = model.fit(
+                [entry for _, entry in used],
+                alpha=_per_part(alpha, part),
+                weights=part_weights,
                 names=[name for name, _ in used],
-                targets=targets.tolist(),
-                predicted=np.asarray(predicted, dtype=float).tolist(),
-                weights=part_weights.tolist(),
-                rmse=float(parameters.rmse),
-                loocv=float(parameters.loocv),
-                n_nonzero=int(np.count_nonzero(np.abs(parameters.keci) > 1e-8)),
-                n_features=len(parameters.keci),
             )
 
         self.entries = entries
@@ -845,25 +821,3 @@ def _per_part(value, part: str):
     if isinstance(value, Mapping) and value and set(value) <= set(PART_TARGETS):
         return value.get(part)
     return value
-
-
-def _entry_weights(weights, used, names) -> np.ndarray:
-    """One weight per used ``(name, entry)`` from a mapping by name, a function, or None."""
-    if weights is None:
-        return np.ones(len(used))
-    if callable(weights):
-        return np.array([float(weights(entry)) for _, entry in used])
-    unknown = sorted(set(weights) - set(names))
-    if unknown:
-        raise ValueError(f"weights name unknown entries: {unknown}")
-    return np.array([float(weights.get(name, 1.0)) for name, _ in used])
-
-
-def _select_alpha(correlation_matrix, targets, fit_intercept: bool = True) -> float:
-    """Alpha of ``ALPHA_GRID`` with the lowest leave-one-out RMSE (the larger one on ties)."""
-    scores = [
-        LCEFitter.leave_one_out_rmse(correlation_matrix, targets, alpha, 1000000, True, fit_intercept)
-        for alpha in ALPHA_GRID
-    ]
-    best = min(scores)
-    return float(max(alpha for alpha, score in zip(ALPHA_GRID, scores) if score <= best * (1 + 1e-6)))

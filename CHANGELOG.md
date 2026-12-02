@@ -143,6 +143,23 @@ one HDF5 file during the run. Runs can record their trajectory.
   Arguments after `delta_fn` are keyword-only. Model files from before still
   load, as does the `constant_site_energy_difference` reference (now
   `constant_delta_e`).
+- `LocalClusterExpansion` no longer forwards its cluster space's fields and
+  methods: use `lce.cluster_space.orbits`, `lce.cluster_space.match_neb_entry`,
+  ... (`local_environment_hash` stays on the model).
+- `LocalClusterSpace.build(lattice, site= or hop=, cutoff=, cluster_cutoffs=)`
+  replaces `from_lattice_structure` and `from_local_lattice_structure` (it
+  also takes a `LocalLatticeStructure`), and the classmethod
+  `LocalClusterExpansion.build(..., target=)` replaces the instance method
+  `build(local_lattice_structure, cutoff_cluster=[pair, triplet, quad])`
+  (cluster sizes are now `cluster_cutoffs={2: ..., 3: ...}`).
+- The file-based fit is removed: `LocalClusterExpansion.fit(alpha=,
+  ekra_fname=, corr_fname=, ...)`, `LCEFitter` and `LCEModelParamHistory`.
+  Fit to NEB entries with `LocalClusterExpansion.fit(entries)` (returns a
+  `PartFit`; `LCEBarrierModel.fit` calls it for each part) or to arrays with
+  `fit_data`. `kmcpy.models.fitting.lasso` has the Lasso functions
+  (`fit_lce_coefficients`, `leave_one_out_rmse`, `select_alpha`). Old
+  `fitting_results.json` files load with `LCEModelParameters.from_file`
+  (latest fit).
 
 ### New features
 

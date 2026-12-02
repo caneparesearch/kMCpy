@@ -18,7 +18,7 @@ import numpy as np
 from kmcpy.event import Event, EventLib
 from monty.serialization import dumpfn
 from kmcpy.models.lce_barrier_model import LCEBarrierModel
-from kmcpy.models.fitting.fitter import LCEFitter
+from kmcpy.models.parameters import LCEModelParameters
 from kmcpy.models.local_cluster_expansion import LocalClusterExpansion
 from kmcpy.simulator.config import Configuration
 from kmcpy.simulator.kmc import KMC
@@ -284,17 +284,10 @@ def validate_fit_reproduction(source_repo: Path, output_dir: Path) -> dict[str, 
         legacy_keci = np.array(fit_record["keci"], dtype=float)
         legacy_empty_cluster = float(fit_record["empty_cluster"])
         legacy_prediction = correlation_matrix @ legacy_keci + legacy_empty_cluster
-        params, y_pred, _ = LocalClusterExpansion().fit(
-            alpha=settings["alpha"],
-            max_iter=1000000,
-            ekra_fname=str(target_file),
-            weight_fname=str(weight_file),
-            corr_fname=str(corr_file),
-            keci_fname=str(keci_file),
-            lce_params_fname=None,
-            lce_params_history_fname=None,
-            fit_results_fname=None,
+        params, y_pred, _ = LocalClusterExpansion().fit_data(
+            correlation_matrix, y_true, weights=weight, alpha=settings["alpha"]
         )
+        np.savetxt(keci_file, params.keci, fmt="%.8f")
         keci_check = _value_check(np.array(params.keci), legacy_keci, atol=1e-9)
         prediction_check = _value_check(np.array(y_pred), legacy_prediction, atol=1e-9)
         rmse_abs_diff = abs(float(params.rmse) - float(fit_record["rmse"]))
@@ -332,9 +325,9 @@ def convert_legacy_lce_model(source_repo: Path, output_dir: Path) -> dict[str, P
     site_fit_file = source_repo / "local_cluster_expansion_new" / "fitting_esite.json"
 
     kra_model = LocalClusterExpansion.from_file(str(lce_json))
-    kra_model.set_parameters(LCEFitter.from_file(str(kra_fit_file)).model_parameters)
+    kra_model.set_parameters(LCEModelParameters.from_file(str(kra_fit_file)))
     delta_e_model = LocalClusterExpansion.from_file(str(lce_json))
-    delta_e_model.set_parameters(LCEFitter.from_file(str(site_fit_file)).model_parameters)
+    delta_e_model.set_parameters(LCEModelParameters.from_file(str(site_fit_file)))
 
     model = LCEBarrierModel(
         delta_e_model=delta_e_model,

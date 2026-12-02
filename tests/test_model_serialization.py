@@ -47,15 +47,14 @@ def test_local_cluster_expansion_serializes_local_site_order():
         cutoff=3.0,
         local_site_order="nasicon_nat_commun_2022",
     )
-    model = LocalClusterExpansion()
-    model.build(local_lattice, cutoff_cluster=[3.0, 3.0, 0.0])
+    model = LocalClusterExpansion.build(local_lattice, cluster_cutoffs={2: 3.0, 3: 3.0})
 
     payload = model.as_dict()
     reloaded = LocalClusterExpansion.from_dict(payload)
 
     assert payload["local_site_order"]["name"] == "nasicon_nat_commun_2022"
     assert "local_environment_hash" in payload
-    assert reloaded.local_site_order.name == "nasicon_nat_commun_2022"
+    assert reloaded.cluster_space.local_site_order.name == "nasicon_nat_commun_2022"
 
 
 def test_lce_fit_writes_local_environment_hash_not_local_site_order(tmp_path):
@@ -72,8 +71,7 @@ def test_lce_fit_writes_local_environment_hash_not_local_site_order(tmp_path):
         cutoff=3.0,
         local_site_order="nasicon_nat_commun_2022",
     )
-    model = LocalClusterExpansion()
-    model.build(local_lattice, cutoff_cluster=[3.0, 3.0, 0.0])
+    model = LocalClusterExpansion.build(local_lattice, cluster_cutoffs={2: 3.0, 3: 3.0})
     orbit_fingerprints = model.get_orbit_fingerprints()
     assert orbit_fingerprints
 
@@ -91,46 +89,18 @@ def test_lce_fit_writes_local_environment_hash_not_local_site_order(tmp_path):
     )
     coefficients = np.linspace(0.1, 0.2, n_features)
     e_kra = correlation_matrix @ coefficients + 0.3
-    weight = np.ones(n_samples)
-
-    corr_file = tmp_path / "correlation_matrix.txt"
-    ekra_file = tmp_path / "e_kra.txt"
-    weight_file = tmp_path / "weight.txt"
-    keci_file = tmp_path / "keci.txt"
-    fit_results_file = tmp_path / "fitting_results.json"
-    params_file = tmp_path / "lce_params.json"
-
-    np.savetxt(corr_file, correlation_matrix)
-    np.savetxt(ekra_file, e_kra)
-    np.savetxt(weight_file, weight)
-
-    params, _, _ = model.fit(
-        alpha=1e-8,
-        max_iter=10000,
-        ekra_fname=str(ekra_file),
-        keci_fname=str(keci_file),
-        weight_fname=str(weight_file),
-        corr_fname=str(corr_file),
-        fit_results_fname=str(fit_results_file),
-        lce_params_fname=str(params_file),
-        lce_params_history_fname=None,
-        normalize=False,
-    )
+    params, _, _ = model.fit_data(correlation_matrix, e_kra, alpha=1e-8, max_iter=10000, normalize=False)
 
     assert params.local_environment_hash == model.local_environment_hash
     assert params.orbit_fingerprints == orbit_fingerprints
     assert params.local_site_order is None
 
+    params_file = tmp_path / "lce_params.json"
+    params.to(params_file)
     params_payload = json.loads(params_file.read_text(encoding="utf-8"))
     assert params_payload["local_environment_hash"] == model.local_environment_hash
     assert params_payload["orbit_fingerprints"] == orbit_fingerprints
     assert "local_site_order" not in params_payload
-
-    fit_results_payload = json.loads(fit_results_file.read_text(encoding="utf-8"))
-    latest_row = fit_results_payload[max(fit_results_payload, key=int)]
-    assert latest_row["local_environment_hash"] == model.local_environment_hash
-    assert latest_row["orbit_fingerprints"] == orbit_fingerprints
-    assert "local_site_order" not in latest_row
 
 
 def test_lce_parameters_are_bound_to_orbit_fingerprints():
@@ -146,8 +116,7 @@ def test_lce_parameters_are_bound_to_orbit_fingerprints():
         center=0,
         cutoff=3.0,
     )
-    model = LocalClusterExpansion()
-    model.build(local_lattice, cutoff_cluster=[3.0, 3.0, 0.0])
+    model = LocalClusterExpansion.build(local_lattice, cluster_cutoffs={2: 3.0, 3: 3.0})
     orbit_fingerprints = model.get_orbit_fingerprints()
 
     parameter_payload = {
@@ -155,7 +124,7 @@ def test_lce_parameters_are_bound_to_orbit_fingerprints():
         "empty_cluster": 0.0,
         "orbit_fingerprints": orbit_fingerprints,
         "local_environment_hash": model.local_environment_hash,
-        "local_site_order": model.local_site_order.as_dict(),
+        "local_site_order": model.cluster_space.local_site_order.as_dict(),
     }
     model.set_parameters(parameter_payload)
 
@@ -324,8 +293,7 @@ def test_exported_concrete_models_expose_pymatgen_style_constructors():
 def test_local_cluster_expansion_declares_unset_fields():
     model = LocalClusterExpansion()
 
-    assert model.orbits is None
-    assert model.cluster_site_indices is None
+    assert model.cluster_space is None
     assert not model.has_parameters()
     assert model.get_orbit_fingerprints() == []
     assert repr(model) == "LocalClusterExpansion(orbits=0, sites=0)"

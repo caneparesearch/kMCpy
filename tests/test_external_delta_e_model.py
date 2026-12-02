@@ -6,6 +6,7 @@ from kmcpy.event import HopEvent
 from kmcpy.models.base import PropertyModel, RateModel
 from kmcpy.models.lce_barrier_model import LCEBarrierModel
 from kmcpy.models.local_cluster_expansion import LocalClusterExpansion
+from kmcpy.models.local_cluster_space import LocalClusterSpace
 from kmcpy.models.external_delta_e import ExternalDeltaEModel
 from kmcpy.simulator.engine import KMCEngine
 from kmcpy.simulator.rate_sums import RateSums
@@ -173,8 +174,8 @@ def test_a_delta_e_lce_gives_the_energy_change_for_the_events_direction():
     from kmcpy.models.lce_kernels import typed_nested_indices
 
     event = HopEvent(mobile_site_indices=(0, 1), local_site_indices=(0, 1))
-    delta_e = LocalClusterExpansion(target="delta_e")
-    delta_e.cluster_site_indices = typed_nested_indices([[[0]]])
+    delta_e = LocalClusterExpansion(LocalClusterSpace(), target="delta_e")
+    delta_e.cluster_space.cluster_site_indices = typed_nested_indices([[[0]]])
     delta_e.keci = [0.0]
     delta_e.empty_cluster = 40.0
     values = {

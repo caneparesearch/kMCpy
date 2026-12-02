@@ -1,4 +1,4 @@
-"""LCE workflow pieces: in-memory fitting and construction from a LatticeStructure."""
+"""LCE workflow pieces: construction from a LatticeStructure."""
 
 from pathlib import Path
 
@@ -22,35 +22,6 @@ def lattice():
     return kmcpy.LatticeStructure.from_cif(
         FILES / "EntryWithCollCode15546_Na4Zr2Si3O12_573K.cif", SITE_MAPPING, primitive=True
     )
-
-
-@pytest.mark.unit
-def test_fit_data_matches_file_based_fit(tmp_path):
-    files = dict(
-        ekra_fname=str(FIT_DATA / "e_kra.txt"),
-        weight_fname=str(FIT_DATA / "weight.txt"),
-        corr_fname=str(FIT_DATA / "correlation_matrix.txt"),
-    )
-    from_files, predicted_files, _ = LocalClusterExpansion().fit(
-        alpha=1.5,
-        keci_fname=str(tmp_path / "keci.txt"),
-        lce_params_fname=None,
-        lce_params_history_fname=None,
-        **files,
-    )
-
-    model = LocalClusterExpansion()
-    in_memory, predicted, targets = model.fit_data(
-        np.loadtxt(files["corr_fname"]),
-        np.loadtxt(files["ekra_fname"]),
-        weights=np.loadtxt(files["weight_fname"]),
-        alpha=1.5,
-    )
-
-    np.testing.assert_array_equal(in_memory.keci, from_files.keci)
-    np.testing.assert_array_equal(predicted, predicted_files)
-    np.testing.assert_array_equal(targets, np.loadtxt(files["ekra_fname"]))
-    assert model.has_parameters() and model.keci == list(in_memory.keci)
 
 
 @pytest.mark.unit

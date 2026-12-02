@@ -222,11 +222,11 @@ def main():
 
     if args.command == "LocalClusterExpansion":
         args.site_mapping = ast.literal_eval(args.site_mapping)
-        cutoff_cluster = [
-            int(args.cutoff_for_pair_cluster),
-            int(args.cutoff_for_triplet_cluster),
-            int(args.cutoff_for_quadruplet_cluster),
-        ]
+        cluster_cutoffs = {
+            2: float(args.cutoff_for_pair_cluster),
+            3: float(args.cutoff_for_triplet_cluster),
+            4: float(args.cutoff_for_quadruplet_cluster),
+        }
         print((vars(args)))
         template_structure = load_labeled_structure_from_cif(
             args.prim_cif_name,
@@ -242,11 +242,7 @@ def main():
             cutoff=float(args.cutoff_region),
             site_mapping=args.site_mapping,
         )
-        a = LocalClusterExpansion()
-        a.build(
-            local_lattice_structure=local_lattice_structure,
-            cutoff_cluster=cutoff_cluster,
-        )
+        a = LocalClusterExpansion.build(local_lattice_structure, cluster_cutoffs=cluster_cutoffs)
         a.to(args.local_cluster_expansion_json)
 
     if args.command == "GenerateEvents":
@@ -338,17 +334,15 @@ def main():
     if args.command == "fitLCEmodel":
 
         os.chdir(args.work_dir)
-        _, y_pred, y_true = LocalClusterExpansion().fit(
+        parameters, y_pred, y_true = LocalClusterExpansion().fit_data(
+            np.loadtxt(args.corr_fname),
+            np.loadtxt(args.ekra_fname),
+            weights=np.loadtxt(args.weight_fname),
             alpha=args.alpha,
             max_iter=args.max_iter,
-            ekra_fname=args.ekra_fname,
-            keci_fname=args.keci_fname,
-            weight_fname=args.weight_fname,
-            corr_fname=args.corr_fname,
-            fit_results_fname=args.fit_results_fname,
-            lce_params_fname=None,
-            lce_params_history_fname=None,
         )
+        np.savetxt(args.keci_fname, parameters.keci, fmt="%.8f")
+        parameters.to(args.fit_results_fname)
         print("fitting", y_pred, y_true)
 
 
