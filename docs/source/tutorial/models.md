@@ -6,10 +6,10 @@ before preparing the final simulation input.
 
 | Model | Use When | Data Needed |
 |---|---|---|
-| [`LocalBarrierModel`](../modules/local_barrier_model.rst) | Barriers can be written as explicit local rules. | Constants, count rules, wildcard rules, or exact local environments. |
-| [`LocalClusterExpansion`](../modules/local_cluster_expansion.rst) | A local scalar should be fitted from local-environment data. | A reference local lattice, cluster cutoffs, and fitted coefficients from NEB or other target data. |
-| [`CompositeLCEModel`](../modules/composite_lce_model.rst) | You have one model for `E_KRA` and optionally another model for site-energy differences. | A fitted KRA model and optional site-energy-difference model. |
-| [`SiteEnergyModel`](../modules/site_energy.rst) | A callable or external code supplies site-energy differences. | A runtime object or callable plus site/state mappings. |
+| [`LocalBarrierModel`][kmcpy.models.local_barrier_model.LocalBarrierModel] | Barriers can be written as explicit local rules. | Constants, count rules, wildcard rules, or exact local environments. |
+| [`LocalClusterExpansion`][kmcpy.models.local_cluster_expansion.LocalClusterExpansion] | A local scalar should be fitted from local-environment data. | A reference local lattice, cluster cutoffs, and fitted coefficients from NEB or other target data. |
+| [`CompositeLCEModel`][kmcpy.models.composite_lce_model.CompositeLCEModel] | You have one model for `E_KRA` and optionally another model for site-energy differences. | A fitted KRA model and optional site-energy-difference model. |
+| [`SiteEnergyModel`][kmcpy.models.site_energy.SiteEnergyModel] | A callable or external code supplies site-energy differences. | A runtime object or callable plus site/state mappings. |
 
 ## Local Barrier Branch
 

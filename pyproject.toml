@@ -57,10 +57,8 @@ dev = [
     "atommatch>=0.1",
 ]
 doc = [
-    "sphinx>=7.0",
-    "furo",
-    "sphinx-autodoc-typehints",
-    "myst-parser",
+    "zensical>=0.1.4",
+    "mkdocstrings-python>=1.18",
 ]
 gui = [
     "gooey"

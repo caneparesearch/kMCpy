@@ -1,9 +1,9 @@
 """Mapping from kMCpy active sites and states to an external occupation array.
 
 External site-energy codes (smol, CLEASE, ASE, project code) keep their own
-site order and occupation encoding. :class:`ExternalSiteMapping` translates a
+site order and occupation encoding. ``ExternalSiteMapping`` translates a
 kMCpy active-site index and state index into an external site index and
-occupation value, using dense lookup arrays built once by :meth:`prepare`.
+occupation value, using dense lookup arrays built once by ``prepare``.
 """
 
 from __future__ import annotations

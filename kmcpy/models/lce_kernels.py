@@ -1,9 +1,9 @@
 """Numba kernels for local cluster expansion correlations and composite rates.
 
 Cluster indices are passed as flat CSR-style arrays built by
-:func:`flatten_cluster_indices`, because passing nested ``numba.typed.List``
+``flatten_cluster_indices``, because passing nested ``numba.typed.List``
 objects into ``njit`` functions costs more than the calculation itself.
-:class:`LCEKernelInputs` bundles one model's arrays for the batched composite
+``LCEKernelInputs`` bundles one model's arrays for the batched composite
 rate kernel.
 """
 
@@ -107,8 +107,9 @@ def correlation(corr, occ_latt, orbit_offsets, cluster_offsets, sites):
     Args:
         corr: Output correlation array
         occ_latt: Occupation array for the lattice
-        orbit_offsets, cluster_offsets, sites: Flat cluster indices from
-            ``flatten_cluster_indices``
+        orbit_offsets: Flat cluster indices from ``flatten_cluster_indices``.
+        cluster_offsets: Flat cluster indices from ``flatten_cluster_indices``.
+        sites: Flat cluster indices from ``flatten_cluster_indices``.
     """
     for i in range(len(orbit_offsets) - 1): # loop through orbits
         corr[i] = 0

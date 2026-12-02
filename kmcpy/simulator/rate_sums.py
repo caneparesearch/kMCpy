@@ -1,6 +1,6 @@
 """Sums of event rates, for picking the next event in proportion to its rate.
 
-:class:`RateSums` keeps the sums either in a tree of partial sums (``"tree"``,
+``RateSums`` keeps the sums either in a tree of partial sums (``"tree"``,
 the default) or as a running total (``"sequential"``, which reproduces seeded
 runs of kMCpy 0.3). The numba kernels below are shared by the Python steps in
 ``KMC`` and the compiled steps in ``compiled_steps``, so both pick the same
@@ -89,7 +89,7 @@ def select_from_rate_tree(tree, target):
 
 
 class RateSums:
-    """Sums of the event rates in one of :data:`RATE_SUM_MODES`.
+    """Sums of the event rates in one of ``RATE_SUM_MODES``.
 
     Exactly one of ``tree`` and ``cumulative`` is used; the other is an
     empty array, so compiled code can tell the modes apart by length.

@@ -1,7 +1,7 @@
 # Local Environments And NEB Data
 
 This page is for the LCE branch of the workflow. If you use a
-[`LocalBarrierModel`](../modules/local_barrier_model.rst) with hand-written
+[`LocalBarrierModel`][kmcpy.models.local_barrier_model.LocalBarrierModel] with hand-written
 rules, you can skip this page and continue to [Prepare Input And Run kMC](run_kmc.md).
 
 You need the unfitted `model` from [Choose And Build A Model](models.md). This
@@ -39,14 +39,14 @@ for index, pair in enumerate(pairs):
 kMCpy prepares the ordered endpoints; it does not write VASP inputs or
 interpolate images. You can also build NEB cells yourself: only the local
 environment around the hop is used. For full control over the enumeration,
-use [`LocalEnvironmentEnumerator`](../modules/local_environment_enumerator.rst)
+use [`LocalEnvironmentEnumerator`][kmcpy.structure.local_environment_enumerator.LocalEnvironmentEnumerator]
 directly.
 
 For more options, see [Enumerate Local Environments](../howto/local_environment_enumeration.md).
 
 ## Read NEB Results
 
-An [`NEBEntry`](../modules/neb.rst) is one NEB calculation: the two endpoint
+An [`NEBEntry`][kmcpy.io.neb.entry.NEBEntry] is one NEB calculation: the two endpoint
 structures and the energy of every image, in eV. It is plain data, like
 pymatgen's `PDEntry`.
 

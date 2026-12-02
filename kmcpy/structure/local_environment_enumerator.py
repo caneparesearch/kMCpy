@@ -1,6 +1,6 @@
 """Enumerate local site states and NEB endpoints.
 
-:class:`LocalEnvironmentEnumerator` holds the active-site view of one
+``LocalEnvironmentEnumerator`` holds the active-site view of one
 ``LatticeStructure`` and implements the enumeration steps.
 """
 
@@ -83,7 +83,7 @@ EQUIVALENT_PAIR_TOLERANCES = dict(ltol=0.01, stol=0.01, angle_tol=0.5)
 def merge_equivalent_endpoint_pairs(pairs: Sequence[NEBEndpointPair]) -> list[NEBEndpointPair]:
     """Keep one of each group of symmetry-equivalent endpoint pairs.
 
-    Pairs are equivalent when their :meth:`~NEBEndpointPair.midpoint_structure`
+    Pairs are equivalent when their ``NEBEndpointPair.midpoint_structure``
     match (with ``atommatch``), so the kept pairs are distinct NEB
     calculations. The first pair of each group is kept, in the original
     order, with ``metadata["equivalent_pairs"]`` set to the group size.
@@ -264,9 +264,9 @@ class LocalEnvironmentEnumerator:
         """Enumerate environments and build one endpoint pair per environment.
 
         ``center`` defaults to the hop's first site; ``enumerate_kwargs`` are
-        passed to :meth:`enumerate`. With ``unique=True``, pairs that are the
+        passed to ``enumerate``. With ``unique=True``, pairs that are the
         same NEB calculation by symmetry are merged (see
-        :func:`merge_equivalent_endpoint_pairs`; needs ``atommatch``).
+        ``merge_equivalent_endpoint_pairs``; needs ``atommatch``).
         ``max_results`` limits the enumeration, before pairs are merged.
         """
         resolved_mobile_ion_indices = _mobile_ion_indices(mobile_ion_indices)

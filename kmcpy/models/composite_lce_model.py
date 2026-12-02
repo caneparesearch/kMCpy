@@ -179,9 +179,9 @@ class CompositeLCEModel(BaseModel):
                 the order the event generator uses, so the model lines up
                 with events from ``kmcpy.HopEvents``.
 
-        Fit it with :meth:`fit`. The model records its hops and local
+        Fit it with ``fit``. The model records its hops and local
         environment, so a simulation can generate matching events from it
-        (:meth:`hop_events`).
+        (``hop_events``).
         """
         if hop is not None and site is not None:
             raise ValueError("Give one of site= or hop=")
@@ -290,7 +290,7 @@ class CompositeLCEModel(BaseModel):
         weights: Mapping | Callable | None = None,
         exclude: Sequence[str] = (),
     ) -> FitReport:
-        """Fit the model to NEB entries and return a :class:`FitReport`.
+        """Fit the model to NEB entries and return a ``FitReport``.
 
         The KRA part is fitted to ``entry.e_kra`` and the site part to
         ``entry.delta_e`` (in the model's hop direction). Every choice is an

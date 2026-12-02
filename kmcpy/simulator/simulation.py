@@ -1,13 +1,13 @@
 """Assemble a kMC simulation from interchangeable components.
 
-A simulation runs on one :class:`~kmcpy.structure.LatticeStructure` (every
+A simulation runs on one ``kmcpy.structure.LatticeStructure`` (every
 site of the simulated supercell and the species it may hold) and has one
 component per slot; any component that fits the slot can be used:
 
 ========  =========================================================  ==========================
 Slot      Accepts                                                    Built-in options
 ========  =========================================================  ==========================
-events    ``EventLib``, an event-file path, or an object with        :class:`HopEvents`
+events    ``EventLib``, an event-file path, or an object with        ``HopEvents``
           ``generate(lattice_structure) -> EventLib``; may be
           omitted for a model that records its hop
           (``CompositeLCEModel.build``)
@@ -51,8 +51,8 @@ The same simulation as a YAML input file (``Simulation.from_file``,
     run: {temperature: 298.0, kmc_passes: 1000, random_seed: 1, output_dir: results}
 
 Custom event sources and state builders become available by ``type`` name with
-:func:`register_event_source` and :func:`register_state_builder` (models:
-:func:`kmcpy.register_model`).
+``register_event_source`` and ``register_state_builder`` (models:
+``kmcpy.register_model``).
 """
 
 from __future__ import annotations
@@ -163,7 +163,7 @@ class Simulation:
             ``CompositeLCEModel.build``.
         model: Rate-model slot.
         state: Initial-state slot.
-        output_dir: Default result folder for :meth:`run`.
+        output_dir: Default result folder for ``run``.
         **settings: Run settings. Usually only ``temperature`` (K) and
             ``kmc_passes`` are needed, plus ``random_seed`` for reproducible
             runs. Optional: ``attempt_frequency`` (Hz, default 1e13),

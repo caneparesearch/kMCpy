@@ -60,7 +60,7 @@ class LatticeStructure(ABC):
                 LCE evaluates q - 1 Chebyshev site functions for q allowed
                 species.
             supercell_shape: Repetitions of the template that are simulated
-                (see :meth:`make_supercell`).
+                (see ``make_supercell``).
         '''
         template_structure, site_mapping = _ordered_template_and_mapping(
             template_structure, site_mapping

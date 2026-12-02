@@ -4,7 +4,7 @@ Event, initial-state, and model files refer to sites by index, and supercells
 are built along the lattice vectors, so the choice of lattice vectors is part
 of a simulation's identity. pymatgen may pick different but equivalent
 primitive vectors between releases (pymatgen 2026 returns ``(-a, -c, -b)``
-where 2025 returned ``(a, b, c)`` for NASICON). :func:`standardize_lattice_basis`
+where 2025 returned ``(a, b, c)`` for NASICON). ``standardize_lattice_basis``
 replaces that choice with a deterministic one that depends only on the lattice
 itself and the Cartesian frame.
 """

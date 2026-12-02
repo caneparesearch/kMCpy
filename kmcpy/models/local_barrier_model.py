@@ -212,9 +212,9 @@ class EventSites:
 class BarrierRule:
     """One validated ``LocalBarrierModel`` rule.
 
-    Build rules from plain dictionaries with :meth:`from_dict`, which accepts
+    Build rules from plain dictionaries with ``from_dict``, which accepts
     the same keys as model files and ``LocalBarrierModel(rules=[...])``;
-    :meth:`as_dict` writes them back. Fields that do not apply to a rule's
+    ``as_dict`` writes them back. Fields that do not apply to a rule's
     ``type`` are ``None``.
     """
 
@@ -531,7 +531,7 @@ class LocalBarrierModel(BaseModel):
     """
     Choose migration barriers from ordered local-environment rules.
 
-    ``LocalBarrierModel`` stores an ordered list of :class:`BarrierRule` objects,
+    ``LocalBarrierModel`` stores an ordered list of ``BarrierRule`` objects,
     built from plain rule dictionaries, and evaluates them against a ``State``
     and ``Event``. Each rule returns a dictionary of
     numeric properties; by default ``compute`` returns the ``barrier`` property.

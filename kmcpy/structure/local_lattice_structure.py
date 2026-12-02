@@ -323,7 +323,7 @@ class LocalLatticeStructure(LatticeStructure):
         ``cutoff`` of either end, without the two hop sites (one is always
         occupied and the other empty). Positions are relative to the hop
         midpoint; ``hop_vector`` points from start to end. Use
-        :meth:`sites_of` to list another hop's sites in this order.
+        ``sites_of`` to list another hop's sites in this order.
         """
         start_label, end_label = hop
         template = lattice_structure.template_structure

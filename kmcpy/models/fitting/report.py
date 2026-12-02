@@ -52,10 +52,10 @@ class PartFit:
 
 @dataclass
 class FitReport:
-    """Result of ``CompositeLCEModel.fit``: one :class:`PartFit` per fitted part.
+    """Result of ``CompositeLCEModel.fit``: one ``PartFit`` per fitted part.
 
-    ``print(report)`` gives the errors and worst entries, :meth:`table` the
-    per-entry values, and :meth:`plot` parity plots. Energies are in meV.
+    ``print(report)`` gives the errors and worst entries, ``table`` the
+    per-entry values, and ``plot`` parity plots. Energies are in meV.
     """
 
     parts: dict[str, PartFit]

@@ -31,17 +31,3 @@ For the main workflow, start with the [tutorial overview](../tutorial/index.md).
   every kMC step.
 - [Enumerate local environments](local_environment_enumeration.md): generate
   ordered local structures and NEB endpoint pairs.
-
-```{toctree}
-:maxdepth: 1
-:hidden:
-
-attach_properties
-custom_model
-local_barrier_model
-basis_functions
-neb_fitting
-local_site_order
-external_site_energy
-local_environment_enumeration
-```

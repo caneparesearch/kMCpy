@@ -42,11 +42,11 @@ KMC run -> Tracker -> results and analysis
 There are two common model branches:
 
 - **Local barrier branch**: write explicit barriers with
-  [`LocalBarrierModel`](../modules/local_barrier_model.rst). You do not need
+  [`LocalBarrierModel`][kmcpy.models.local_barrier_model.LocalBarrierModel]. You do not need
   NEB enumeration or fitting unless you want exact local-environment rules from
   calculated barriers.
 - **LCE branch**: build a
-  [`LocalClusterExpansion`](../modules/local_cluster_expansion.rst), enumerate
+  [`LocalClusterExpansion`][kmcpy.models.local_cluster_expansion.LocalClusterExpansion], enumerate
   local environments, collect NEB or other target data, fit coefficients, then
   use the fitted model in kMC.
 
@@ -59,17 +59,3 @@ kMC](run_kmc.md).
 
 Advanced pages cover custom properties, custom models, advanced local barrier
 rules, basis functions, local site order, and external-code adapters.
-
-```{toctree}
-:maxdepth: 1
-
-structure
-models
-events
-local_environments_neb
-lce_fitting
-run_kmc
-tracker_outputs
-analysis
-units_interoperability
-```

@@ -75,7 +75,7 @@ class SiteEnergyModel(BaseModel):
             **compute_kwargs,
         )
 
-    where ``changes`` is a list of :class:`MappedOccupationChange` objects.
+    where ``changes`` is a list of ``MappedOccupationChange`` objects.
     Simple callables may also accept only the subset they need, such as
     ``event`` and ``simulation_state``. It must return
     ``E_after_hop - E_before_hop`` in ``units``.

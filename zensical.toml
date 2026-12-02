@@ -1,0 +1,120 @@
+[project]
+site_name = "kMCpy"
+site_description = "Kinetic Monte Carlo simulations of ion transport in crystalline materials"
+site_url = "https://kmcpy.readthedocs.io/"
+repo_url = "https://github.com/caneparesearch/kMCpy"
+repo_name = "caneparesearch/kMCpy"
+copyright = "Copyright &copy; 2022-2026 Canepa Research Lab and DENG Group"
+docs_dir = "docs/source"
+site_dir = "site"
+extra_javascript = [
+  "javascripts/mathjax.js",
+  "https://unpkg.com/mathjax@3/es5/tex-mml-chtml.js",
+]
+
+nav = [
+  { "Home" = "index.md" },
+  { "Get Started" = [
+    "install.md",
+    "quickstart.md",
+    "cli.md",
+    "mechanism.md",
+  ] },
+  { "Tutorial" = [
+    "tutorial/index.md",
+    "tutorial/structure.md",
+    "tutorial/models.md",
+    "tutorial/events.md",
+    "tutorial/local_environments_neb.md",
+    "tutorial/lce_fitting.md",
+    "tutorial/run_kmc.md",
+    "tutorial/tracker_outputs.md",
+    "tutorial/analysis.md",
+    "tutorial/units_interoperability.md",
+  ] },
+  { "How-To" = [
+    "howto/index.md",
+    "howto/attach_properties.md",
+    "howto/custom_model.md",
+    "howto/local_barrier_model.md",
+    "howto/basis_functions.md",
+    "howto/neb_fitting.md",
+    "howto/local_site_order.md",
+    "howto/external_site_energy.md",
+    "howto/local_environment_enumeration.md",
+  ] },
+  { "Reference" = [
+    "reference/index.md",
+  ] },
+  { "About" = "about.md" },
+]
+
+[project.theme]
+language = "en"
+features = [
+  "content.code.copy",
+  "navigation.indexes",
+  "navigation.sections",
+  "navigation.tabs",
+  "navigation.top",
+  "navigation.footer",
+  "search.highlight",
+  "toc.follow",
+]
+
+[[project.theme.palette]]
+media = "(prefers-color-scheme: light)"
+scheme = "default"
+toggle.icon = "lucide/sun"
+toggle.name = "Switch to dark mode"
+
+[[project.theme.palette]]
+media = "(prefers-color-scheme: dark)"
+scheme = "slate"
+toggle.icon = "lucide/moon"
+toggle.name = "Switch to light mode"
+
+[project.markdown_extensions]
+abbr = {}
+admonition = {}
+attr_list = {}
+def_list = {}
+footnotes = {}
+md_in_html = {}
+tables = {}
+toc = { permalink = true }
+pymdownx.arithmatex = { generic = true }
+pymdownx.details = {}
+pymdownx.highlight = { anchor_linenums = true }
+pymdownx.inlinehilite = {}
+pymdownx.superfences = {}
+pymdownx.tabbed = { alternate_style = true }
+
+# API reference: one page per module, generated from the docstrings.
+[project.plugins.api-autonav]
+modules = ["kmcpy"]
+api_root_uri = "api"
+nav_section_title = "Reference"
+exclude = ["kmcpy.logo", "kmcpy.cli.gui_wrapper"]
+
+[project.plugins.mkdocstrings.handlers.python]
+paths = ["."]
+inventories = [
+  "https://docs.python.org/3/objects.inv",
+  "https://numpy.org/doc/stable/objects.inv",
+  "https://pymatgen.org/objects.inv",
+]
+
+[project.plugins.mkdocstrings.handlers.python.options]
+docstring_style = "google"
+docstring_options = { ignore_init_summary = true, warn_missing_types = false }
+merge_init_into_class = true
+members_order = "source"
+separate_signature = true
+show_signature_annotations = true
+signature_crossrefs = true
+show_root_heading = true
+show_source = true
+show_symbol_type_heading = true
+show_symbol_type_toc = true
+filters = ["!^_"]

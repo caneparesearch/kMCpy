@@ -50,10 +50,10 @@ DEFAULT_CLUSTER_CUTOFFS = {2: 6.0, 3: 6.0}
 class LocalClusterSpace:
     """The local environment of a hop and the clusters on it (no coefficients).
 
-    Build one with :meth:`from_lattice_structure` (center, cutoff, cluster
-    sizes) or :meth:`from_local_lattice_structure`. It gives correlation
-    vectors (:meth:`correlations`, :meth:`features` for NEB entries) and reads
-    NEB endpoints onto its sites (:meth:`match_neb_entry`). Attach
+    Build one with ``from_lattice_structure`` (center, cutoff, cluster
+    sizes) or ``from_local_lattice_structure``. It gives correlation
+    vectors (``correlations``, ``features`` for NEB entries) and reads
+    NEB endpoints onto its sites (``match_neb_entry``). Attach
     coefficients with ``LocalClusterExpansion(space)``.
     """
 
@@ -348,7 +348,7 @@ class LocalClusterSpace:
         )
 
     def _match_hop_entry(self, entry) -> tuple[np.ndarray, int]:
-        """:meth:`match_neb_entry` for a hop-centered space."""
+        """``match_neb_entry`` for a hop-centered space."""
         moving = entry.moving_site
         start = entry.initial[moving].coords
         delta = entry.final[moving].frac_coords - entry.initial[moving].frac_coords
@@ -401,7 +401,7 @@ class LocalClusterSpace:
             )
 
     def correlations(self, occupation) -> np.ndarray:
-        """Correlation vector of a local occupation (see :meth:`local_states`)."""
+        """Correlation vector of a local occupation (see ``local_states``)."""
         corr = np.empty(len(self.cluster_site_indices))
         self.fill_correlations(corr, np.asarray(occupation))
         return corr
@@ -501,7 +501,7 @@ class LocalClusterSpace:
 
         ``operations`` are rotations about the environment's center that map
         the environment onto itself. Site-centered spaces keep grouping by
-        equal distances (:meth:`build_orbits`, ``ClusterMatcher``). Each orbit lists its clusters with their
+        equal distances (``build_orbits``, ``ClusterMatcher``). Each orbit lists its clusters with their
         sites in the order of the representative's image, so decorations of
         multicomponent sites line up.
         """

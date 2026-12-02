@@ -22,7 +22,7 @@ class Occupation:
     site, e.g. ``0`` = Na and ``1`` = vacancy for a site allowing
     ``["Na", "X"]``. Fixed sites are not included.
 
-    Create one with :meth:`random` or :meth:`from_structure`, or from values
+    Create one with ``random`` or ``from_structure``, or from values
     (e.g. ``Occupation(lattice, tracker.state.occupations)``), and pass it as a
     simulation's ``state``.
     """
@@ -150,7 +150,7 @@ class Occupation:
         """This configuration as an ordered pymatgen ``Structure`` (vacancies left out).
 
         Sites are in the order of ``LatticeStructure.as_structure``; the
-        reverse is :meth:`from_structure`.
+        reverse is ``from_structure``.
         """
         order = self.lattice_structure.active_site_order
         structure = order.full_structure()

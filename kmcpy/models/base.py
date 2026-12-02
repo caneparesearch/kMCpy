@@ -72,9 +72,9 @@ class BaseModel(MSONable, ABC):
     - `as_dict` and `from_dict` handle structured data.
     - `to` and `from_file` handle file I/O.
     
-    Model files come in two forms, both handled by :meth:`from_file`:
+    Model files come in two forms, both handled by ``from_file``:
 
-    - the ``as_dict`` payload written by :meth:`to`, with ``@module`` and
+    - the ``as_dict`` payload written by ``to``, with ``@module`` and
       ``@class``;
     - an envelope ``{"filetype": "kmcpy.model_file", "model_type": MODEL_TYPE,
       PAYLOAD_KEY: payload}``. Subclasses set ``MODEL_TYPE`` and, when the
@@ -129,7 +129,7 @@ class BaseModel(MSONable, ABC):
         return None
 
     def compiled_rates(self, *, events, runtime_config, simulation_state) -> "CompiledRates | None":
-        """Return this model's rates as a :class:`CompiledRates` kernel, or ``None``.
+        """Return this model's rates as a ``CompiledRates`` kernel, or ``None``.
 
         With a kernel, KMC runs whole stretches of steps in compiled code
         instead of calling ``compute_probabilities`` and ``apply_event`` per
@@ -143,7 +143,7 @@ class BaseModel(MSONable, ABC):
         """Load the configured model.
 
         Called on ``BaseModel``, this dispatches to the concrete model class
-        declared by the model file or ``config.model_type`` (see :meth:`load`).
+        declared by the model file or ``config.model_type`` (see ``load``).
         Called on a concrete subclass, it loads that subclass directly from
         ``config.model_file``.
         """
@@ -160,7 +160,7 @@ class BaseModel(MSONable, ABC):
 
         The class is taken from the file: the ``model_type`` of a
         ``kmcpy.model_file`` envelope, or the ``@module``/``@class`` of a
-        payload written by :meth:`to`. ``model_type`` (default
+        payload written by ``to``. ``model_type`` (default
         ``"composite_lce"``) is only used for files that carry neither.
         """
         payload = loadfn(model_file, cls=None)
@@ -257,7 +257,7 @@ class BaseModel(MSONable, ABC):
         """Create a model object from a serialized file or model-file envelope.
 
         Called on ``BaseModel``, the model class is taken from the file (see
-        :meth:`load`).
+        ``load``).
         """
         if cls is BaseModel:
             return BaseModel.load(fname)

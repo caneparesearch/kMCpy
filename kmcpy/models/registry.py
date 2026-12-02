@@ -1,7 +1,7 @@
 """Model types for model files and resolution of serialized model classes.
 
 Built-in model types are listed in ``MODEL_CLASS_REGISTRY``. Register your
-own model class with :func:`register_model` so that model files, YAML inputs,
+own model class with ``register_model`` so that model files, YAML inputs,
 and ``BaseModel.load`` can refer to it by name::
 
     @register_model("my_model")

@@ -293,6 +293,14 @@
 
 ### Changed
 
+- The documentation is built with Zensical instead of Sphinx: `zensical.toml`
+  holds the navigation, and the API reference is generated from the
+  docstrings on every build (one page per module), replacing
+  `scripts/build_doc.py` and the checked-in `docs/source/modules/*.rst`.
+  Build locally with `uv sync --extra doc` and `uv run zensical serve`; Read
+  the Docs builds it through `.readthedocs.yaml`. `kmcpy.cli` and
+  `kmcpy.models.fitting` are regular packages (with `__init__.py`).
+
 - One step path in `KMC`: `propose()` always returns `(event, dt,
   event_index)`, the run loop always passes `event_index` to `update()`, and
   the model hooks (`initialize_state`, `rate_sites`, `apply_event`,

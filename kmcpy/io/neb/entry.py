@@ -31,7 +31,7 @@ class NEBEntry(MSONable):
 
     An entry is one hop between neighboring sites. An NEB through an
     intermediate site (e.g. Na2 -> Na1 -> Na2') holds two hops: read each
-    half with ``images=(start, end)`` (see :meth:`from_vasp_dir`). An entry
+    half with ``images=(start, end)`` (see ``from_vasp_dir``). An entry
     whose energies have a minimum part-way along warns.
 
     Args:

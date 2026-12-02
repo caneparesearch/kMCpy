@@ -556,11 +556,9 @@ def find_atom_indices(
         structure (Structure): structure object to work on
         site_selection_kind (str, optional): Select from ["species", "label"].
             Defaults to "species".
-        atom_identifier (str, optional): identifier of atom. Defaults to "Li+".
-
-        typical input:
-        site_selection_kind=species, atom_identifier="Li+"
-        site_selection_kind=label, atom_identifier="Li1"
+        atom_identifier (str, optional): identifier of atom, e.g. ``"Li+"`` for
+            ``site_selection_kind="species"`` or ``"Li1"`` for ``"label"``.
+            Defaults to "Li+".
 
     Raises:
         ValueError: site_selection_kind is not recognized.
@@ -645,10 +643,11 @@ class HopEvents:
         hop: ``(start, end)`` CIF labels, e.g. ``("Na1", "Na2")``: one event
             per hop of that kind, with the sites within ``cutoff`` of either
             end listed in the same order for every hop (see
-            :meth:`LocalLatticeStructure.sites_of`).
-        By default every site of the mobile species can hop.
+            ``LocalLatticeStructure.sites_of``). Without ``site`` or ``hop``,
+            every site of the mobile species can hop.
         mobile_species: Mobile species; inferred from the site mapping by default.
-        rtol, atol: Tolerances for matching local environments.
+        rtol: Relative tolerance for matching local environments.
+        atol: Absolute tolerance for matching local environments.
     """
 
     def __init__(
@@ -689,7 +688,7 @@ class HopEvents:
         The hops are the ``start``-``end`` pairs as long as the reference hop
         (the first ``start`` site to its nearest ``end`` site). A hop between
         two sites of the same label is listed once. Only the hops starting in
-        one unit cell are placed with :meth:`LocalLatticeStructure.sites_of`;
+        one unit cell are placed with ``LocalLatticeStructure.sites_of``;
         the others are lattice translations of them.
         """
         if self.cutoffs:

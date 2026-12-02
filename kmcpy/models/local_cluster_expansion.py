@@ -25,9 +25,9 @@ class LocalClusterExpansion(BaseModel):
 
     A cluster space (``LocalClusterSpace``: the local sites and their clusters)
     plus fitted coefficients (``keci``, ``empty_cluster``). Create it from a
-    space, ``LocalClusterExpansion(space)``, with :meth:`build`, or load it
-    with :meth:`from_dict`/:meth:`from_file`; then fit it (:meth:`fit_data`)
-    or attach coefficients with :meth:`set_parameters`. The space's fields
+    space, ``LocalClusterExpansion(space)``, with ``build``, or load it
+    with ``from_dict``/``from_file``; then fit it (``fit_data``)
+    or attach coefficients with ``set_parameters``. The space's fields
     (``orbits``, ``cluster_site_indices``, ...) and methods
     (``correlations``, ``match_neb_entry``, ...) are also available on the
     model.
@@ -114,7 +114,7 @@ class LocalClusterExpansion(BaseModel):
         """Fit parameters from fitting files (see ``LCEFitter.fit``).
 
         Includes this model's local-environment metadata. Returns the
-        parameters without attaching them; see :meth:`fit_data` for in-memory
+        parameters without attaching them; see ``fit_data`` for in-memory
         fitting that also sets them.
         """
         for key, value in self._fit_metadata().items():
@@ -136,7 +136,7 @@ class LocalClusterExpansion(BaseModel):
 
         Args:
             correlation_matrix: ``(n_samples, n_features)`` correlation vectors
-                of this model, one row per sample (see :meth:`correlations`).
+                of this model, one row per sample (see ``correlations``).
             targets: Target values in meV (E_KRA or site-energy differences).
             alpha: Lasso regularization strength.
             weights: Optional per-sample weights (default 1).

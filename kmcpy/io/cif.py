@@ -13,7 +13,7 @@ properties:
 
 Primitive cells are reduced by kMCpy rather than by the parser and expressed
 in a version-independent lattice basis (see
-:func:`kmcpy.structure.lattice_basis.standardize_lattice_basis`), because site
+``kmcpy.structure.lattice_basis.standardize_lattice_basis``), because site
 indices in event, state, and model files depend on it.
 """
 

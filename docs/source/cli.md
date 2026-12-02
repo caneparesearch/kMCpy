@@ -44,7 +44,7 @@ This writes:
 - `kmcpy_sample/initial_state.json`.
 
 The generated model is a constant-barrier
-[`LocalBarrierModel`](modules/local_barrier_model.rst). The generated state is a
+[`LocalBarrierModel`][kmcpy.models.local_barrier_model.LocalBarrierModel]. The generated state is a
 small active-site occupation vector. These files are useful for learning the file
 format, but they are not a physical system until `lattice_structure.structure` and
 `events` point to real data.
@@ -129,5 +129,5 @@ python -c "from kmcpy.simulator.config import Configuration; Configuration.help_
 
 - [Quickstart](quickstart.md)
 - [Prepare Input And Run kMC](tutorial/run_kmc.md)
-- [Configuration API](modules/config.rst)
-- [High-level Python API](modules/kmc.rst)
+- [Configuration API][kmcpy.simulator.config]
+- [High-level Python API][kmcpy.simulator.kmc]

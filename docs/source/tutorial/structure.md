@@ -72,7 +72,7 @@ In this example:
 - Si sites are active substitutional sites. They can be `Si` or `P`.
 - Zr and O sites are fixed because only one species is allowed.
 
-kMCpy builds an [`ActiveSiteOrder`](../modules/active_site_order.rst) from the
+kMCpy builds an [`ActiveSiteOrder`][kmcpy.structure.active_site_order.ActiveSiteOrder] from the
 structure and `site_mapping`. This is the compact global sequence used by
 occupation vectors, event indices, and external site-energy mappings.
 
@@ -99,13 +99,13 @@ active-site order.
 
 ## Two Site Orders To Remember
 
-[`ActiveSiteOrder`](../modules/active_site_order.rst) is the global active-site
+[`ActiveSiteOrder`][kmcpy.structure.active_site_order.ActiveSiteOrder] is the global active-site
 sequence used by kMC.
 
-[`LocalSiteOrder`](../modules/local_site_order.rst) is the local environment
+[`LocalSiteOrder`][kmcpy.structure.local_site_order.LocalSiteOrder] is the local environment
 sequence used by an LCE correlation vector around one event. It does not choose
 the local-environment center; the center is supplied by
-[`LocalLatticeStructure`](../modules/local_lattice_structure.rst).
+[`LocalLatticeStructure`][kmcpy.structure.local_lattice_structure.LocalLatticeStructure].
 
 This distinction matters most when reusing fitted LCE coefficients or mapping
 kMCpy occupations to external codes.

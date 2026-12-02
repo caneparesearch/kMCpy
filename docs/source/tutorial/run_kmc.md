@@ -2,8 +2,8 @@
 
 After the structure, event library, model, and initial occupations are ready,
 combine them into a run. In Python, plug them into a
-[`Simulation`](../modules/simulation.rst); for input files and the CLI, use a
-[`Configuration`](../modules/config.rst).
+[`Simulation`][kmcpy.simulator.simulation.Simulation]; for input files and the CLI, use a
+[`Configuration`][kmcpy.simulator.config.Configuration].
 
 ## Assemble A Simulation In Python
 
@@ -37,7 +37,7 @@ and the hop length used for the correlation factor (from the events) are
 derived; pass `mobile_ion_specie`, `mobile_ion_charge`, or
 `elementary_hop_distance` only to override them.
 
-The [`LatticeStructure`](../modules/lattice_structure.rst) is the part every
+The [`LatticeStructure`][kmcpy.structure.lattice_structure.LatticeStructure] is the part every
 component shares. It is the disordered structure: every site that can be
 occupied and the species it may hold. Partial occupancies in the CIF define
 these (`Na: 0.75` means Na or vacancy); `site_mapping` lists what may vary for
@@ -49,7 +49,7 @@ it into the simulated supercell, and from it comes the order of the active sites
 files, models, and states are checked against it, so they cannot silently refer
 to a different cell.
 
-A configuration is an [`Occupation`](../modules/occupation.rst)
+A configuration is an [`Occupation`][kmcpy.structure.occupation.Occupation]
 (`kmcpy.structure.Occupation`): the species on every active site of the
 simulated cell.
 
@@ -134,9 +134,9 @@ config = Configuration(
 tracker = run(config)
 ```
 
-[`run(config)`](../modules/kmc.rst) loads the files, runs the
+[`run(config)`][kmcpy.simulator.kmc.run] loads the files, runs the
 simulation, writes standard outputs, and returns the
-[`Tracker`](../modules/tracker.rst).
+[`Tracker`][kmcpy.simulator.tracker.Tracker].
 
 The important `Configuration` fields are:
 

@@ -1,6 +1,6 @@
 """KMC steps run in compiled code, for models with a compiled rate kernel.
 
-``KMC.run`` hands stretches of steps to :class:`CompiledSteps` when the model
+``KMC.run`` hands stretches of steps to ``CompiledSteps`` when the model
 returns a kernel from ``BaseModel.compiled_rates``. Each stretch ends at the
 end of a pass or at the first step where the tracker has something to sample,
 so the tracker and property callbacks see the same states as in the Python
