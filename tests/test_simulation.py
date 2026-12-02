@@ -47,9 +47,16 @@ def _same_results(result, expected):
 
 @pytest.mark.integration
 def test_simulation_matches_a_kmcpy_0_4_input(supercell, tmp_path):
+    # The generated events are those of the 0.4 event file, in another order
+    # (0.5 lists them by cell).
+    fixture_events = EventLibrary.from_file(str(FILES / "input" / "events.json")).events
+    generated = kmcpy.HopEvents(**NASICON_EVENTS).generate(supercell).events
+    assert sorted((e.mobile_site_indices, e.local_site_indices) for e in generated) == sorted(
+        (e.mobile_site_indices, e.local_site_indices) for e in fixture_events
+    )
     simulation = kmcpy.Simulation(
         supercell,
-        events=kmcpy.HopEvents(**NASICON_EVENTS),
+        events=FILES / "input" / "events.json",
         model=FILES / "input" / "model.json",
         occupation=FILES / "input" / "initial_state.json",
         **RUN_SETTINGS,
@@ -58,10 +65,6 @@ def test_simulation_matches_a_kmcpy_0_4_input(supercell, tmp_path):
     assert (engine.mobile_species, engine.mobile_charge) == ("Na", 1.0)
     # Derived from the events; 3.47782 is the same length rounded.
     assert engine.hop_distance == pytest.approx(3.47782, abs=1e-5)
-    fixture_events = EventLibrary.from_file(str(FILES / "input" / "events.json")).events
-    assert [(e.mobile_site_indices, e.local_site_indices) for e in engine.event_lib.events] == [
-        (e.mobile_site_indices, e.local_site_indices) for e in fixture_events
-    ]
     results = simulation.run(output=tmp_path / "simulation.h5")
     assert (tmp_path / "simulation.h5").exists()
 
@@ -182,7 +185,7 @@ def test_registered_models_load_by_type(tmp_path):
 def test_examples_run(tmp_path):
     minimal = runpy.run_path(str(EXAMPLES / "minimal_example.py"))
     results = minimal["main"](output=tmp_path / "minimal.h5", kmc_passes=100)
-    assert np.isclose(results.conductivity, 1.1823906621661553)
+    assert np.isclose(results.conductivity, 2.4876575321861742)
     assert kmcpy.Results.from_file(tmp_path / "minimal.h5").series.equals(results.series)
 
     tutorial = runpy.run_path(str(EXAMPLES / "tutorial_nasicon.py"))
@@ -354,7 +357,7 @@ def test_example_notebook_runs(tmp_path, monkeypatch):
     )
     namespace = {}
     exec(compile(code.replace("plt.show()", "plt.close('all')"), "NASICON.ipynb", "exec"), namespace)
-    assert np.isclose(namespace["results"].conductivity, 1.1823906621661553)
+    assert np.isclose(namespace["results"].conductivity, 2.4876575321861742)
 
     # The YAML cell describes the constant-barrier run from the notebook.
     yaml = re.search(r"```yaml\n(.*?)```", "".join(notebook["cells"][-1]["source"]), re.S).group(1)

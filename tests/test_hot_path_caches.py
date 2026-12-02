@@ -172,6 +172,16 @@ def test_event_lib_dependency_cache_follows_regenerated_matrix():
 
 
 @pytest.mark.unit
+def test_event_lib_take_reorders_events_with_their_local_sites():
+    event_lib = EventLibrary.from_arrays([[0, 1], [2, 3], [4, 5]], [0, 1, 1, 4], [7, 8, 9, 6])
+    taken = event_lib.take([2, 0])
+    assert taken.mobile_site_indices.tolist() == [[4, 5], [0, 1]]
+    assert [taken.local_site_indices(i) for i in range(len(taken))] == [(8, 9, 6), (7,)]
+    assert taken.local_offsets.tolist() == [0, 3, 4]
+    assert taken.mobile_site_indices.dtype == np.int32 and taken.local_offsets.dtype == np.int64
+
+
+@pytest.mark.unit
 def test_external_delta_e_rejects_unused_delta_kwargs_on_every_call():
     def delta_fn(changes):
         return 0.0

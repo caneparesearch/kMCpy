@@ -506,7 +506,7 @@ class EventGenerator:
                     "images of one site, or the site itself). Use a larger "
                     "supercell_shape or a smaller cutoff."
                 )
-            # Events in the order: cell, then target.
+            # Per migrating ion: cell, then target (sorted by cell below).
             mobile_blocks.append(np.stack([np.repeat(starts, len(targets)), local[:, targets].ravel()], axis=1))
             local_blocks.append(np.repeat(local, len(targets), axis=0))
 
@@ -521,6 +521,10 @@ class EventGenerator:
             np.concatenate([[0], np.cumsum(lengths)]),
             np.concatenate([block.ravel() for block in local_blocks]),
         )
+        # Spatial order: by the cell of the start site, then migrating ion and
+        # target, so events close in space are close in index (as for hop=).
+        start_cells = event_lib.mobile_site_indices[:, 0] % cell_count
+        event_lib = event_lib.take(np.argsort(start_cells, kind="stable"))
         event_lib.set_index_metadata(event_active_site_order)
 
         if event_file is not None:

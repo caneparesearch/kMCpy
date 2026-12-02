@@ -215,6 +215,20 @@ one HDF5 file during the run. Runs can record their trajectory.
   Metadata, event files, initial states and external-model files from before
   (v1, per-site lists) still load and match:
   `ActiveSiteOrder.matches_fingerprint` also accepts the old fingerprint.
+- `Occupation.values` (and so `SimulationState.occupations`) is a NumPy
+  `int8` array instead of a list (`int16` for sites with more than 127
+  states). Compare with `.tolist()` or `np.array_equal`; a callback that
+  keeps `state.occupations` must copy it, because the array changes in
+  place as the run goes on. Event-library site and dependency indices are
+  `int32` (`int64` beyond 2**31 sites) and hop codes `int8`; offsets stay
+  `int64`.
+- Generated events are in spatial order: by the cell of the start site,
+  then migrating ion and target (`site=` and default events; `hop=` events
+  already were). The events and dependencies are the same as before, but
+  numbered differently, so seeded runs give other trajectories (the NASICON
+  regression reference was regenerated; initial rates are the old ones,
+  permuted). Event files written before keep their order.
+  `EventLibrary.take(order)` reorders or selects events.
 
 ### New features
 

@@ -174,6 +174,21 @@ class EventLibrary:
         offsets = self.local_offsets
         return tuple(self._local_sites[offsets[index]:offsets[index + 1]].tolist())
 
+    def take(self, order) -> "EventLibrary":
+        """A new library with events ``order`` (indices into this one), in that order.
+
+        Index metadata is kept; hop codes and dependencies are not (they are
+        recomputed by the engine).
+        """
+        order = np.asarray(order, dtype=np.int64).ravel()
+        offsets = self.local_offsets
+        lengths = offsets[order + 1] - offsets[order]
+        new_offsets = np.concatenate([[0], np.cumsum(lengths)]).astype(np.int64)
+        gather = np.repeat(offsets[order] - new_offsets[:-1], lengths) + np.arange(int(new_offsets[-1]), dtype=np.int64)
+        library = EventLibrary.from_arrays(self._mobile[order], new_offsets, self._local_sites[gather])
+        library.index_metadata = self.index_metadata
+        return library
+
     def local_site_array(self) -> np.ndarray | None:
         """Local sites as an ``(n, k)`` array when every event has ``k`` of them, else ``None``."""
         lengths = np.diff(self.local_offsets)
