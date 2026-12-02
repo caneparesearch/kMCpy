@@ -36,11 +36,12 @@ print(tracker.return_current_info())
 Use custom properties when you need to sample a quantity during the simulation:
 
 ```python
+import numpy as np
 from kmcpy.simulator import KMC
 
 
 def vacancy_count(state, step, sim_time):
-    return sum(value == 1 for value in state.occupations)
+    return int(np.count_nonzero(state.occupations == 1))
 
 kmc = KMC.from_config(config)
 kmc.attach(

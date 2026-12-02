@@ -442,7 +442,7 @@ class Results:
         if lattice is not None:
             from kmcpy.structure.occupation import Occupation
 
-            final_occupation = Occupation(lattice, occupation.tolist())
+            final_occupation = Occupation(lattice, occupation)
         trajectory = None
         if trajectory_attrs is not None:
             trajectory = Trajectory(

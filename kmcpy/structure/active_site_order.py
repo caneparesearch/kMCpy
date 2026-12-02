@@ -17,7 +17,7 @@ from kmcpy.structure.sites import (
     ATOM_SITE_TOLERANCE,
     assign_atoms_to_sites,
     nearest_image_vectors,
-    kmc_supercell_sites,
+    kmc_supercell_frac_coords, kmc_supercell_sites,
     make_kmc_supercell,
 )
 from kmcpy.structure.species import SiteMapping, species_label
@@ -337,6 +337,19 @@ class ActiveSiteOrder(MSONable):
         object.__setattr__(self, f"_cached_{name}_structure", structure)
         return structure
 
+    def _unit_cell(self) -> Structure:
+        """The unit cell the supercell sites are made from (positions only, without a template)."""
+        if self.template_structure is not None:
+            return self.template_structure
+        if self.unit_lattice is None or self.unit_frac_coords is None:
+            raise ValueError("Cannot build structures from serialized active-site order metadata only")
+        cached = self.__dict__.get("_cached_unit_cell")
+        if cached is None:
+            # Only positions matter here; the species are placeholders.
+            cached = Structure(Lattice(self.unit_lattice), ["H"] * self.primitive_site_count, self.unit_frac_coords)
+            object.__setattr__(self, "_cached_unit_cell", cached)
+        return cached
+
     def supercell_sites(self) -> tuple[Lattice, np.ndarray, np.ndarray]:
         """Every site of the supercell, as arrays: lattice, fractional coordinates, unit-cell site.
 
@@ -345,13 +358,7 @@ class ActiveSiteOrder(MSONable):
         """
         cached = self.__dict__.get("_cached_supercell_sites")
         if cached is None:
-            unit_cell = self.template_structure
-            if unit_cell is None:
-                if self.unit_lattice is None or self.unit_frac_coords is None:
-                    raise ValueError("Cannot build structures from serialized active-site order metadata only")
-                # Only positions matter here; the species are placeholders.
-                unit_cell = Structure(Lattice(self.unit_lattice), ["H"] * self.primitive_site_count, self.unit_frac_coords)
-            lattice, frac_coords, unit_site, cells = kmc_supercell_sites(unit_cell, self.supercell_shape)
+            lattice, frac_coords, unit_site, cells = kmc_supercell_sites(self._unit_cell(), self.supercell_shape)
             cached = (lattice, frac_coords, unit_site)
             object.__setattr__(self, "_cached_supercell_sites", cached)
             object.__setattr__(self, "_cached_supercell_cells", cells)
@@ -374,11 +381,18 @@ class ActiveSiteOrder(MSONable):
         vector goes to the nearest periodic image of the second site (the
         displacement the tracker records for a hop).
         """
-        lattice, frac_coords, _ = self.supercell_sites()
-        pairs = np.asarray(site_pairs, dtype=np.int64).reshape(-1, 2)
-        original = np.asarray(self.active_to_original, dtype=np.int64)
-        delta = frac_coords[original[pairs[:, 1]]] - frac_coords[original[pairs[:, 0]]]
-        return nearest_image_vectors(delta, lattice.matrix)
+        unit_cell = self._unit_cell()
+        matrix = np.dot(np.diag(self.supercell_shape), unit_cell.lattice.matrix)
+        pairs = np.asarray(site_pairs).reshape(-1, 2)
+        units = np.asarray(self.primitive_active_indices, dtype=np.int64)
+        vectors = np.empty((len(pairs), 3))
+        for first in range(0, len(pairs), 1 << 20):
+            part = pairs[first:first + (1 << 20)].astype(np.int64)
+            position, cell = np.divmod(part, self.n_cells)
+            sites = (units[position] * self.n_cells + cell).ravel()
+            frac = kmc_supercell_frac_coords(unit_cell, self.supercell_shape, sites).reshape(-1, 2, 3)
+            vectors[first:first + len(part)] = nearest_image_vectors(frac[:, 1] - frac[:, 0], matrix)
+        return vectors
 
     def _full_structure(self) -> Structure:
         """The full supercell with index-space site properties, built once."""

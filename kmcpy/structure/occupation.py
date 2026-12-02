@@ -18,9 +18,9 @@ if TYPE_CHECKING:
 class Occupation:
     """One configuration of a lattice: the state of every active site.
 
-    ``values`` holds one state index per active site of ``lattice_structure``
-    (the simulated cell): index ``i`` is the ``i``-th allowed species of that
-    site, e.g. ``0`` = Na and ``1`` = vacancy for a site allowing
+    ``values`` is an array (``int8``) with one state index per active site
+    of ``lattice_structure`` (the simulated cell): index ``i`` is the
+    ``i``-th allowed species of that site, e.g. ``0`` = Na and ``1`` = vacancy for a site allowing
     ``["Na", "X"]``. Fixed sites are not included.
 
     Create one with ``random`` or ``from_structure``, from values
@@ -32,20 +32,23 @@ class Occupation:
 
     def __init__(self, lattice_structure: "LatticeStructure", values: Sequence[int]):
         order = lattice_structure.active_site_order
-        allowed = order.allowed_species_by_active_site
-        values = [int(value) for value in values]
-        if len(values) == order.original_site_count and len(values) != len(allowed):
-            values = [values[index] for index in order.active_to_original]
-        if len(values) != len(allowed):
+        values = _integer_array(values)
+        if len(values) == order.original_site_count and len(values) != order.active_site_count:
+            values = values[order.active_to_original]
+        if len(values) != order.active_site_count:
             raise ValueError(
-                f"Expected {len(allowed)} occupation values (one per active site) or "
+                f"Expected {order.active_site_count} occupation values (one per active site) or "
                 f"{order.original_site_count} (one per site), got {len(values)}"
             )
-        for site, (value, states) in enumerate(zip(values, allowed)):
-            if not 0 <= value < len(states):
-                raise ValueError(f"Active site {site} allows states 0..{len(states) - 1}, got {value}")
+        counts = _state_counts(order)
+        rows = values.reshape(len(counts), order.n_cells)
+        for position, count in enumerate(counts):
+            bad = np.flatnonzero((rows[position] < 0) | (rows[position] >= count))
+            if len(bad):
+                site = position * order.n_cells + int(bad[0])
+                raise ValueError(f"Active site {site} allows states 0..{count - 1}, got {int(values[site])}")
         self.lattice_structure = lattice_structure
-        self.values = values
+        self.values = values.astype(occupation_dtype(max(counts, default=1)))
 
     @classmethod
     def random(
@@ -70,41 +73,47 @@ class Occupation:
         with P; on Na/K/vacancy sites, ``{"Na": 0.5, "K": 0.25}`` gives 50% Na,
         25% K and 25% vacancies.
         """
-        allowed = lattice_structure.active_site_order.allowed_species_by_active_site
+        order = lattice_structure.active_site_order
+        unit_states = _unit_states(order)
+        n_cells = order.n_cells
         rng = np.random.default_rng(seed)
         tokens = {}
         for species, fraction in fractions.items():
             if not 0.0 <= float(fraction) <= 1.0:
                 raise ValueError(f"Fraction for {species!r} must be between 0 and 1")
             tokens[species_label(normalize_species(species))] = (species, float(fraction))
-        values: list[int | None] = [None] * len(allowed)
+        # Active site ``position * n_cells + cell`` is row ``position``, column ``cell``.
+        values = np.full((len(unit_states), n_cells), -1, dtype=np.int64)
         shortfall = {}
         for token, (species, fraction) in tokens.items():
-            sites = [index for index, states in enumerate(allowed) if token in states]
-            if not sites:
+            positions = [position for position, states in enumerate(unit_states) if token in states]
+            if not positions:
                 raise ValueError(f"No active site allows species {species!r}")
-            count = round(fraction * len(sites))
-            free = [index for index in sites if values[index] is None]
+            n_sites = len(positions) * n_cells
+            count = round(fraction * n_sites)
+            free = np.concatenate(
+                [position * n_cells + np.flatnonzero(values[position] < 0) for position in positions]
+            )
             if count > len(free):
                 raise ValueError(
                     f"Fraction for {species!r} needs {count} sites, but only {len(free)} of the "
-                    f"{len(sites)} sites allowing it are left; the fractions add up to more than 1"
+                    f"{n_sites} sites allowing it are left; the fractions add up to more than 1"
                 )
-            for index in rng.choice(free, size=count, replace=False).tolist():
-                values[index] = allowed[index].index(token)
-            shortfall[token] = fraction * len(sites) - count
-        for index, value in enumerate(values):
-            if value is not None:
-                continue
-            states = allowed[index]
+            chosen = rng.choice(free, size=count, replace=False)
+            state_of_position = np.array([states.index(token) if token in states else -1 for states in unit_states])
+            values.flat[chosen] = state_of_position[chosen // n_cells]
+            shortfall[token] = fraction * n_sites - count
+        for position, states in enumerate(unit_states):
+            row = values[position]
             unlisted = [state for state, label in enumerate(states) if label not in tokens]
             if unlisted:
-                values[index] = unlisted[0]
-            else:
+                row[row < 0] = unlisted[0]
+                continue
+            for cell in np.flatnonzero(row < 0).tolist():
                 token = max(states, key=lambda label: shortfall[label])
                 shortfall[token] -= 1
-                values[index] = states.index(token)
-        return cls(lattice_structure, values)
+                row[cell] = states.index(token)
+        return cls(lattice_structure, values.ravel())
 
     @classmethod
     def from_structure(
@@ -128,29 +137,36 @@ class Occupation:
                 f"{len(missing)} fixed site(s) of the cell have no atom, e.g. site {missing[0]}; "
                 "give the whole structure, not only the mobile atoms."
             )
-        allowed = order.allowed_species_by_active_site
-        original_to_active = order.original_to_active
-        values: list[int | None] = [None] * len(allowed)
-        for atom, original in zip(structure, site_of_atom.tolist()):
-            active = original_to_active.get(original)
-            if active is not None:
-                values[active] = allowed[active].index(species_label(atom.specie))
-        for site, value in enumerate(values):
-            if value is None:
-                if "X" not in allowed[site]:
-                    raise ValueError(f"Active site {site} ({'/'.join(allowed[site])}) has no atom and no vacancy state")
-                values[site] = allowed[site].index("X")
+        unit_states = _unit_states(order)
+        active_of = np.full(order.original_site_count, -1, dtype=np.int64)
+        active_of[order.active_to_original] = np.arange(order.active_site_count)
+        values = np.full(order.active_site_count, -1, dtype=np.int64)
+        for atom, active in zip(structure, active_of[site_of_atom].tolist()):
+            if active >= 0:
+                values[active] = unit_states[active // order.n_cells].index(species_label(atom.specie))
+        for site in np.flatnonzero(values < 0).tolist():
+            states = unit_states[site // order.n_cells]
+            if "X" not in states:
+                raise ValueError(f"Active site {site} ({'/'.join(states)}) has no atom and no vacancy state")
+            values[site] = states.index("X")
         return cls(lattice_structure, values)
 
     @property
     def species(self) -> list[str]:
         """Species label on each active site (``"X"`` for a vacancy)."""
-        allowed = self.lattice_structure.active_site_order.allowed_species_by_active_site
-        return [states[value] for states, value in zip(allowed, self.values)]
+        order = self.lattice_structure.active_site_order
+        rows = self.values.reshape(-1, order.n_cells)
+        return [label for states, row in zip(_unit_states(order), rows) for label in np.asarray(states)[row].tolist()]
 
     def counts(self) -> dict[str, int]:
         """Number of active sites holding each species, e.g. ``{"Na": 21, "X": 7}``."""
-        return dict(Counter(self.species))
+        order = self.lattice_structure.active_site_order
+        counts: Counter = Counter()
+        for states, row in zip(_unit_states(order), self.values.reshape(-1, order.n_cells)):
+            for state, count in enumerate(np.bincount(row, minlength=len(states)).tolist()):
+                if count:
+                    counts[states[state]] += count
+        return dict(counts)
 
     def as_structure(self) -> Structure:
         """This configuration as an ordered pymatgen ``Structure`` (vacancies left out).
@@ -176,7 +192,7 @@ class Occupation:
         """An independent copy on the same lattice structure."""
         copy = object.__new__(Occupation)
         copy.lattice_structure = self.lattice_structure
-        copy.values = list(self.values)
+        copy.values = self.values.copy()
         return copy
 
     def as_dict(self) -> dict[str, Any]:
@@ -184,7 +200,7 @@ class Occupation:
         return {
             "@module": self.__class__.__module__,
             "@class": self.__class__.__name__,
-            "values": list(self.values),
+            "values": self.values.tolist(),
             "active_site_fingerprint": self.lattice_structure.active_site_order.fingerprint,
         }
 
@@ -250,7 +266,7 @@ class Occupation:
         return len(self.values)
 
     def __iter__(self):
-        return iter(self.values)
+        return iter(self.values.tolist())
 
     def __getitem__(self, index):
         return self.values[index]
@@ -258,7 +274,7 @@ class Occupation:
     def __eq__(self, other) -> bool:
         return (
             isinstance(other, Occupation)
-            and self.values == other.values
+            and np.array_equal(self.values, other.values)
             and self.lattice_structure.active_site_order.fingerprint
             == other.lattice_structure.active_site_order.fingerprint
         )
@@ -266,3 +282,34 @@ class Occupation:
     def __repr__(self) -> str:
         counts = ", ".join(f"{label}: {count}" for label, count in sorted(self.counts().items()))
         return f"Occupation({len(self)} active sites; {counts})"
+
+
+def occupation_dtype(n_states: int) -> type:
+    """The smallest integer type for state indices ``0..n_states-1`` (``int8`` up to 127 states)."""
+    return np.int8 if n_states <= 127 else np.int16 if n_states <= 32767 else np.int32
+
+
+def _unit_states(order) -> list[tuple[str, ...]]:
+    """Allowed species of each active unit-cell site, in active-site order."""
+    allowed = order.allowed_species_by_primitive_site
+    return [tuple(allowed[unit]) for unit in order.primitive_active_indices]
+
+
+def _state_counts(order) -> list[int]:
+    return [len(states) for states in _unit_states(order)]
+
+
+def _integer_array(values) -> np.ndarray:
+    """``values`` as a 1-D ``int64`` array; floats must be whole numbers."""
+    array = np.asarray(values)
+    if array.ndim != 1:
+        raise ValueError(f"Occupation values must be a flat sequence, got shape {array.shape}")
+    if array.dtype.kind in "iub":
+        return array.astype(np.int64, copy=False)
+    try:
+        converted = array.astype(np.int64)
+    except (TypeError, ValueError) as error:
+        raise ValueError(f"Occupation values must be integers: {error}") from None
+    if not np.array_equal(converted, array.astype(float)):
+        raise ValueError("Occupation values must be whole numbers")
+    return converted

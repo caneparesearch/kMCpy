@@ -352,6 +352,14 @@ one HDF5 file during the run. Runs can record their trajectory.
   with the model's sites). NASICON 24x24x24 (581k atoms) with the fitted
   LCE: setup 17 -> 5.6 us per atom, peak memory 1.6 -> 1.2 KB per atom
   (including about 250 MB of imports).
+- Compact dtypes (`int8` occupations, `int32` indices), the compiled LCE
+  rates read the state's occupation array instead of an `int64` copy, and
+  hop vectors and event dependencies are computed in bounded blocks (hop
+  vectors from the unit cell, without the coordinates of the whole
+  supercell). NASICON 24x24x24 with the fitted LCE: peak memory 1.2 -> 0.8
+  KB per atom (each extra atom 0.65 -> 0.22 KB), compiled step 2.2 -> 1.7
+  us. Python steps are about 7% slower (NumPy scalars instead of list
+  items). Events, hop vectors and seeded results are unchanged.
 - Numba functions are cached on disk, so only the first run compiles them.
   A new process running a small NASICON simulation now takes 3.4 s instead
   of 6.9 s: building the simulation went from 2.1 s to 0.7 s and the run

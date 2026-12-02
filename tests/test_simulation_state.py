@@ -23,7 +23,7 @@ def test_apply_event_swaps_endpoints_and_advances_counters():
     state = make_state([0, 1, 0])
     state.apply_event(HopEvent(mobile_site_indices=(0, 1), local_site_indices=(2,)), dt=0.5)
 
-    assert state.occupations == [1, 0, 0]
+    assert state.occupations.tolist() == [1, 0, 0]
     assert state.occupation.species == ["X", "Li", "Li"]
     assert state.time == 0.5
     assert state.step == 1
@@ -35,7 +35,7 @@ def test_copy_does_not_share_occupations():
     copy = state.copy()
 
     copy.occupations[1] = 0
-    assert state.occupations == [0, 1]
+    assert state.occupations.tolist() == [0, 1]
     assert (copy.time, copy.step) == (1.0, 3)
     assert copy.lattice_structure is state.lattice_structure
 

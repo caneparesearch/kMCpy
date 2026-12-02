@@ -170,18 +170,40 @@ def kmc_supercell_sites(
     the unit cell). The coordinates are computed as pymatgen places a site
     into a cell, so they are the same to the last bit.
     """
+    lattice, translations, cells = _supercell_frame(structure, scaling_matrix)
+    cart = structure.cart_coords[:, None, :] + dot_rows(translations, lattice.matrix)[None, :, :]
+    frac = _wrapped_frac(cart.reshape(-1, 3), lattice)
+    unit_site = np.repeat(np.arange(len(structure)), len(translations))
+    return lattice, frac, unit_site, np.tile(cells, (len(structure), 1))
+
+
+def kmc_supercell_frac_coords(structure: Structure, scaling_matrix, sites) -> np.ndarray:
+    """Fractional coordinates of some supercell sites (indices ``i * n + k``).
+
+    The same numbers as ``kmc_supercell_sites`` gives for those sites,
+    without making the coordinates of the whole supercell.
+    """
+    lattice, translations, _ = _supercell_frame(structure, scaling_matrix)
+    unit, cell = np.divmod(np.asarray(sites, dtype=np.int64), len(translations))
+    cart = structure.cart_coords[unit] + dot_rows(translations, lattice.matrix)[cell]
+    return _wrapped_frac(cart, lattice)
+
+
+def _supercell_frame(structure: Structure, scaling_matrix) -> tuple[Lattice, np.ndarray, np.ndarray]:
+    """Supercell lattice, cell translations (supercell fractions) and cells (unit lattice vectors)."""
     scale = np.array(scaling_matrix, int)
     if scale.shape != (3, 3):
         scale = np.array(scale * np.eye(3), int)
     lattice = Lattice(np.dot(scale, structure.lattice.matrix))
     translations = lattice_points_in_supercell(scale)
     cells = np.rint(np.dot(translations, scale)).astype(int)
-    cart = structure.cart_coords[:, None, :] + dot_rows(translations, lattice.matrix)[None, :, :]
-    frac = dot_rows(cart.reshape(-1, 3), lattice.inv_matrix)
+    return lattice, translations, cells
+
+
+def _wrapped_frac(cart: np.ndarray, lattice: Lattice) -> np.ndarray:
+    frac = dot_rows(cart, lattice.inv_matrix)
     # Twice, as pymatgen does: np.mod(-1e-17, 1) is 1.0, and only a second mod makes it 0.
-    frac = np.mod(np.mod(frac, 1), 1)
-    unit_site = np.repeat(np.arange(len(structure)), len(translations))
-    return lattice, frac, unit_site, np.tile(cells, (len(structure), 1))
+    return np.mod(np.mod(frac, 1), 1)
 
 
 def dot_rows(rows: np.ndarray, matrix: np.ndarray) -> np.ndarray:
@@ -194,6 +216,7 @@ def dot_rows(rows: np.ndarray, matrix: np.ndarray) -> np.ndarray:
 
 
 #: Whole-cell shifts tried for the nearest image, no shift first (it wins ties).
+_IMAGE_CHUNK = 8192
 _IMAGE_SHIFTS = np.array(
     sorted(
         ((i, j, k) for i in (-1, 0, 1) for j in (-1, 0, 1) for k in (-1, 0, 1)),
@@ -214,10 +237,14 @@ def nearest_image_vectors(frac_delta, lattice_matrix) -> np.ndarray:
     delta = np.array(frac_delta, dtype=float).reshape(-1, 3)
     delta -= np.round(delta)
     matrix = np.asarray(lattice_matrix, dtype=float)
-    candidates = delta[:, None, :] + _IMAGE_SHIFTS[None, :, :]
-    cart = dot_rows(candidates.reshape(-1, 3), matrix).reshape(len(delta), len(_IMAGE_SHIFTS), 3)
-    best = np.argmin(np.einsum("nij,nij->ni", cart, cart), axis=1)
-    return cart[np.arange(len(delta)), best]
+    vectors = np.empty_like(delta)
+    for first in range(0, len(delta), _IMAGE_CHUNK):  # bounds the 27 images held at once
+        part = delta[first:first + _IMAGE_CHUNK]
+        candidates = part[:, None, :] + _IMAGE_SHIFTS[None, :, :]
+        cart = dot_rows(candidates.reshape(-1, 3), matrix).reshape(len(part), len(_IMAGE_SHIFTS), 3)
+        best = np.argmin(np.einsum("nij,nij->ni", cart, cart), axis=1)
+        vectors[first:first + _IMAGE_CHUNK] = cart[np.arange(len(part)), best]
+    return vectors
 
 
 def make_kmc_supercell(structure: Structure, scaling_matrix=(1, 2, 3)) -> Structure:

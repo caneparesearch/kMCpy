@@ -337,7 +337,7 @@ class Tracker:
     def _record_keyframe(self, step: int, time: float) -> None:
         if step == self._last_keyframe_step:
             return
-        occupation = np.asarray(self.state.occupations, dtype=np.int8)
+        occupation = np.array(self.state.occupations, dtype=np.int8)  # a copy: the state array changes
         if self.writer is not None:
             self.writer.append_keyframe(step, time, occupation)
         else:

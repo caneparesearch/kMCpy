@@ -541,7 +541,7 @@ def _occupation_spec(occupation: Any) -> Any:
     if isinstance(occupation, (str, Path)):
         return {"file": str(occupation)}
     if isinstance(occupation, Occupation):
-        return {"values": [int(value) for value in occupation.values]}
+        return {"values": occupation.values.tolist()}
     if isinstance(occupation, Structure):
         return {"structure": occupation.as_dict()}
     if isinstance(occupation, Mapping):

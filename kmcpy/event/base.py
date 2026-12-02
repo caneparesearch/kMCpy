@@ -14,7 +14,16 @@ import numpy as np
 from collections.abc import Sequence
 from dataclasses import dataclass
 
+
+def index_dtype(size: int) -> type:
+    """``int32`` for indices ``0..size-1`` below 2**31, else ``int64``."""
+    return np.int32 if size <= np.iinfo(np.int32).max else np.int64
+
 logger = logging.getLogger(__name__)
+
+# Upper bound on (event, dependent event) candidate pairs held at once while
+# generating dependencies; bounds the temporary memory (about 40 bytes each).
+DEPENDENCY_PAIRS_PER_BLOCK = 1_000_000
 logging.getLogger('numba').setLevel(logging.WARNING)
 
 
@@ -93,9 +102,9 @@ class EventLibrary:
 
     def __init__(self):
         self._pending: list[HopEvent] = []
-        self._mobile = np.empty((0, 2), dtype=np.int64)
+        self._mobile = np.empty((0, 2), dtype=np.int32)
         self._local_offsets = np.zeros(1, dtype=np.int64)
-        self._local_sites = np.empty(0, dtype=np.int64)
+        self._local_sites = np.empty(0, dtype=np.int32)
         self._events: EventList | None = None
         self.hop_codes: np.ndarray | None = None
         self._dependency_offsets: np.ndarray | None = None
@@ -106,9 +115,12 @@ class EventLibrary:
     def from_arrays(cls, mobile_site_indices, local_offsets, local_sites) -> "EventLibrary":
         """A library from arrays (see the class docstring)."""
         library = cls()
-        mobile = np.ascontiguousarray(mobile_site_indices, dtype=np.int64).reshape(-1, 2)
+        mobile = np.asarray(mobile_site_indices).reshape(-1, 2)
         offsets = np.ascontiguousarray(local_offsets, dtype=np.int64)
-        sites = np.ascontiguousarray(local_sites, dtype=np.int64)
+        sites = np.asarray(local_sites).ravel()
+        dtype = index_dtype(max(int(mobile.max(initial=0)), int(sites.max(initial=0))) + 1)
+        mobile = np.ascontiguousarray(mobile, dtype=dtype)
+        sites = np.ascontiguousarray(sites, dtype=dtype)
         if len(offsets) != len(mobile) + 1 or offsets[0] != 0 or offsets[-1] != len(sites) or np.any(np.diff(offsets) < 0):
             raise ValueError("local_offsets must start at 0, rise, and end at len(local_sites), one entry per event plus one")
         library._mobile, library._local_offsets, library._local_sites = mobile, offsets, sites
@@ -125,9 +137,12 @@ class EventLibrary:
         sites = np.fromiter(
             (int(site) for event in pending for site in event.local_site_indices), dtype=np.int64, count=int(lengths.sum())
         )
-        self._mobile = np.concatenate([self._mobile, mobile])
+        mobile = np.concatenate([self._mobile, mobile])
+        sites = np.concatenate([self._local_sites, sites])
+        dtype = index_dtype(max(int(mobile.max(initial=0)), int(sites.max(initial=0))) + 1)
+        self._mobile = mobile.astype(dtype, copy=False)
         self._local_offsets = np.concatenate([self._local_offsets, self._local_offsets[-1] + np.cumsum(lengths)])
-        self._local_sites = np.concatenate([self._local_sites, sites])
+        self._local_sites = sites.astype(dtype, copy=False)
         self._events = None
         self.hop_codes = None
         self._dependency_offsets = self._dependencies = None
@@ -140,7 +155,7 @@ class EventLibrary:
 
     @property
     def mobile_site_indices(self) -> np.ndarray:
-        """The two end sites of every event, ``(n, 2)`` ``int64``."""
+        """The two end sites of every event, ``(n, 2)`` (``int32`` below 2**31 sites)."""
         self._flush()
         return self._mobile
 
@@ -176,7 +191,10 @@ class EventLibrary:
 
     def set_hop_codes(self, hop_codes: np.ndarray) -> None:
         """Endpoint state codes of every event, ``(n, 4)`` (see ``kmcpy.event.hop.HopStateLookup``)."""
-        self.hop_codes = np.ascontiguousarray(hop_codes, dtype=np.int64).reshape(len(self), 4)
+        hop_codes = np.asarray(hop_codes)
+        if hop_codes.dtype.kind not in "iu":
+            hop_codes = hop_codes.astype(np.int64)
+        self.hop_codes = np.ascontiguousarray(hop_codes).reshape(len(self), 4)
         if self._events is not None:
             self._events._annotate_made()
 
@@ -238,7 +256,7 @@ class EventLibrary:
         mobile = self.mobile_site_indices
         if rate_sites is None:
             lengths = 2 + np.diff(self.local_offsets)
-            uses = np.empty(int(lengths.sum()), dtype=np.int64)
+            uses = np.empty(int(lengths.sum()), dtype=mobile.dtype)
             starts = np.concatenate([[0], np.cumsum(lengths)[:-1]])
             uses[starts] = mobile[:, 0]
             uses[starts + 1] = mobile[:, 1]
@@ -250,23 +268,34 @@ class EventLibrary:
                 raise ValueError("rate_sites needs one site list per event")
             lengths = np.fromiter((len(sites) for sites in rate_sites), dtype=np.int64, count=n_events)
             uses = np.fromiter((int(site) for sites in rate_sites for site in sites), dtype=np.int64, count=int(lengths.sum()))
-        user = np.repeat(np.arange(n_events, dtype=np.int64), lengths)
+        user = np.repeat(np.arange(n_events, dtype=index_dtype(n_events)), lengths)
         # Pairs (site, event using it), sorted by site, as a CSR table.
-        order = np.lexsort((user, uses))
+        # ``user`` already rises, so a stable sort by site keeps it sorted within each site.
+        order = np.argsort(uses, kind="stable")
         uses, user = uses[order], user[order]
+        del order
         n_sites = int(max(uses.max(initial=-1), mobile.max(initial=-1))) + 1
-        site_offsets = np.zeros(n_sites + 1, dtype=np.int64)
-        np.add.at(site_offsets, uses + 1, 1)
-        site_offsets = np.cumsum(site_offsets)
-        # For each (event, end site): every event using that site.
-        end_sites = mobile.ravel()
-        end_event = np.repeat(np.arange(n_events, dtype=np.int64), 2)
+        site_offsets = np.concatenate([[0], np.cumsum(np.bincount(uses, minlength=n_sites))]).astype(np.int64)
+        del uses
+        # Row i: every event using one of i's end sites. Built for a block of
+        # rows at a time so the (row, user) pairs never all exist at once.
+        end_sites = mobile.astype(np.int64)
         starts, counts = site_offsets[end_sites], site_offsets[end_sites + 1] - site_offsets[end_sites]
-        owner = np.repeat(end_event, counts)
-        positions = np.repeat(starts - np.cumsum(counts) + counts, counts) + np.arange(int(counts.sum()), dtype=np.int64)
-        pairs = np.unique(owner * n_events + user[positions])
-        self._dependencies = pairs % n_events if n_events else pairs
-        self._dependency_offsets = np.searchsorted(pairs // max(n_events, 1), np.arange(n_events + 1, dtype=np.int64))
+        pairs_per_row = counts.sum(axis=1)
+        block = max(1, int(DEPENDENCY_PAIRS_PER_BLOCK // max(int(pairs_per_row.max(initial=1)), 1)))
+        row_counts = np.zeros(n_events, dtype=np.int64)
+        blocks = []
+        for first in range(0, n_events, block):
+            last = min(first + block, n_events)
+            block_starts, block_counts = starts[first:last].ravel(), counts[first:last].ravel()
+            owner = np.repeat(np.repeat(np.arange(last - first, dtype=np.int64), 2), block_counts)
+            positions = np.repeat(block_starts - np.cumsum(block_counts) + block_counts, block_counts)
+            positions += np.arange(len(positions), dtype=np.int64)
+            pairs = np.unique(owner * n_events + user[positions])
+            row_counts[first:last] = np.bincount(pairs // n_events, minlength=last - first)
+            blocks.append((pairs % n_events).astype(index_dtype(n_events)))
+        self._dependencies = np.concatenate(blocks) if blocks else np.empty(0, dtype=index_dtype(n_events))
+        self._dependency_offsets = np.concatenate([[0], np.cumsum(row_counts)]).astype(np.int64)
         logger.info("Event dependencies generated for %d events", n_events)
 
     def has_event_dependencies(self):
@@ -275,7 +304,7 @@ class EventLibrary:
         return self._dependencies is not None
 
     def dependency_arrays(self) -> tuple[np.ndarray, np.ndarray]:
-        """Dependencies as ``(offsets, indices)`` ``int64`` arrays (CSR).
+        """Dependencies as ``(offsets, indices)`` arrays (CSR; offsets ``int64``, indices ``int32`` when they fit).
 
         The events to update after event ``i`` are
         ``indices[offsets[i]:offsets[i + 1]]``. Generated with the default

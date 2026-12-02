@@ -22,7 +22,7 @@ def lattice():
 
 @pytest.mark.unit
 def test_values_of_the_full_structure_are_reduced_to_active_sites(lattice):
-    assert Occupation(lattice, [1, 0, 1, 0]).values == [1, 1]
+    assert Occupation(lattice, [1, 0, 1, 0]).values.tolist() == [1, 1]
     assert Occupation(lattice, [0, 1]).species == ["Na", "P"]
     with pytest.raises(ValueError, match="one per active site"):
         Occupation(lattice, [0, 1, 0])
@@ -51,7 +51,7 @@ def test_from_dict_reads_every_input_entry(lattice):
 @pytest.mark.unit
 def test_from_file_reads_initial_state_files(tmp_path, lattice):
     dumpfn({"occupation": [0, 1, 1, 0]}, tmp_path / "initial_state.json")
-    assert Occupation.from_file(tmp_path / "initial_state.json", lattice).values == [0, 1]
+    assert Occupation.from_file(tmp_path / "initial_state.json", lattice).values.tolist() == [0, 1]
 
     dumpfn({"type": "random", "fractions": {"Na": 1.0, "P": 1.0}, "seed": 1}, tmp_path / "random.yaml")
     assert Occupation.from_file(tmp_path / "random.yaml", lattice).species == ["Na", "P"]
@@ -62,7 +62,7 @@ def test_copy_is_independent(lattice):
     occupation = Occupation(lattice, [0, 1])
     copy = occupation.copy()
     copy.values[0] = 1
-    assert occupation.values == [0, 1] and copy.lattice_structure is lattice
+    assert occupation.values.tolist() == [0, 1] and copy.lattice_structure is lattice
 
 
 def _relaxed(structure, seed, sigma=0.3, strain=0.03):

@@ -101,7 +101,7 @@ def test_compiled_steps_match_python_steps(lattice, tmp_path, monkeypatch, rate_
     assert CompiledSteps.for_kmc(compiled_kmc) is not None
     assert python_kmc.state.step == compiled_kmc.state.step
     assert python_kmc.state.time == compiled_kmc.state.time
-    assert python_kmc.state.occupations == compiled_kmc.state.occupations
+    assert python_kmc.state.occupations.tolist() == compiled_kmc.state.occupations.tolist()
     np.testing.assert_array_equal(python_kmc.prob_list, compiled_kmc.prob_list)
     assert compiled_kmc.rate_sums.mode == rate_sum
     np.testing.assert_array_equal(python_kmc.rate_sums.tree, compiled_kmc.rate_sums.tree)
@@ -145,7 +145,7 @@ def test_kernels_without_cached_steps_give_the_same_results(lattice, tmp_path, m
         kmc = KMCEngine(_simulation(lattice))
         runs.append((kmc, kmc.run()))
     (cached_kmc, cached_results), (generic_kmc, generic_results) = runs
-    assert cached_kmc.state.occupations == generic_kmc.state.occupations
+    assert cached_kmc.state.occupations.tolist() == generic_kmc.state.occupations.tolist()
     assert cached_kmc.state.time == generic_kmc.state.time
     np.testing.assert_array_equal(cached_kmc.prob_list, generic_kmc.prob_list)
     np.testing.assert_array_equal(cached_results.final_displacement, generic_results.final_displacement)
@@ -294,3 +294,18 @@ def test_sequential_picks_follow_kmcpy_03():
         expected = np.searchsorted(cumulative / cumulative[-1], reference.random(), side="right")
         assert index == expected
         assert dt == (-1.0 / cumulative[-1]) * math.log(reference.random())
+
+
+@pytest.mark.integration
+def test_in_memory_keyframes_match_the_file(lattice, tmp_path, monkeypatch):
+    # Keyframes kept in memory must be copies, not views of the running occupation array.
+    runs = []
+    for output in (None, tmp_path / "run.h5"):
+        simulation = _simulation(lattice, trajectory_keyframe_interval=13)
+        runs.append(_run(simulation, output, True, monkeypatch)[1].trajectory)
+    memory, stored = runs
+    np.testing.assert_array_equal(memory.keyframe_steps, stored.keyframe_steps)
+    occupations = [memory.occupation_at(step) for step in memory.keyframe_steps.tolist()]
+    assert len(occupations) > 2 and occupations[0] != occupations[-1]
+    for step, occupation in zip(stored.keyframe_steps.tolist(), occupations):
+        assert stored.occupation_at(step) == occupation

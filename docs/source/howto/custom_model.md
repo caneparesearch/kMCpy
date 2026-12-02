@@ -32,7 +32,8 @@ compute_rates(events=events, event_indices=event_indices, settings=settings, sta
   and `event.local_site_indices` the other sites around it.
 - `event_indices` are numbers in the run's events, so a model can keep arrays
   per event (built in `initialize_state`) and index them.
-- `state.occupations` is the species index of every active site;
+- `state.occupations` is the species index of every active site (an `int8`
+  array, changed in place as events happen);
   `state.lattice_structure` is the simulated lattice.
 - `settings` is the run's `SimulationSettings` (`temperature` in K,
   `attempt_frequency` in Hz, ...).

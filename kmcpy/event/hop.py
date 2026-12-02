@@ -7,6 +7,7 @@ from typing import Any
 
 import numpy as np
 
+from kmcpy.structure.occupation import occupation_dtype
 from kmcpy.structure.species import is_vacancy_species
 
 
@@ -29,10 +30,11 @@ class HopStateLookup:
     ) -> "HopStateLookup":
         """Build site-indexed state-code arrays from active-site metadata."""
         # Per unit-cell site, then copied to its active sites.
-        unit_count = len(active_site_order.allowed_species_by_primitive_site)
-        unit_mobile = np.full(unit_count, INVALID_STATE, dtype=np.int64)
-        unit_vacancy = np.full(unit_count, INVALID_STATE, dtype=np.int64)
-        for unit, allowed in enumerate(active_site_order.allowed_species_by_primitive_site):
+        allowed_species = active_site_order.allowed_species_by_primitive_site
+        dtype = occupation_dtype(max((len(allowed) for allowed in allowed_species), default=1))
+        unit_mobile = np.full(len(allowed_species), INVALID_STATE, dtype=dtype)
+        unit_vacancy = np.full(len(allowed_species), INVALID_STATE, dtype=dtype)
+        for unit, allowed in enumerate(allowed_species):
             for state_index, specie_label in enumerate(allowed):
                 if str(specie_label) == str(mobile_ion_specie):
                     unit_mobile[unit] = state_index

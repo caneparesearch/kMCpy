@@ -16,12 +16,12 @@ property records and output writing.
 ## Minimal Example
 
 ```python
+import numpy as np
 from kmcpy.simulator.kmc import KMC
 
 
 def occupied_fraction(state, step, sim_time):
-    occupied = sum(1 for occ in state.occupations if occ == 0)
-    return occupied / len(state.occupations)
+    return float(np.mean(state.occupations == 0))
 
 
 kmc = KMC.from_config(config)
@@ -32,6 +32,8 @@ records = tracker.get_property_records("occupied_fraction")
 ```
 
 This samples `occupied_fraction(...)` every 100 production events.
+`state.occupations` is an `int8` array that the run changes in place:
+return a number or a copy (`state.occupations.copy()`), not the array itself.
 
 ## Callback Signature
 

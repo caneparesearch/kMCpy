@@ -5,6 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Mapping
 
+import numpy as np
 from monty.serialization import dumpfn
 
 from kmcpy.io.files import load_raw_data
@@ -38,8 +39,8 @@ class SimulationState:
         self.step = int(step)
 
     @property
-    def occupations(self) -> list[int]:
-        """Species index on each active site (the list held by ``occupation``)."""
+    def occupations(self) -> np.ndarray:
+        """Species index on each active site (the array held by ``occupation``)."""
         return self.occupation.values
 
     @occupations.setter

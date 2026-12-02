@@ -130,7 +130,7 @@ class ExternalPropertyModel(PropertyModel):
 
     def initialize_state(self, *, state, event_library=None, settings=None) -> None:
         """Build and validate external occupation caches once."""
-        occupations = list(state.occupations)
+        occupations = state.occupations
         self._set_active_site_order(state.lattice_structure.active_site_order)
         self._validate_kmcpy_site_order(len(occupations))
         self.external_mapping.prepare(len(occupations))

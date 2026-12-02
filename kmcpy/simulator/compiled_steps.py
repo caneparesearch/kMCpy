@@ -378,8 +378,10 @@ class CompiledSteps:
         if len(executed) == 0:
             return
         target = state.occupations
+        if target is occupations:  # the kernel stepped the state's own array
+            return
         if 4 * len(executed) < len(occupations):
-            for site in np.unique(np.concatenate([self.from_sites[executed], self.to_sites[executed]])).tolist():
-                target[site] = int(occupations[site])
+            sites = np.unique(np.concatenate([self.from_sites[executed], self.to_sites[executed]]))
+            target[sites] = occupations[sites]
         else:
-            target[:] = occupations.tolist()
+            target[:] = occupations

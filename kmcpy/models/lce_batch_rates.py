@@ -54,9 +54,9 @@ def _kernel_inputs_key(model) -> tuple:
 class LCEBatchRates:
     """Batched rates of an ``LCEBarrierModel`` whose parts are plain LCEs.
 
-    It keeps an ``int64`` copy of the active-site occupations, which is updated
-    at the two hop endpoints in ``apply_event`` and fully resynchronized if
-    the ``SimulationState`` object or its step counter changes unexpectedly.
+    It reads the state's occupation array in place (no copy), and rechecks
+    the range of state values when the ``SimulationState`` object, its
+    occupation array or its step counter changes unexpectedly.
 
     Rates are also stored per environment configuration and hop direction
     (see ``lce_barrier_rates``), because a rate depends on nothing else.
@@ -77,7 +77,7 @@ class LCEBatchRates:
         self.hop_codes = (
             event_library.hop_codes
             if event_library.hop_codes is not None
-            else np.tile(np.asarray(DEFAULT_HOP_STATE_CODES, dtype=np.int64), (self.event_count, 1))
+            else np.tile(np.asarray(DEFAULT_HOP_STATE_CODES, dtype=np.int8), (self.event_count, 1))
         )
         self.env_offsets = event_library.local_offsets
         self.env_sites = event_library.local_sites
@@ -114,7 +114,7 @@ class LCEBatchRates:
 
     def _sync_occupations(self, state) -> None:
         self.state = state
-        self.occupations = np.asarray(state.occupations, dtype=np.int64).copy()
+        self.occupations = state.occupations
         self.state_step = state.step
         # Events only swap occupations, so the range of values stays the
         # same until the occupations are replaced.
@@ -137,12 +137,9 @@ class LCEBatchRates:
         )
 
     def apply_event(self, event, state) -> None:
-        if state is not self.state:
+        if state is not self.state or state.occupations is not self.occupations:
             self._sync_occupations(state)
             return
-        occupations = state.occupations
-        for site in event.mobile_site_indices:
-            self.occupations[site] = occupations[site]
         self.state_step = state.step
 
     def _kernel_arguments(self, settings) -> tuple:
@@ -187,7 +184,7 @@ class LCEBatchRates:
         return arguments
 
     def compiled_rates(self, settings, state) -> CompiledRates:
-        if state is not self.state or state.step != self.state_step:
+        if state is not self.state or state.occupations is not self.occupations or state.step != self.state_step:
             self._sync_occupations(state)
         arguments = (
             self.from_sites,

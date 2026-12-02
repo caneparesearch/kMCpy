@@ -302,8 +302,8 @@ def test_engine_update_commits_model_hook_after_state_update(hop_event):
 
     KMCEngine.update(kmc, 0, dt=0.1)
 
-    assert state.occupations == [1, 0]
-    assert kmc.state.occupations == [1, 0]
+    assert state.occupations.tolist() == [1, 0]
+    assert kmc.state.occupations.tolist() == [1, 0]
     assert model.applied_occupations == [[1, 0]]
 
 
