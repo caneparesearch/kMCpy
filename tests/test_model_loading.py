@@ -1,11 +1,11 @@
-"""Model file loading and dispatch through BaseModel."""
+"""Model file loading and dispatch through RateModel."""
 
 from pathlib import Path
 
 import pytest
 from monty.serialization import dumpfn, loadfn
 
-from kmcpy.models import BaseModel, LocalBarrierModel, SiteEnergyModel
+from kmcpy.models import RateModel, LocalBarrierModel, SiteEnergyModel
 from kmcpy.models.base import MODEL_FILETYPE
 
 
@@ -43,7 +43,7 @@ def test_envelope_model_files_load_by_class_and_by_dispatch(
     dumpfn(envelope, model_file)
 
     by_class = type(model).from_file(str(model_file))
-    by_dispatch = BaseModel.load(model_file)
+    by_dispatch = RateModel.load(model_file)
     assert type(by_dispatch) is type(model)
     assert by_class.as_dict() == model.as_dict()
     assert by_dispatch.as_dict() == model.as_dict()
@@ -68,7 +68,7 @@ def test_to_and_from_file_round_trip(tmp_path):
         model_file = tmp_path / f"{model.name}.json"
         model.to(str(model_file))
         assert type(model).from_file(str(model_file)).as_dict() == model.as_dict()
-        assert BaseModel.load(model_file).as_dict() == model.as_dict()
+        assert RateModel.load(model_file).as_dict() == model.as_dict()
 
 
 @pytest.mark.unit
@@ -78,7 +78,7 @@ def test_moved_model_module_falls_back_to_registered_class(tmp_path):
     model_file = tmp_path / "model.json"
     dumpfn(payload, model_file)
 
-    model = BaseModel.load(model_file)
+    model = RateModel.load(model_file)
     assert isinstance(model, LocalBarrierModel)
 
 
@@ -90,16 +90,16 @@ def test_unknown_model_class_or_type_is_rejected(tmp_path):
     model_file = tmp_path / "model.json"
     dumpfn(payload, model_file)
     with pytest.raises(ValueError, match="Cannot import model class 'kmcpy.nowhere.NoSuchModel'"):
-        BaseModel.load(model_file)
+        RateModel.load(model_file)
 
     envelope_file = tmp_path / "envelope.json"
     dumpfn({"filetype": MODEL_FILETYPE, "model_type": "mystery"}, envelope_file)
     with pytest.raises(ValueError, match="Unknown model type 'mystery'"):
-        BaseModel.load(envelope_file)
+        RateModel.load(envelope_file)
 
     with pytest.raises(ValueError, match="non-empty 'model_type'"):
         dumpfn({"filetype": MODEL_FILETYPE}, envelope_file)
-        BaseModel.load(envelope_file)
+        RateModel.load(envelope_file)
 
 
 @pytest.mark.unit

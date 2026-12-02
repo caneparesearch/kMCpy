@@ -57,7 +57,7 @@ def licoo2_lattice() -> kmcpy.LatticeStructure:
     return kmcpy.LatticeStructure(structure, {"Li": ["Li", "X"]})
 
 
-class LiCoO2HopModel(kmcpy.BaseModel):
+class LiCoO2HopModel(kmcpy.RateModel):
     """ODH/TSH rates for Li-Li hops in a Li plane of O3 LixCoO2.
 
     Args:
@@ -77,18 +77,18 @@ class LiCoO2HopModel(kmcpy.BaseModel):
 
     # -- setup -------------------------------------------------------------
 
-    def initialize_state(self, *, simulation_state, event_lib=None, active_site_order=None, **_):
-        active = active_site_order.active_structure()
-        self._event_index = {id(event): i for i, event in enumerate(event_lib.events)}
-        self._hops = _hop_geometry(active, event_lib.events)
+    def initialize_state(self, *, state, event_library=None, settings=None):
+        active = state.lattice_structure.active_site_order.active_structure()
+        self._event_index = {id(event): i for i, event in enumerate(event_library.events)}
+        self._hops = _hop_geometry(active, event_library.events)
         self._energy = _energy_clusters(active, self.energy_ecis)
 
-    def rate_sites(self, event_lib):
+    def extra_sites(self, event_library):
         """An event's rate uses its triangles' sites and their energy neighbors."""
         ends, kra_sites = self._hops["ends"], self._hops["kra_sites"]
         neighbors = self._energy["neighbors"]
         sites = []
-        for e in range(len(event_lib.events)):
+        for e in range(len(event_library.events)):
             used = set(ends[e].tolist()) | set(kra_sites[e].ravel().tolist())
             for site in ends[e]:
                 used |= set(neighbors[site].tolist())
@@ -98,29 +98,29 @@ class LiCoO2HopModel(kmcpy.BaseModel):
 
     # -- rates -------------------------------------------------------------
 
-    def compute_probability(self, *, event, runtime_config, simulation_state):
-        return self.compute_probabilities(
-            events=None, event_indices=[self._event_index[id(event)]],
-            runtime_config=runtime_config, simulation_state=simulation_state,
+    def compute_rate(self, *, event, settings, state):
+        # The rates use arrays indexed by the event's number in the run's events.
+        return self.compute_rates(
+            events=None, event_indices=[self._event_index[id(event)]], settings=settings, state=state,
         )[0]
 
-    def compute_probabilities(self, *, events, event_indices, runtime_config, simulation_state):
-        sigma = 1 - 2 * np.asarray(simulation_state.occupations, dtype=np.int64)  # Li +1, vacancy -1
+    def compute_rates(self, *, events, event_indices, settings, state):
+        sigma = 1 - 2 * np.asarray(state.occupations, dtype=np.int64)  # Li +1, vacancy -1
         k = self.tsh_keci
         return _rates(
             np.asarray(event_indices, dtype=np.int64), sigma,
             self._hops["ends"], self._hops["edge"], self._hops["outer"], self._hops["pairs"], self._hops["triplets"],
             self._energy["pair_sites"], self._energy["pair_ecis"], self._energy["triplet_sites"], self._energy["triplet_ecis"],
             k["empty"], k["edge"], k["outer"], k["outer_pair"], k["triplet"], self.odh_kra,
-            BOLTZMANN_CONSTANT_MEV_PER_K * runtime_config.temperature, runtime_config.attempt_frequency,
+            BOLTZMANN_CONSTANT_MEV_PER_K * settings.temperature, settings.attempt_frequency,
         )
 
-    def barrier(self, event, simulation_state, temperature: float = 300.0) -> float:
+    def barrier(self, event, state, temperature: float = 300.0) -> float:
         """Effective barrier (meV) of an event: -kT ln(rate / attempt frequency)."""
         from types import SimpleNamespace
 
-        config = SimpleNamespace(temperature=temperature, attempt_frequency=1.0)
-        rate = self.compute_probability(event=event, runtime_config=config, simulation_state=simulation_state)
+        settings = SimpleNamespace(temperature=temperature, attempt_frequency=1.0)
+        rate = self.compute_rate(event=event, settings=settings, state=state)
         return -BOLTZMANN_CONSTANT_MEV_PER_K * temperature * np.log(rate)
 
     def as_dict(self):
@@ -301,18 +301,17 @@ def self_check(model, supercell, events, seed: int = 0, temperature: float = 300
     kt = BOLTZMANN_CONSTANT_MEV_PER_K * temperature
     occupations = rng.integers(0, 2, supercell.n_active_sites)
     state = lambda values: SimulationState(Occupation(supercell, values))  # noqa: E731
-    model.initialize_state(simulation_state=state(occupations), event_lib=events,
-                           active_site_order=supercell.active_site_order)
+    model.initialize_state(state=state(occupations), event_library=events)
     checked = 0
     for event in events.events:
         a, b = event.mobile_ion_indices
         occupations[a], occupations[b] = 0, 1
-        forward = model.compute_probability(event=event, runtime_config=config, simulation_state=state(occupations))
+        forward = model.compute_rate(event=event, settings=config, state=state(occupations))
         sigma = 1 - 2 * np.asarray(occupations)
         hop = _move_energy(sigma, a, b, model._energy["pair_sites"], model._energy["pair_ecis"],
                            model._energy["triplet_sites"], model._energy["triplet_ecis"])
         occupations[a], occupations[b] = 1, 0
-        backward = model.compute_probability(event=event, runtime_config=config, simulation_state=state(occupations))
+        backward = model.compute_rate(event=event, settings=config, state=state(occupations))
         assert np.isclose(forward / backward, np.exp(-hop / kt), rtol=1e-9), (event, forward, backward, hop)
         checked += 1
     print(f"detailed balance holds for {checked} hops")

@@ -2,10 +2,10 @@
 
 Built-in model types are listed in ``MODEL_CLASS_REGISTRY``. Register your
 own model class with ``register_model`` so that model files, YAML inputs,
-and ``BaseModel.load`` can refer to it by name::
+and ``Model.load`` can refer to it by name::
 
     @register_model("my_model")
-    class MyModel(BaseModel):
+    class MyModel(RateModel):
         ...
 """
 

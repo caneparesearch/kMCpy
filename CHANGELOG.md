@@ -74,6 +74,34 @@ one HDF5 file during the run. Runs can record their trajectory.
 - NEB endpoint pairs on sites with more than two allowed species leave the
   destination site empty (its vacancy) instead of putting the second
   allowed species there.
+- Model contract: `BaseModel` is replaced by `Model` (serialization, model
+  files, state hooks) with three branches: `RateModel` (rates in Hz, what a
+  simulation runs on), `BarrierModel` (a `RateModel` from barriers in meV
+  and the Arrhenius law) and `PropertyModel` (one number per event).
+  `CompositeLCEModel` and `LocalBarrierModel` are `BarrierModel`s;
+  `LocalClusterExpansion` and `SiteEnergyModel` are `PropertyModel`s.
+  `Model.load` / `RateModel.load` load model files.
+- Rate methods are batched: `compute_probabilities(events, event_indices,
+  runtime_config, simulation_state)` is `compute_rates(events,
+  event_indices, settings, state)` and is the method to implement (a
+  `BarrierModel` implements `compute_barriers` instead);
+  `compute_probability` is `compute_rate(event, settings, state)`, derived
+  from it. `CompositeLCEModel` no longer has a separate per-event rate
+  path: its Python path is `compute_barriers` plus the Arrhenius step,
+  which gives the same rates as its compiled kernel.
+- `LocalClusterExpansion.compute(simulation_state, event)` and
+  `SiteEnergyModel.compute(event, simulation_state)` are `predict(events,
+  event_indices, state)`, batched like `compute_rates`.
+  `LocalBarrierModel.compute(...)` is `rule_value(event, state,
+  property_name=None)`.
+- State hooks take no lattice objects: `initialize_state(state,
+  event_library, settings)` (was `simulation_state, event_lib, structure,
+  config, active_site_order`; the lattice is `state.lattice_structure`),
+  `apply_event(event, state)`, and `rate_sites(event_lib)` is
+  `extra_sites(event_library)`. `SiteEnergyModel` callables receive
+  `state=` instead of `simulation_state=`.
+- A simulation's model must be a `RateModel`; objects that only have a
+  `compute_probability` method are rejected.
 - `atommatch` (0.3.1 or later) is now a required dependency (it was the
   optional `kmcpy[atommatch]` extra), and `LocalClusterSpace.check_cell` is removed.
 

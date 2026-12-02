@@ -37,19 +37,19 @@ occupation labels directly. If an external code has its own site order or state
 labels, provide `site_mapping` and `state_mapping`; kMCpy builds the mapping once
 before the KMC loop and then updates only event endpoints.
 
-When the site contribution is another kMCpy `LocalClusterExpansion`, it still
-uses the regular `compute(simulation_state=..., event=...)` method. Its role in
-`CompositeLCEModel` determines the meaning: as `kra_model` it returns
-`E_KRA`, and as `site_model` it returns the site-energy-difference
-contribution. `SiteEnergyModel` uses the same public `compute(...)` method and
-returns `E_after_hop - E_before_hop` directly.
+Both parts of a `CompositeLCEModel` are `PropertyModel` objects, evaluated
+with `predict(events=..., event_indices=..., state=...)`. A
+`LocalClusterExpansion` as `site_model` gives the energy change in the
+event's own orientation (the composite applies the hop direction);
+`SiteEnergyModel` returns `E_after_hop - E_before_hop` for the direction the
+event would happen.
 
 ## What kMCpy Stores
 
 kMCpy stores the simulation occupation as a compact active-site list:
 
 ```python
-simulation_state.occupations
+state.occupations
 ```
 
 For a binary mobile-ion/vacancy model this often looks like:
@@ -309,7 +309,7 @@ model = CompositeLCEModel(
 )
 ```
 
-`compute(...)` does not mutate `external_occupation`. kMCpy updates the
+`predict(...)` does not mutate `external_occupation`. kMCpy updates the
 cached external occupation only after the event is accepted.
 
 ## CLEASE-Style Example
@@ -406,7 +406,7 @@ site_model = SiteEnergyModel(
 The callable receives:
 
 ```python
-def site_energy_difference(event, simulation_state, model_file):
+def site_energy_difference(event, state, model_file):
     return 0.04  # E_after - E_before, in eV
 ```
 
@@ -439,4 +439,4 @@ Before running a simulation, check:
 - `compute_fn` does not mutate the external occupation for proposed events.
 - `apply_fn` mutates only accepted events.
 - Full occupation and mapping conversion happens in `initialize_state(...)`,
-  not in `compute(...)`.
+  not in `predict(...)`.

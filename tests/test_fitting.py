@@ -3,7 +3,7 @@ import pytest
 
 import kmcpy
 
-from kmcpy.models.base import BaseModel
+from kmcpy.models.base import RateModel
 from kmcpy.models.fitting.fitter import LCEFitter
 from kmcpy.models.local_cluster_expansion import LocalClusterExpansion
 
@@ -73,6 +73,6 @@ def test_lce_fitter_default_normalization_matches_legacy_values(tmp_path):
 
 
 def test_models_without_parameters_have_no_fit():
-    assert not hasattr(BaseModel, "fit")
+    assert not hasattr(RateModel, "fit")
     assert not hasattr(kmcpy.LocalBarrierModel, "fit")
     assert callable(LocalClusterExpansion.fit) and callable(kmcpy.CompositeLCEModel.fit)

@@ -336,7 +336,7 @@ def _check_neb_reading_matches_kmc(model, supercell, mobile, seed=3):
     events = model.hop_events().generate(supercell)
     order = supercell.active_site_order
     for part in (model.kra_model, model.site_model):
-        part.initialize_state(event_lib=events, active_site_order=order)
+        part.initialize_state(state=SimulationState(Occupation(supercell, [0] * order.active_site_count)), event_library=events)
     allowed = order.allowed_species_by_active_site
     positions = order.active_structure()
     rng = np.random.default_rng(seed)
@@ -354,7 +354,7 @@ def _check_neb_reading_matches_kmc(model, supercell, mobile, seed=3):
             for part, symmetric in ((model.kra_model, True), (model.site_model, False)):
                 states, direction = part.match_neb_entry(entry)
                 read = float(np.dot(part.keci, part.correlations(states)) + part.empty_cluster)
-                computed = part.compute(simulation_state=state, event=event)
+                computed = part.predict(events=[event], event_indices=[0], state=state)[0]
                 if symmetric:
                     assert read == pytest.approx(computed, abs=1e-9)
                 else:
@@ -374,7 +374,7 @@ def test_hop_model_fit_matches_kmc(lattice, tmp_path):
     _check_neb_reading_matches_kmc(model, lattice.make_supercell((3, 2, 2), in_place=False), "Na")
 
     model.to(tmp_path / "model.json")
-    restored = kmcpy.BaseModel.from_file(tmp_path / "model.json")
+    restored = kmcpy.RateModel.from_file(tmp_path / "model.json")
     assert restored.hop_events().hop == ("Na1", "Na2")
     np.testing.assert_allclose(restored.kra_model.keci, model.kra_model.keci)
 

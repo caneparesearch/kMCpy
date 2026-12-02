@@ -1,7 +1,7 @@
 """KMC steps run in compiled code, for models with a compiled rate kernel.
 
 ``KMCEngine.run`` hands stretches of steps to ``CompiledSteps`` when the model
-returns a kernel from ``BaseModel.compiled_rates``. Each stretch ends at the
+returns a kernel from ``RateModel.compiled_rates``. Each stretch ends at the
 end of a pass or at the first step where the tracker has something to sample,
 so the tracker and property callbacks see the same states as in the Python
 loop. The steps draw from the same random-number stream and do the same
@@ -271,8 +271,8 @@ class CompiledSteps:
     def _rate_kernel(kmc: "KMCEngine") -> CompiledRates | None:
         return kmc.model.compiled_rates(
             events=kmc.event_lib.events,
-            runtime_config=kmc.settings,
-            simulation_state=kmc.simulation_state,
+            settings=kmc.settings,
+            state=kmc.state,
         )
 
     def _tracked_hop_displacement(self, tracker: "Tracker") -> np.ndarray:
@@ -300,7 +300,7 @@ class CompiledSteps:
         if tracker is not None and type(tracker) is not Tracker:
             return 0  # the compiled steps update a Tracker's arrays directly
         kmc = self.kmc
-        state = kmc.simulation_state
+        state = kmc.state
         done_total = 0
         empty_int = np.zeros(0, dtype=np.int64)
         empty_float = np.zeros(0, dtype=np.float64)

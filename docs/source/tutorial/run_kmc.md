@@ -104,7 +104,7 @@ type name:
 
 ```python
 @kmcpy.register_model("my_model")
-class MyModel(kmcpy.BaseModel):
+class MyModel(kmcpy.RateModel):
     ...
 ```
 

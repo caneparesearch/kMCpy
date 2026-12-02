@@ -12,9 +12,9 @@ from datetime import datetime
 from typing import Any, Callable, Mapping, Optional, Sequence, TYPE_CHECKING
 import numpy as np
 
-from kmcpy.models.base import BaseModel, CompiledRates, MODEL_FILETYPE, require_model_type
+from kmcpy.models.base import BarrierModel, CompiledRates, Model, PropertyModel, MODEL_FILETYPE, require_model_type
 from kmcpy.models.registry import model_class_for_payload
-from kmcpy.models.lce_kernels import LCEKernelInputs, arrhenius_rate, composite_lce_rates
+from kmcpy.models.lce_kernels import LCEKernelInputs, composite_lce_rates
 from kmcpy.models.local_cluster_expansion import LocalClusterExpansion
 from kmcpy.models.local_cluster_space import LocalClusterSpace, center_site_index, cluster_cutoff_list
 from kmcpy.models.fitting.fitter import LCEFitter
@@ -39,41 +39,21 @@ ALPHA_GRID = np.logspace(-3, 2, 26)
 
 
 
-class CompositeLCEModel(BaseModel):
-    """
-    A composite model that combines a KRA LCE with a site-energy-difference model.
-    
-    This class combines one ``LocalClusterExpansion`` for ``E_KRA`` with a
-    site-energy-difference contribution. A ``LocalClusterExpansion`` always uses
-    ``compute(simulation_state=..., event=...)``; its meaning comes from the
-    role it is passed into. As ``kra_model`` it returns ``E_KRA``. As
-    ``site_model`` it returns the site-energy-difference contribution for the
-    canonical event orientation. ``SiteEnergyModel`` exposes the same
-    ``compute(event=..., simulation_state=...)`` interface and returns the
-    signed event energy change, ``E_after_hop - E_before_hop``, in meV.
-    
-    The composite model provides:
-    
-    - compute_probability(): compute transition rate from an event
-    
+class CompositeLCEModel(BarrierModel):
+    """Barriers ``E_KRA + Delta E / 2`` from a KRA model and an optional energy-change model.
+
+    Both parts are ``PropertyModel`` objects evaluated with ``predict``. The
+    ``kra_model`` is a ``LocalClusterExpansion`` and gives ``E_KRA``. The
+    ``site_model`` gives ``Delta E = E_after_hop - E_before_hop`` in meV: a
+    ``LocalClusterExpansion`` gives it in the event's own orientation (this
+    model applies the hop direction), a ``SiteEnergyModel`` in the direction
+    the event would happen. Rates follow from ``BarrierModel``.
+
     Example::
-    
-        # Create individual models with parameters
-        site_model = LocalClusterExpansion(...)
-        site_model.load_parameters_from_file("site_parameters.json")
-        
-        kra_model = LocalClusterExpansion(...)
-        kra_model.load_parameters_from_file("kra_parameters.json")
-        
-        # Combine them
-        composite = CompositeLCEModel(site_model, kra_model)
-        
-        # Use the composite model with SimulationState (preferred)
-        rate = composite.compute_probability(
-            event=event,
-            runtime_config=runtime_config,
-            simulation_state=simulation_state
-        )
+
+        model = CompositeLCEModel.build(lattice, site="Na1", cutoff=4.0)
+        model.fit(entries)
+        rates = model.compute_rates(events=events, event_indices=[0, 1], settings=settings, state=state)
     """
 
     MODEL_TYPE = "composite_lce"
@@ -91,19 +71,17 @@ class CompositeLCEModel(BaseModel):
         Initialize a composite LCE model.
         
         Args:
-            site_model: model for site-energy-difference calculations. A
-                ``LocalClusterExpansion`` is evaluated with ``compute`` and
-                interpreted in the event's canonical orientation. Other models
-                must expose ``compute`` and return
-                ``E_after_hop - E_before_hop`` in meV.
-            kra_model: model for E_KRA calculations
+            site_model: ``PropertyModel`` for the energy change of a hop. A
+                ``LocalClusterExpansion`` is read in the event's own
+                orientation; other models return ``E_after_hop -
+                E_before_hop`` in meV for the direction the event would happen.
+            kra_model: ``LocalClusterExpansion`` for E_KRA
         """
         if kra_model is not None and not isinstance(kra_model, LocalClusterExpansion):
             raise TypeError(f"KRA model must be a LocalClusterExpansion instance, got {type(kra_model)}")
-        if site_model is not None and not callable(getattr(site_model, "compute", None)):
+        if site_model is not None and not isinstance(site_model, PropertyModel):
             raise TypeError(
-                "Site model must expose "
-                f"compute(event=..., simulation_state=...), got {type(site_model)}"
+                f"Site model must be a PropertyModel (with predict(...)), got {type(site_model)}"
             )
 
         models = []
@@ -373,187 +351,84 @@ class CompositeLCEModel(BaseModel):
             setattr(self, f"{part}_fit_metadata", metadata)
         return self.fit_report
 
-    def _compute_site_energy_difference(
-        self,
-        event: Event,
-        simulation_state: SimulationState,
-        direction: int,
-    ) -> float:
-        """Return ``E_after_hop - E_before_hop`` in meV."""
-        if self.site_model is None:
-            return 0.0
-        value = self.site_model.compute(
-            simulation_state=simulation_state,
-            event=event,
-        )
-        if isinstance(self.site_model, LocalClusterExpansion):
-            # LCE uses one evaluator. A site LCE returns the fitted
-            # site-energy-difference contribution for the canonical event
-            # orientation; the current occupation determines the event sign.
-            value = direction * value
-        return float(value)
-
-    def rate_sites(self, event_lib):
-        """The sites the KRA and site-energy parts' rates use (see ``BaseModel.rate_sites``)."""
+    def extra_sites(self, event_library):
+        """The sites the KRA and energy-change parts use (see ``Model.extra_sites``)."""
         extra = [
             sites
             for model in (self.kra_model, self.site_model)
-            if callable(getattr(model, "rate_sites", None))
-            for sites in [model.rate_sites(event_lib)]
+            if model is not None
+            for sites in [model.extra_sites(event_library)]
             if sites is not None
         ]
         if not extra:
             return None
         return [
             sorted({*event.mobile_ion_indices, *event.local_env_indices, *(site for sites in extra for site in sites[index])})
-            for index, event in enumerate(event_lib.events)
+            for index, event in enumerate(event_library.events)
         ]
 
-    def initialize_state(
-        self,
-        *,
-        simulation_state: SimulationState,
-        event_lib=None,
-        structure=None,
-        config=None,
-        active_site_order=None,
-    ) -> None:
-        """Initialize optional stateful submodel caches."""
+    def initialize_state(self, *, state: SimulationState, event_library=None, settings=None) -> None:
+        """Initialize both parts, and the batched evaluator when both are plain LCEs."""
         for model in (self.kra_model, self.site_model):
-            initialize_state = getattr(model, "initialize_state", None)
-            if callable(initialize_state):
-                initialize_state(
-                    simulation_state=simulation_state,
-                    event_lib=event_lib,
-                    structure=structure,
-                    config=config,
-                    active_site_order=active_site_order,
-                )
+            if model is not None:
+                model.initialize_state(state=state, event_library=event_library, settings=settings)
+        self._batch_evaluator = _LCEBatchRateEvaluator.build(self, event_library=event_library, state=state)
 
-        self._batch_evaluator = _LCEBatchRateEvaluator.build(
-            self,
-            event_lib=event_lib,
-            simulation_state=simulation_state,
-        )
-
-    def apply_event(self, *, event: Event, simulation_state: SimulationState) -> None:
-        """Commit an accepted event to optional stateful submodels."""
+    def apply_event(self, *, event: Event, state: SimulationState) -> None:
+        """Commit an accepted event to both parts and the batched evaluator."""
         for model in (self.kra_model, self.site_model):
-            apply_event = getattr(model, "apply_event", None)
-            if callable(apply_event):
-                apply_event(event=event, simulation_state=simulation_state)
-
+            if model is not None:
+                model.apply_event(event=event, state=state)
         evaluator = getattr(self, "_batch_evaluator", None)
         if evaluator is not None:
-            evaluator.apply_event(event, simulation_state)
+            evaluator.apply_event(event, state)
 
-    def compute_probabilities(
-        self,
-        *,
-        events,
-        event_indices,
-        runtime_config: "SimulationSettings",
-        simulation_state: SimulationState,
-    ) -> np.ndarray:
-        """Compute rates in Hz for ``events[i]`` for each ``i`` in ``event_indices``.
+    def compute_barriers(self, *, events, event_indices, settings, state: SimulationState) -> np.ndarray:
+        """Barriers ``E_KRA + Delta E / 2`` in meV of events that can happen from ``state``."""
+        event_indices = np.asarray(event_indices, dtype=np.int64)
+        barriers = np.asarray(
+            self.kra_model.predict(events=events, event_indices=event_indices, state=state), dtype=np.float64
+        )
+        if self.site_model is not None:
+            delta_e = np.asarray(
+                self.site_model.predict(events=events, event_indices=event_indices, state=state), dtype=np.float64
+            )
+            if isinstance(self.site_model, LocalClusterExpansion):
+                # A site LCE gives the energy change in the event's own orientation.
+                occupations = state.occupations
+                delta_e = delta_e * [event_direction(occupations, events[index]) for index in event_indices]
+            barriers = barriers + delta_e / 2
+        return barriers
 
-        When both submodels are plain ``LocalClusterExpansion`` objects and
+    def compute_rates(self, *, events, event_indices, settings: "SimulationSettings", state: SimulationState) -> np.ndarray:
+        """Rates in Hz (see ``RateModel.compute_rates``).
+
+        When both parts are plain ``LocalClusterExpansion`` objects and
         ``initialize_state`` received the event library, all rates are
-        evaluated in one compiled call. The result is identical to calling
-        ``compute_probability`` for each event, which is the fallback.
+        evaluated in one compiled call, which gives the same values as the
+        Arrhenius step on ``compute_barriers``.
         """
         evaluator = getattr(self, "_batch_evaluator", None)
-        if evaluator is not None and evaluator.can_evaluate(
-            self, events, simulation_state
-        ):
-            return evaluator.compute(
-                self,
-                event_indices=event_indices,
-                runtime_config=runtime_config,
-                simulation_state=simulation_state,
-            )
-        return super().compute_probabilities(
-            events=events,
-            event_indices=event_indices,
-            runtime_config=runtime_config,
-            simulation_state=simulation_state,
-        )
+        if evaluator is not None and evaluator.can_evaluate(self, events, state):
+            return evaluator.compute(event_indices=event_indices, settings=settings, state=state)
+        return super().compute_rates(events=events, event_indices=event_indices, settings=settings, state=state)
 
-    def compiled_rates(self, *, events, runtime_config, simulation_state) -> CompiledRates | None:
-        """The batched rate kernel, when ``compute_probabilities`` uses it (see ``BaseModel``)."""
+    def compiled_rates(self, *, events, settings, state) -> CompiledRates | None:
+        """The batched rate kernel, when ``compute_rates`` uses it (see ``RateModel``)."""
         evaluator = getattr(self, "_batch_evaluator", None)
         if (
             evaluator is None
-            or not evaluator.can_evaluate(self, events, simulation_state)
-            or type(self).compute_probabilities is not CompositeLCEModel.compute_probabilities
+            or not evaluator.can_evaluate(self, events, state)
+            or type(self).compute_rates is not CompositeLCEModel.compute_rates
             or type(self).apply_event is not CompositeLCEModel.apply_event
             or any(
-                type(model).apply_event is not BaseModel.apply_event
+                type(model).apply_event is not Model.apply_event
                 for model in (self.kra_model, self.site_model)
                 if model is not None
             )
         ):
             return None
-        return evaluator.compiled_rates(runtime_config, simulation_state)
-
-    def compute_probability(
-        self,
-        event: Event,
-        runtime_config: "SimulationSettings",
-        simulation_state: SimulationState,
-    ) -> float:
-        """
-        Compute the transition rate in Hz for a given event using the composite LCE model.
-
-        This method calculates the transition rate for a migration event by:
-        
-        - Computing the site-energy difference (delta_e_site, meV) using the site model.
-        - Computing the barrier energy (e_kra, meV) using the barrier LocalClusterExpansion model and its stored parameters.
-        - Determining the direction of the event from the occupation vector in the SimulationState.
-        - Calculating the effective barrier as: e_barrier = e_kra + delta_e_site / 2
-        - Using the Arrhenius equation to compute the rate:
-          rate = hop_available * v * exp(-e_barrier / (k * temperature))
-
-        Args:
-            event (Event): The migration event, containing mobile ion indices and local environment info.
-            runtime_config (SimulationSettings): Contains attempt frequency (v) and temperature (T).
-            simulation_state (SimulationState): Contains the current occupation vector.
-
-        Returns:
-            float: The computed transition rate in Hz.
-        """
-
-        # Get occupation from simulation_state
-        occ = simulation_state.occupations
-
-        # Determine the direction of the event
-        direction = event_direction(occ, event)
-        if direction == 0:
-            return 0.0
-
-        # Boltzmann constant in meV/K.
-        k = BOLTZMANN_CONSTANT_MEV_PER_K
-        # Compute barrier energy (ekra) using stored parameters
-        e_kra = self.kra_model.compute(simulation_state=simulation_state, event=event)
-        # Compute signed site-energy difference in meV.
-        delta_e_site = self._compute_site_energy_difference(
-            event=event,
-            simulation_state=simulation_state,
-            direction=direction,
-        )
-
-        # Calculate effective barrier
-        e_barrier = e_kra + delta_e_site / 2
-        
-        # Get temperature and attempt frequency from runtime configuration
-        temperature = runtime_config.temperature
-        v = runtime_config.attempt_frequency
-        
-        # Arrhenius rate through the same compiled function as the batched
-        # kernel, so both paths give identical rates (inf on overflow).
-        rate = arrhenius_rate(float(v), float(e_barrier), float(k * temperature))
-        
-        return rate
+        return evaluator.compiled_rates(settings, state)
 
     def __repr__(self):
         return f"CompositeLCEModel(site_model={self.site_model}, kra_model={self.kra_model})"
@@ -741,19 +616,16 @@ class CompositeLCEModel(BaseModel):
                 "must provide from_dict()."
             )
         model = model_cls.from_dict(payload)
-        if not callable(getattr(model, "compute", None)):
-            raise TypeError(
-                f"Site model '{module_path}.{class_name}' must expose "
-                "compute(event=..., simulation_state=...)."
-            )
+        if not isinstance(model, PropertyModel):
+            raise TypeError(f"Site model '{module_path}.{class_name}' must be a PropertyModel.")
         return model
 
 def _uses_default_lce_evaluation(model) -> bool:
-    """Return whether ``model`` evaluates exactly like ``LocalClusterExpansion.compute``."""
+    """Return whether ``model`` evaluates exactly like ``LocalClusterExpansion.predict``."""
     model_type = type(model)
     return (
         isinstance(model, LocalClusterExpansion)
-        and model_type.compute is LocalClusterExpansion.compute
+        and model_type.predict is LocalClusterExpansion.predict
         and model.cluster_space is not None
         and type(model.cluster_space).fill_correlations is LocalClusterSpace.fill_correlations
         and model.has_parameters()
@@ -795,7 +667,7 @@ class _LCEBatchRateEvaluator:
     temperature, or the attempt frequency change.
     """
 
-    def __init__(self, kra_model, site_model, events, simulation_state):
+    def __init__(self, kra_model, site_model, events, state):
         self.kra_model = kra_model
         self.site_model = site_model
         self.events = events
@@ -827,12 +699,12 @@ class _LCEBatchRateEvaluator:
             else None
         )
         self._inputs_key = None
-        self._sync_occupations(simulation_state)
+        self._sync_occupations(state)
 
     @classmethod
-    def build(cls, model, *, event_lib, simulation_state):
+    def build(cls, model, *, event_library, state):
         """Return an evaluator, or ``None`` when the model/events are not eligible."""
-        if event_lib is None or simulation_state is None:
+        if event_library is None or state is None:
             return None
         if not _uses_default_lce_evaluation(model.kra_model):
             return None
@@ -840,18 +712,18 @@ class _LCEBatchRateEvaluator:
             model.site_model
         ):
             return None
-        events = getattr(event_lib, "events", event_lib)
+        events = getattr(event_library, "events", event_library)
         try:
             if any(len(event.mobile_ion_indices) != 2 for event in events):
                 return None
-            return cls(model.kra_model, model.site_model, events, simulation_state)
+            return cls(model.kra_model, model.site_model, events, state)
         except (TypeError, ValueError):
             return None
 
-    def _sync_occupations(self, simulation_state) -> None:
-        self.state = simulation_state
-        self.occupations = np.asarray(simulation_state.occupations, dtype=np.int64).copy()
-        self.state_step = simulation_state.step
+    def _sync_occupations(self, state) -> None:
+        self.state = state
+        self.occupations = np.asarray(state.occupations, dtype=np.int64).copy()
+        self.state_step = state.step
         # Events only swap occupations, so the range of values stays the
         # same until the occupations are replaced.
         if len(self.occupations):
@@ -863,28 +735,28 @@ class _LCEBatchRateEvaluator:
             self._code_range = (code_min, code_base)
             self._inputs_key = None  # start a new rate table
 
-    def can_evaluate(self, model, events, simulation_state) -> bool:
+    def can_evaluate(self, model, events, state) -> bool:
         return (
             events is self.events
             and len(events) == self.event_count
             and model.kra_model is self.kra_model
             and model.site_model is self.site_model
-            and simulation_state is not None
+            and state is not None
         )
 
-    def apply_event(self, event, simulation_state) -> None:
-        if simulation_state is not self.state:
-            self._sync_occupations(simulation_state)
+    def apply_event(self, event, state) -> None:
+        if state is not self.state:
+            self._sync_occupations(state)
             return
-        occupations = simulation_state.occupations
+        occupations = state.occupations
         for site in event.mobile_ion_indices:
             self.occupations[site] = occupations[site]
-        self.state_step = simulation_state.step
+        self.state_step = state.step
 
-    def _kernel_arguments(self, runtime_config) -> tuple:
-        """Model and runtime arguments of ``composite_lce_rates``, rebuilt when they change."""
-        attempt_frequency = float(runtime_config.attempt_frequency)
-        temperature = runtime_config.temperature
+    def _kernel_arguments(self, settings) -> tuple:
+        """Model and settings arguments of ``composite_lce_rates``, rebuilt when they change."""
+        attempt_frequency = float(settings.attempt_frequency)
+        temperature = settings.temperature
         objects = _kernel_inputs_key(self.kra_model) + (
             () if self.site_model is None else _kernel_inputs_key(self.site_model)
         )
@@ -922,26 +794,26 @@ class _LCEBatchRateEvaluator:
         self._inputs_key = (objects, runtime, arguments)
         return arguments
 
-    def compiled_rates(self, runtime_config, simulation_state) -> CompiledRates:
-        if simulation_state is not self.state or simulation_state.step != self.state_step:
-            self._sync_occupations(simulation_state)
+    def compiled_rates(self, settings, state) -> CompiledRates:
+        if state is not self.state or state.step != self.state_step:
+            self._sync_occupations(state)
         arguments = (
             self.from_sites,
             self.to_sites,
             self.hop_codes,
             self.env_offsets,
             self.env_sites,
-            *self._kernel_arguments(runtime_config),
+            *self._kernel_arguments(settings),
         )
         return CompiledRates(composite_lce_rates, arguments, self.occupations, self._steps_applied)
 
-    def _steps_applied(self, simulation_state) -> None:
-        """Compiled steps updated ``self.occupations`` along with ``simulation_state``."""
-        self.state = simulation_state
-        self.state_step = simulation_state.step
+    def _steps_applied(self, state) -> None:
+        """Compiled steps updated ``self.occupations`` along with ``state``."""
+        self.state = state
+        self.state_step = state.step
 
-    def compute(self, model, *, event_indices, runtime_config, simulation_state) -> np.ndarray:
-        kernel, arguments, occupations, _ = self.compiled_rates(runtime_config, simulation_state)
+    def compute(self, *, event_indices, settings, state) -> np.ndarray:
+        kernel, arguments, occupations, _ = self.compiled_rates(settings, state)
         rates = np.empty(len(event_indices), dtype=np.float64)
         kernel(rates, np.asarray(event_indices, dtype=np.int64), occupations, *arguments)
         return rates

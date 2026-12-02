@@ -82,7 +82,6 @@ def test_settings_fields():
     assert {field.name for field in dataclasses.fields(SimulationSettings)} == SETTINGS_FIELDS
 
 
-@target
 def test_model_contract():
     from kmcpy.models import BarrierModel, Model, PropertyModel, RateModel
 

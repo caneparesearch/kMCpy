@@ -189,9 +189,9 @@ def test_ordered_structure_is_an_initial_state(disordered, tmp_path):
     from_list = KMCEngine(kmcpy.Simulation(supercell, occupation=occupations, **settings))
     from_occupation = KMCEngine(kmcpy.Simulation(supercell, occupation=Occupation(supercell, occupations), **settings))
 
-    assert list(from_structure.simulation_state.occupations) == occupations
-    assert list(from_list.simulation_state.occupations) == occupations
-    assert list(from_occupation.simulation_state.occupations) == occupations
+    assert list(from_structure.state.occupations) == occupations
+    assert list(from_list.state.occupations) == occupations
+    assert list(from_occupation.state.occupations) == occupations
 
     unit_cell = LatticeStructure(disordered)
     wrong_cell = Occupation.random(unit_cell, {"Li": 0.5}, seed=1)

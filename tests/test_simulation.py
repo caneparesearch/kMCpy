@@ -12,7 +12,7 @@ import kmcpy
 from kmcpy.event import Event, EventLib
 from kmcpy.structure import Occupation
 from kmcpy.cli.main import main as kmcpy_main
-from kmcpy.models.base import MODEL_FILETYPE, BaseModel
+from kmcpy.models.base import MODEL_FILETYPE, RateModel
 from kmcpy.models.registry import MODEL_CLASS_REGISTRY
 from kmcpy.simulator.engine import KMCEngine
 from kmcpy.simulator.simulation import validate_simulation_input
@@ -151,13 +151,13 @@ def test_simulation_rejects_settings_owned_by_parts(supercell):
 @pytest.mark.unit
 def test_registered_models_load_by_type(tmp_path):
     @kmcpy.register_model("test_constant_rate")
-    class ConstantRate(BaseModel):
+    class ConstantRate(RateModel):
         def __init__(self, rate=1.0):
             super().__init__(name="ConstantRate")
             self.rate = rate
 
-        def compute_probability(self, event, runtime_config, simulation_state):
-            return self.rate
+        def compute_rates(self, *, events, event_indices, settings, state):
+            return np.full(len(event_indices), self.rate)
 
         def as_dict(self):
             return {"rate": self.rate}
@@ -169,7 +169,7 @@ def test_registered_models_load_by_type(tmp_path):
     try:
         path = tmp_path / "model.json"
         dumpfn({"filetype": MODEL_FILETYPE, "model_type": "test_constant_rate", "rate": 2.5}, path)
-        model = BaseModel.load(path)
+        model = RateModel.load(path)
         assert isinstance(model, ConstantRate) and model.rate == 2.5
 
         with pytest.raises(ValueError, match="already registered"):

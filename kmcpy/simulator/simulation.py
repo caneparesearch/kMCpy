@@ -65,7 +65,7 @@ from pymatgen.core import Structure
 
 from kmcpy.event import EventLib, HopEvents
 from kmcpy.io.files import load_raw_data
-from kmcpy.models.base import BaseModel
+from kmcpy.models.base import Model, RateModel
 from kmcpy.models.registry import model_class_for_payload, model_class_for_type
 from kmcpy.simulator.property import BUILTIN_PROPERTY_FIELDS, make_property_spec
 from kmcpy.simulator.settings import SETTING_NAMES, SimulationSettings
@@ -613,7 +613,7 @@ def _model_from_spec(spec: Any, base: Path) -> Any:
         options = {key: value for key, value in spec.items() if key != "type"}
         return model_class_for_type(spec["type"]).from_dict(options)
     if isinstance(spec, Mapping) and "file" in spec:
-        return BaseModel.load(_resolve_path(spec["file"], base), model_type=spec.get("type"))
+        return Model.load(_resolve_path(spec["file"], base), model_type=spec.get("type"))
     return _component_from_spec(spec, {}, base)
 
 
@@ -643,10 +643,12 @@ def _resolve_events(events: Any, lattice_structure: LatticeStructure) -> EventLi
 
 def _resolve_model(model: Any):
     if isinstance(model, (str, Path)):
-        return BaseModel.load(str(model))
-    if callable(getattr(model, "compute_probability", None)):
+        return Model.load(str(model))
+    if isinstance(model, RateModel):
         return model
-    raise TypeError("model must be a model-file path or an object with compute_probability(...)")
+    raise TypeError(
+        f"model must be a model-file path or a RateModel (rates in Hz), not {type(model).__name__}"
+    )
 
 
 def _resolve_occupation(occupation: Any, lattice_structure: LatticeStructure) -> Occupation:

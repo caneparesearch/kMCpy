@@ -277,7 +277,7 @@ def test_auto_and_manual_fit(model, entries, tmp_path):
 
     # model.json keeps the entries and the report; a loaded model can be refitted.
     model.to(tmp_path / "model.json")
-    loaded = kmcpy.BaseModel.load(tmp_path / "model.json")
+    loaded = kmcpy.RateModel.load(tmp_path / "model.json")
     assert [entry.name for entry in loaded.entries] == [entry.name for entry in entries]
     assert loaded.fit_report.parts["kra"].alpha == 0.01
     np.testing.assert_allclose(loaded.kra_model.keci, model.kra_model.keci)
@@ -302,7 +302,7 @@ def test_fitted_model_matches_kmc_evaluation(lattice, model, entries):
     events = kmcpy.HopEvents(**NASICON_EVENTS).generate(supercell)
     order = supercell.active_site_order
     for part in (model.kra_model, model.site_model):
-        part.initialize_state(event_lib=events, active_site_order=order)
+        part.initialize_state(state=SimulationState(Occupation(supercell, [0] * order.active_site_count)), event_library=events)
     allowed = order.allowed_species_by_active_site
     positions = order.active_structure()
     rng = np.random.default_rng(3)
@@ -321,7 +321,7 @@ def test_fitted_model_matches_kmc_evaluation(lattice, model, entries):
                 states, direction = part.match_neb_entry(entry)
                 assert direction == expected_direction
                 value = float(np.dot(part.keci, part.correlations(states)) + part.empty_cluster)
-                assert value == pytest.approx(part.compute(simulation_state=state, event=event), abs=1e-9)
+                assert value == pytest.approx(part.predict(events=[event], event_indices=[0], state=state)[0], abs=1e-9)
 
 
 @pytest.mark.integration
@@ -365,7 +365,7 @@ def test_neb_reading_checks_fixed_atoms_to_place_the_environment():
 
     supercell = lattice.make_supercell((3, 3, 3), in_place=False)
     events = model.hop_events().generate(supercell)
-    kra.initialize_state(event_lib=events, active_site_order=supercell.active_site_order)
+    kra.initialize_state(state=SimulationState(Occupation(supercell, [0] * supercell.n_active_sites)), event_library=events)
     positions = supercell.active_site_order.active_structure()
     rng = np.random.default_rng(1)
     for event in events.events[::9]:
@@ -379,7 +379,7 @@ def test_neb_reading_checks_fixed_atoms_to_place_the_environment():
         states, direction = kra.match_neb_entry(NEBEntry(initial, final, [0, 0.3, 0]))
         assert direction == 1
         read = float(np.dot(kra.keci, kra.correlations(states)))
-        assert read == pytest.approx(kra.compute(simulation_state=SimulationState(Occupation(supercell, occupations)), event=event), abs=1e-9)
+        assert read == pytest.approx(kra.predict(events=[event], event_indices=[0], state=SimulationState(Occupation(supercell, occupations)))[0], abs=1e-9)
 
     # Without the O atoms nothing fixes the orientation: the entry is rejected.
     initial.remove_species(["O"])
@@ -422,7 +422,7 @@ def test_model_records_its_hop_and_generates_matching_events(lattice, model, ent
     # The simulation takes the events from the model; the hop survives model.json.
     model.fit(entries, alpha=0.01)
     model.to(tmp_path / "model.json")
-    assert kmcpy.BaseModel.load(tmp_path / "model.json").environment == model.environment
+    assert kmcpy.RateModel.load(tmp_path / "model.json").environment == model.environment
     run = dict(occupation=Occupation.random(supercell, {"Na": 0.75, "P": 0.5}, seed=1),
                temperature=600.0, kmc_passes=1, equilibration_passes=0, random_seed=1)
     simulation = kmcpy.Simulation(supercell, model=tmp_path / "model.json", **run)

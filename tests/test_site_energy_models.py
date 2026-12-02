@@ -3,7 +3,7 @@ import pytest
 from pymatgen.core import Lattice, Structure
 
 from kmcpy.event import Event
-from kmcpy.models.base import BaseModel
+from kmcpy.models.base import PropertyModel, RateModel
 from kmcpy.models.composite_lce_model import CompositeLCEModel
 from kmcpy.models.local_cluster_expansion import LocalClusterExpansion
 from kmcpy.models.site_energy import SiteEnergyModel
@@ -20,18 +20,26 @@ class FixedLCE(LocalClusterExpansion):
         super().__init__()
         self.value = float(value)
 
-    def compute(self, simulation_state, event):
-        return self.value
+    def predict(self, *, events, event_indices, state):
+        return np.full(len(event_indices), self.value)
 
 
-class FixedSiteDifferenceModel:
+class FixedSiteDifferenceModel(PropertyModel):
     MODEL_TYPE = "fixed_site_difference_model"
 
     def __init__(self, energy_difference):
+        super().__init__()
         self.energy_difference = float(energy_difference)
 
-    def compute(self, event, simulation_state):
-        return self.energy_difference
+    def predict(self, *, events, event_indices, state):
+        return np.full(len(event_indices), self.energy_difference)
+
+    def as_dict(self):
+        return {"energy_difference": self.energy_difference}
+
+    @classmethod
+    def from_dict(cls, data):
+        return cls(data["energy_difference"])
 
 
 class StatefulSiteDifferenceModel(FixedSiteDifferenceModel):
@@ -40,23 +48,23 @@ class StatefulSiteDifferenceModel(FixedSiteDifferenceModel):
         self.initialized_occupations = None
         self.applied_occupations = []
 
-    def initialize_state(self, *, simulation_state, event_lib=None, structure=None, config=None, active_site_order=None):
-        self.initialized_occupations = list(simulation_state.occupations)
+    def initialize_state(self, *, state, event_library=None, settings=None):
+        self.initialized_occupations = list(state.occupations)
 
-    def apply_event(self, *, event, simulation_state):
-        self.applied_occupations.append(list(simulation_state.occupations))
+    def apply_event(self, *, event, state):
+        self.applied_occupations.append(list(state.occupations))
 
 
-class HookedProbabilityModel(BaseModel):
+class HookedProbabilityModel(RateModel):
     def __init__(self):
         super().__init__()
         self.applied_occupations = []
 
-    def compute_probability(self, event, runtime_config, simulation_state):
-        return 1.0
+    def compute_rates(self, *, events, event_indices, settings, state):
+        return np.ones(len(event_indices))
 
-    def apply_event(self, *, event, simulation_state):
-        self.applied_occupations.append(list(simulation_state.occupations))
+    def apply_event(self, *, event, state):
+        self.applied_occupations.append(list(state.occupations))
 
     def as_dict(self):
         return {}
@@ -144,13 +152,13 @@ def test_composite_lce_accepts_external_site_difference_model(hop_event):
         kra_model=FixedLCE(200.0),
         site_model=FixedSiteDifferenceModel(40.0),
     )
-    runtime_config = SimulationSettings(temperature=300.0, kmc_passes=1)
+    settings = SimulationSettings(temperature=300.0, kmc_passes=1)
     state = make_state([0, 1])
 
-    probability = model.compute_probability(
+    probability = model.compute_rate(
         event=hop_event,
-        runtime_config=runtime_config,
-        simulation_state=state,
+        settings=settings,
+        state=state,
     )
 
     expected_barrier = 200.0 + 40.0 / 2.0
@@ -166,22 +174,22 @@ def test_composite_lce_applies_event_direction_to_site_lce_difference(hop_event)
         kra_model=FixedLCE(200.0),
         site_model=FixedLCE(40.0),
     )
-    runtime_config = SimulationSettings(temperature=300.0, kmc_passes=1)
+    settings = SimulationSettings(temperature=300.0, kmc_passes=1)
 
-    forward = model.compute_probability(
+    forward = model.compute_rate(
         event=hop_event,
-        runtime_config=runtime_config,
-        simulation_state=make_state([0, 1]),
+        settings=settings,
+        state=make_state([0, 1]),
     )
-    backward = model.compute_probability(
+    backward = model.compute_rate(
         event=hop_event,
-        runtime_config=runtime_config,
-        simulation_state=make_state([1, 0]),
+        settings=settings,
+        state=make_state([1, 0]),
     )
-    inactive = model.compute_probability(
+    inactive = model.compute_rate(
         event=hop_event,
-        runtime_config=runtime_config,
-        simulation_state=make_state([0, 0]),
+        settings=settings,
+        state=make_state([0, 0]),
     )
 
     forward_barrier = 200.0 + 40.0 / 2.0
@@ -205,10 +213,7 @@ def test_site_energy_model_converts_ev_to_mev(hop_event):
         compute_kwargs={"value": 0.04},
     )
 
-    delta = model.compute(
-        event=hop_event,
-        simulation_state=make_state([0, 1]),
-    )
+    delta = model.predict(events=[hop_event], event_indices=[0], state=make_state([0, 1]))[0]
 
     assert np.isclose(delta, 40.0)
 
@@ -224,10 +229,7 @@ def test_site_energy_model_roundtrip_keeps_callable(hop_event):
     reloaded = SiteEnergyModel.from_dict(model.as_dict())
 
     assert reloaded.as_dict() == model.as_dict()
-    assert reloaded.compute(
-        event=hop_event,
-        simulation_state=make_state([0, 1]),
-    ) == 35.0
+    assert reloaded.predict(events=[hop_event], event_indices=[0], state=make_state([0, 1]))[0] == 35.0
 
 
 @pytest.mark.unit
@@ -236,9 +238,9 @@ def test_composite_lce_delegates_stateful_site_model_hooks(hop_event):
     model = CompositeLCEModel(kra_model=FixedLCE(200.0), site_model=site_model)
     state = make_state([0, 1])
 
-    model.initialize_state(simulation_state=state)
+    model.initialize_state(state=state)
     state.apply_event(hop_event, dt=0.0)
-    model.apply_event(event=hop_event, simulation_state=state)
+    model.apply_event(event=hop_event, state=state)
 
     assert site_model.initialized_occupations == [0, 1]
     assert site_model.applied_occupations == [[1, 0]]
@@ -249,7 +251,7 @@ def test_engine_update_commits_model_hook_after_state_update(hop_event):
     state = make_state([0, 1])
     model = HookedProbabilityModel()
     kmc = KMCEngine.__new__(KMCEngine)
-    kmc.simulation_state = state
+    kmc.state = state
     kmc.model = model
     kmc.event_lib = MinimalEventLib(hop_event)
     kmc.settings = SimulationSettings(temperature=300.0, kmc_passes=1)
@@ -261,7 +263,7 @@ def test_engine_update_commits_model_hook_after_state_update(hop_event):
     KMCEngine.update(kmc, 0, dt=0.1)
 
     assert state.occupations == [1, 0]
-    assert kmc.simulation_state.occupations == [1, 0]
+    assert kmc.state.occupations == [1, 0]
     assert model.applied_occupations == [[1, 0]]
 
 
@@ -283,14 +285,14 @@ def test_site_energy_model_uses_cached_occupation_and_local_flips(hop_event):
     )
     state = make_state([0, 1])
 
-    model.initialize_state(simulation_state=state)
+    model.initialize_state(state=state)
     assert np.array_equal(model.external_mapping.site_lookup, np.array([2, 4]))
     assert model.external_mapping.state_lookup_by_site is not None
 
     # Runtime evaluation should use cached lookup arrays, not mapping dicts.
     model.external_mapping.site_mapping = {}
     model.external_mapping.state_mapping_by_site = {}
-    delta = model.compute(event=hop_event, simulation_state=state)
+    delta = model.predict(events=[hop_event], event_indices=[0], state=state)[0]
 
     assert np.array_equal(
         model.external_occupation,
@@ -306,7 +308,7 @@ def test_site_energy_model_uses_cached_occupation_and_local_flips(hop_event):
     assert np.isclose(delta, -45000.0)
 
     state.apply_event(hop_event, dt=0.0)
-    model.apply_event(event=hop_event, simulation_state=state)
+    model.apply_event(event=hop_event, state=state)
 
     assert np.array_equal(
         model.external_occupation,
@@ -345,13 +347,14 @@ def test_site_energy_model_rejects_wrong_active_site_order(hop_event):
         active_site_order=active_site_order,
     )
 
-    with pytest.raises(ValueError, match="active-site order contains"):
-        model.initialize_state(simulation_state=make_state([0]))
+    with pytest.raises(ValueError, match="active-site order"):
+        model.initialize_state(state=make_state([0]))
 
 
 @pytest.mark.unit
 def test_composite_lce_forwards_active_site_order_to_site_energy_model(hop_event):
-    active_site_order = _active_site_order()
+    state = make_state([0, 1])
+    active_site_order = state.lattice_structure.active_site_order
     site_model = SiteEnergyModel(
         compute_fn=smol_runtime_delta,
         compute_kwargs={"coefficients": np.array([1.0])},
@@ -360,11 +363,7 @@ def test_composite_lce_forwards_active_site_order_to_site_energy_model(hop_event
     )
     model = CompositeLCEModel(kra_model=FixedLCE(200.0), site_model=site_model)
 
-    model.initialize_state(
-        simulation_state=make_state([0, 1]),
-        event_lib=MinimalEventLib(hop_event),
-        active_site_order=active_site_order,
-    )
+    model.initialize_state(state=state, event_library=MinimalEventLib(hop_event))
 
     assert site_model.active_site_order_hash == active_site_order.fingerprint
 
@@ -383,8 +382,8 @@ def test_site_energy_model_can_commit_runtime_object(hop_event):
     )
     state = make_state([0, 1])
 
-    model.initialize_state(simulation_state=state)
-    delta = model.compute(event=hop_event, simulation_state=state)
+    model.initialize_state(state=state)
+    delta = model.predict(events=[hop_event], event_indices=[0], state=state)[0]
 
     assert np.isclose(delta, 25.0)
     proposed = evaluator.proposed_changes[0]
@@ -394,7 +393,7 @@ def test_site_energy_model_can_commit_runtime_object(hop_event):
     ]
 
     state.apply_event(hop_event, dt=0.0)
-    model.apply_event(event=hop_event, simulation_state=state)
+    model.apply_event(event=hop_event, state=state)
 
     applied, keep = evaluator.applied_changes[0]
     assert keep is True
@@ -418,7 +417,7 @@ def test_site_energy_model_validates_site_mapping_coverage(hop_event):
     )
 
     with pytest.raises(ValueError, match="site_mapping does not cover"):
-        model.initialize_state(simulation_state=make_state([0, 1]))
+        model.initialize_state(state=make_state([0, 1]))
 
 
 @pytest.mark.unit
@@ -434,8 +433,8 @@ def test_site_energy_model_validates_event_state_mappings(hop_event):
 
     with pytest.raises(ValueError, match="occupation mapping is incompatible"):
         model.initialize_state(
-            simulation_state=make_state([0, 1]),
-            event_lib=MinimalEventLib(hop_event),
+            state=make_state([0, 1]),
+            event_library=MinimalEventLib(hop_event),
         )
 
 
@@ -449,11 +448,11 @@ def test_string_initial_occupation_is_widened_for_mapped_labels(hop_event):
     )
     state = make_state([0, 1])
 
-    model.initialize_state(simulation_state=state)
+    model.initialize_state(state=state)
     assert model.external_occupation.tolist() == ["Na", "O", "Vacancy"]
 
     state.apply_event(hop_event, dt=0.0)
-    model.apply_event(event=hop_event, simulation_state=state)
+    model.apply_event(event=hop_event, state=state)
     assert model.external_occupation.tolist() == ["Vacancy", "O", "Na"]
 
 
@@ -479,12 +478,12 @@ def test_site_energy_model_interaction_cutoff_widens_rate_sites():
     event_lib = _chain_event_lib()
     model = SiteEnergyModel(compute_fn=lambda event: 0.0, interaction_cutoff=2.5)
 
-    rate_sites = model.rate_sites(event_lib)
+    extra_sites = model.extra_sites(event_lib)
 
     # Sites within 2.5 Angstrom of either end site, across the periodic boundary.
-    assert rate_sites == [[0, 1, 2, 3, 8, 9], [1, 2, 3, 4, 5, 6]]
+    assert extra_sites == [[0, 1, 2, 3, 8, 9], [1, 2, 3, 4, 5, 6]]
     # The (3, 4) hop reads site 1, so it is updated after the (0, 1) hop.
-    event_lib.generate_event_dependencies(rate_sites)
+    event_lib.generate_event_dependencies(extra_sites)
     assert event_lib.get_dependent_events(0) == [0, 1]
     assert SiteEnergyModel.from_dict(model.as_dict()).interaction_cutoff == 2.5
 
@@ -498,10 +497,10 @@ def test_site_energy_model_without_interaction_cutoff_warns_and_keeps_event_site
     )
 
     with pytest.warns(UserWarning, match="interaction_cutoff"):
-        rate_sites = composite.rate_sites(event_lib)
+        extra_sites = composite.extra_sites(event_lib)
 
-    assert rate_sites is None
-    event_lib.generate_event_dependencies(rate_sites)
+    assert extra_sites is None
+    event_lib.generate_event_dependencies(extra_sites)
     assert event_lib.get_dependent_events(0) == [0]
 
 

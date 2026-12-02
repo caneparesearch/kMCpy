@@ -25,7 +25,7 @@ import numpy as np
 from kmcpy.callables import resolve_callable_reference
 from kmcpy.event import EventLib
 from kmcpy.event.hop import INVALID_STATE, HopStateLookup
-from kmcpy.models.base import BaseModel
+from kmcpy.models.base import RateModel
 from kmcpy.simulator.compiled_steps import CompiledSteps
 from kmcpy.simulator.property import PropertyPlan
 from kmcpy.simulator.rate_sums import RateSums
@@ -48,19 +48,19 @@ class KMCEngine:
         self.settings = settings = simulation.settings
         self.lattice_structure = lattice_structure = simulation.lattice_structure
         self.model = simulation._resolved_model()
-        if not isinstance(self.model, BaseModel):
+        if not isinstance(self.model, RateModel):
             raise TypeError(
-                f"model must be a kmcpy BaseModel, not {type(self.model).__name__}; "
-                "subclass BaseModel to get its default hooks"
+                f"model must be a kmcpy RateModel, not {type(self.model).__name__}; "
+                "subclass RateModel (or BarrierModel) to get its default hooks"
             )
         self.event_lib = simulation._resolved_events()
-        self.simulation_state = simulation._initial_state()
+        self.state = simulation._initial_state()
 
         self.active_site_order = order = lattice_structure.active_site_order
         self.event_lib.validate_index_metadata(order)
-        if len(self.simulation_state.occupations) != order.active_site_count:
+        if len(self.state.occupations) != order.active_site_count:
             raise ValueError(
-                f"The occupation has {len(self.simulation_state.occupations)} sites, but the "
+                f"The occupation has {len(self.state.occupations)} sites, but the "
                 f"lattice structure has {order.active_site_count} active sites."
             )
 
@@ -75,28 +75,22 @@ class KMCEngine:
         self.rng: np.random.Generator | None = None
 
         # Let stateful models build their caches once.
-        self.model.initialize_state(
-            simulation_state=self.simulation_state,
-            event_lib=self.event_lib,
-            structure=self.structure,
-            config=settings,
-            active_site_order=order,
-        )
+        self.model.initialize_state(state=self.state, event_library=self.event_lib, settings=settings)
 
         # Events whose rates change after each event: those using its end
         # sites (plus any sites the model's rates use beyond the events' own).
-        self.event_lib.generate_event_dependencies(self.model.rate_sites(self.event_lib))
+        self.event_lib.generate_event_dependencies(self.model.extra_sites(self.event_lib))
         self._dependency_offsets, self._dependencies = self.event_lib.dependency_arrays()
 
         # Rates of all events, through the same batched call that refreshes
         # them after each step, so a rate does not depend on which call
         # computed it.
         self.prob_list = np.array(
-            self.model.compute_probabilities(
+            self.model.compute_rates(
                 events=self.event_lib.events,
                 event_indices=np.arange(len(self.event_lib), dtype=np.int64),
-                runtime_config=settings,
-                simulation_state=self.simulation_state,
+                settings=settings,
+                state=self.state,
             ),
             dtype=np.float64,
         )
@@ -138,19 +132,19 @@ class KMCEngine:
         (``apply_event``), and the events that depend on it get new rates.
         """
         event = self.event_lib.events[event_index]
-        self.simulation_state.apply_event(event, dt)
+        self.state.apply_event(event, dt)
         # Keep model-side state, such as external CE occupancy caches,
         # aligned with the accepted event before future rates use it.
-        self.model.apply_event(event=event, simulation_state=self.simulation_state)
+        self.model.apply_event(event=event, state=self.state)
         start = self._dependency_offsets[event_index]
         stop = self._dependency_offsets[event_index + 1]
         if stop > start:
             updated = self._dependencies[start:stop]
-            self.prob_list[updated] = self.model.compute_probabilities(
+            self.prob_list[updated] = self.model.compute_rates(
                 events=self.event_lib.events,
                 event_indices=updated,
-                runtime_config=self.settings,
-                simulation_state=self.simulation_state,
+                settings=self.settings,
+                state=self.state,
             )
             self.rate_sums.update(self.prob_list, updated)
 
@@ -179,7 +173,7 @@ class KMCEngine:
         (see ``CompiledSteps.run``) run here in Python, one at a time.
         """
         events = self.event_lib.events
-        state = self.simulation_state
+        state = self.state
         done = 0
         while done < n_steps:
             if compiled_steps is not None:
@@ -211,7 +205,7 @@ class KMCEngine:
         logger.info("Steps run in %s", "compiled code" if compiled_steps else "Python")
         # The inputs with the occupation the run starts from (before
         # equilibration), so the recorded simulation runs again the same way.
-        record = self.simulation._record(self.simulation_state.occupations)
+        record = self.simulation._record(self.state.occupations)
 
         for _ in range(settings.equilibration_passes):
             self._run_steps(pass_length, compiled_steps)
@@ -223,7 +217,7 @@ class KMCEngine:
         try:
             tracker = Tracker(
                 structure=self.structure,
-                initial_state=self.simulation_state,
+                initial_state=self.state,
                 mobile_species=self.mobile_species,
                 mobile_charge=self.mobile_charge,
                 hop_distance=self.hop_distance,

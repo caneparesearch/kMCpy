@@ -20,7 +20,7 @@ import logging
 
 from ._version import __version__
 from .io.neb.entry import NEBEntry
-from .models import BaseModel, CompositeLCEModel, LocalBarrierModel
+from .models import CompositeLCEModel, LocalBarrierModel, RateModel
 from .models.registry import register_model
 from .event import HopEvents
 from .simulator.results import Results
@@ -37,7 +37,7 @@ __all__ = [
     "LocalBarrierModel",
     "CompositeLCEModel",
     "NEBEntry",
-    "BaseModel",
+    "RateModel",
     "register_model",
 ]
 

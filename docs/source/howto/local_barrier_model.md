@@ -32,7 +32,7 @@ Put specific rules before broad rules. The first matching rule wins.
 
 All barrier-like numeric values in `LocalBarrierModel` are in meV. This includes
 `default_barrier`, rule-level `barrier`, and `properties: {"barrier": ...}`.
-`compute_probability(...)` returns an event rate in Hz because it multiplies the
+`compute_rates(...)` returns event rates in Hz because it multiplies the
 Arrhenius factor by `attempt_frequency`, which is also in Hz. Temperature is in
 K.
 
@@ -70,7 +70,7 @@ kmc:
 ```
 
 The file written by `model.to(...)` carries Monty metadata, so
-`BaseModel.from_config(...)` and the simulation runner can dispatch to
+`Model.load(...)` and the simulation runner can dispatch to
 `LocalBarrierModel` without a separate `model_type` field:
 
 ```json
@@ -127,7 +127,7 @@ model.add_state_count_rule(
 )
 ```
 
-`compute_probability(...)` uses the selected barrier in the Arrhenius form:
+`compute_rates(...)` uses the selected barrier in the Arrhenius form:
 
 ```text
 rate = hop_available * attempt_frequency * exp(-barrier / (kB * temperature))
@@ -205,7 +205,8 @@ Equivalent direct YAML-style payload:
 default_barrier: 300.0
 ```
 
-You can also store other numeric properties, but `compute_probability(...)`
+You can also store other numeric properties (read one with
+`rule_value(event=..., state=..., property_name=...)`), but `compute_rates(...)`
 uses the `barrier` property unless `probability_property` is changed:
 
 ```python
@@ -568,18 +569,12 @@ from kmcpy.models import LocalBarrierModel
 model = LocalBarrierModel.from_file("model.json")
 ```
 
-Or let the generic model loader dispatch from the simulation config:
+Or let the generic model loader find the class from the file:
 
 ```python
-from kmcpy.models import BaseModel
-from kmcpy.simulator.config import Configuration
+from kmcpy.models import Model
 
-config = Configuration(
-    structure_file="structure.cif",
-    event_file="events.json",
-    model_file="model.json",
-)
-model = BaseModel.from_config(config)
+model = Model.load("model.json")
 ```
 
 ## Common Errors

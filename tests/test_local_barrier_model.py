@@ -4,7 +4,7 @@ import numpy as np
 import pytest
 
 from kmcpy.event import Event
-from kmcpy.models.base import BaseModel
+from kmcpy.models.base import RateModel
 from kmcpy.models.local_barrier_model import LocalBarrierModel
 from kmcpy.simulator.settings import SimulationSettings
 from tests.helpers import make_state
@@ -21,13 +21,13 @@ def test_local_barrier_constant_barrier(event):
     model = LocalBarrierModel.constant_barrier(300.0)
     state = make_state([0, 1, 1, 0])
 
-    assert model.compute(simulation_state=state, event=event) == 300.0
+    assert model.rule_value(state=state, event=event) == 300.0
 
-    runtime_config = SimulationSettings(temperature=300.0, kmc_passes=1)
-    probability = model.compute_probability(
+    settings = SimulationSettings(temperature=300.0, kmc_passes=1)
+    probability = model.compute_rate(
         event=event,
-        runtime_config=runtime_config,
-        simulation_state=state,
+        settings=settings,
+        state=state,
     )
     expected = 1e13 * np.exp(-300.0 / (BOLTZMANN_CONSTANT_MEV_PER_K * 300.0))
     assert np.isclose(probability, expected)
@@ -37,17 +37,17 @@ def test_local_barrier_constant_barrier(event):
 def test_local_barrier_probability_uses_precomputed_hop_state_codes(event):
     model = LocalBarrierModel.constant_barrier(300.0)
     event.hop_state_codes = (2, 1, 1, 2)
-    runtime_config = SimulationSettings(temperature=300.0, kmc_passes=1)
+    settings = SimulationSettings(temperature=300.0, kmc_passes=1)
 
-    active_probability = model.compute_probability(
+    active_probability = model.compute_rate(
         event=event,
-        runtime_config=runtime_config,
-        simulation_state=make_state([2, 1, 1, 0]),
+        settings=settings,
+        state=make_state([2, 1, 1, 0]),
     )
-    inactive_probability = model.compute_probability(
+    inactive_probability = model.compute_rate(
         event=event,
-        runtime_config=runtime_config,
-        simulation_state=make_state([0, 1, 1, 0]),
+        settings=settings,
+        state=make_state([0, 1, 1, 0]),
     )
 
     assert active_probability > 0
@@ -67,7 +67,7 @@ def test_local_barrier_state_count_rule_matches_local_environment():
     state = make_state([0, 1, 0, 0, 0])
     event = Event(mobile_ion_indices=(0, 1), local_env_indices=(2, 3, 4))
 
-    assert model.compute(simulation_state=state, event=event) == 450.0
+    assert model.rule_value(state=state, event=event) == 450.0
 
 
 @pytest.mark.unit
@@ -83,7 +83,7 @@ def test_local_barrier_state_count_rule_accepts_multicomponent_state_indices():
     state = make_state([0, 1, 2, 2, 3])
     event = Event(mobile_ion_indices=(0, 1), local_env_indices=(2, 3, 4))
 
-    assert model.compute(simulation_state=state, event=event) == 510.0
+    assert model.rule_value(state=state, event=event) == 510.0
 
 
 @pytest.mark.unit
@@ -107,7 +107,7 @@ def test_local_barrier_species_count_rule_matches_species_threshold():
     state = make_state([0, 1, 0, 0, 1])
     event = Event(mobile_ion_indices=(0, 1), local_env_indices=(1, 2, 3, 4))
 
-    assert model.compute(simulation_state=state, event=event) == 420.0
+    assert model.rule_value(state=state, event=event) == 420.0
 
 
 @pytest.mark.unit
@@ -130,7 +130,7 @@ def test_local_barrier_species_count_rule_accepts_multicomponent_state_indices()
     state = make_state([0, 1, 2, 3])
     event = Event(mobile_ion_indices=(0, 1), local_env_indices=(1, 2, 3))
 
-    assert model.compute(simulation_state=state, event=event) == 430.0
+    assert model.rule_value(state=state, event=event) == 430.0
 
 
 @pytest.mark.unit
@@ -144,7 +144,7 @@ def test_local_barrier_pattern_rule_supports_wildcards(event):
     )
     state = make_state([0, 1, 1, 0])
 
-    assert model.compute(simulation_state=state, event=event) == 250.0
+    assert model.rule_value(state=state, event=event) == 250.0
 
 
 @pytest.mark.unit
@@ -158,7 +158,7 @@ def test_local_barrier_pattern_rule_accepts_multicomponent_state_indices(event):
     )
     state = make_state([2, 1, 0, 3])
 
-    assert model.compute(simulation_state=state, event=event) == 255.0
+    assert model.rule_value(state=state, event=event) == 255.0
 
 
 @pytest.mark.unit
@@ -171,11 +171,11 @@ def test_local_barrier_exact_rule_from_event_state(event):
     )
     model = LocalBarrierModel(rules=[exact_rule])
 
-    assert model.compute(simulation_state=state, event=event) == 260.0
+    assert model.rule_value(state=state, event=event) == 260.0
 
     with pytest.raises(KeyError, match="No local barrier rule matched"):
-        model.compute(
-            simulation_state=make_state([1, 0, 1, 0]),
+        model.rule_value(
+            state=make_state([1, 0, 1, 0]),
             event=event,
         )
 
@@ -193,7 +193,7 @@ def test_local_barrier_exact_rule_accepts_multicomponent_state_indices(event):
     model = LocalBarrierModel.from_exact_entries(entries)
     state = make_state([2, 1, 3, 0])
 
-    assert model.compute(simulation_state=state, event=event) == 265.0
+    assert model.rule_value(state=state, event=event) == 265.0
 
 
 @pytest.mark.unit
@@ -210,7 +210,7 @@ def test_local_barrier_from_exact_entries_matches_payload():
     state = make_state([1, 0, 1, 0])
     event = Event(mobile_ion_indices=(0, 1), local_env_indices=(1, 2, 3))
 
-    assert model.compute(simulation_state=state, event=event) == 250.0
+    assert model.rule_value(state=state, event=event) == 250.0
 
 
 @pytest.mark.unit
@@ -222,7 +222,7 @@ def test_local_barrier_model_file_roundtrip_and_dispatch(tmp_path: Path):
     loaded = LocalBarrierModel.from_file(str(model_file))
     assert loaded.default_properties["barrier"] == 275.0
 
-    dispatched = BaseModel.load(model_file)
+    dispatched = RateModel.load(model_file)
     assert isinstance(dispatched, LocalBarrierModel)
 
 
@@ -235,6 +235,6 @@ def test_local_barrier_rules_see_reassigned_event_indices():
     state = make_state([0, 1, 0, 0, 1])
     event = Event(mobile_ion_indices=(0, 1), local_env_indices=(2, 3))
 
-    assert model.compute(simulation_state=state, event=event) == 450.0
+    assert model.rule_value(state=state, event=event) == 450.0
     event.local_env_indices = (2, 4)
-    assert model.compute(simulation_state=state, event=event) == 300.0
+    assert model.rule_value(state=state, event=event) == 300.0

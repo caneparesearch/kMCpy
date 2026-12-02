@@ -91,9 +91,9 @@ def test_compiled_steps_match_python_steps(lattice, tmp_path, monkeypatch, rate_
     python_tracker, compiled_tracker = python_kmc._active_tracker, compiled_kmc._active_tracker
 
     assert CompiledSteps.for_kmc(compiled_kmc) is not None
-    assert python_kmc.simulation_state.step == compiled_kmc.simulation_state.step
-    assert python_kmc.simulation_state.time == compiled_kmc.simulation_state.time
-    assert python_kmc.simulation_state.occupations == compiled_kmc.simulation_state.occupations
+    assert python_kmc.state.step == compiled_kmc.state.step
+    assert python_kmc.state.time == compiled_kmc.state.time
+    assert python_kmc.state.occupations == compiled_kmc.state.occupations
     np.testing.assert_array_equal(python_kmc.prob_list, compiled_kmc.prob_list)
     assert compiled_kmc.rate_sums.mode == rate_sum
     np.testing.assert_array_equal(python_kmc.rate_sums.tree, compiled_kmc.rate_sums.tree)
@@ -137,8 +137,8 @@ def test_kernels_without_cached_steps_give_the_same_results(lattice, tmp_path, m
         kmc = KMCEngine(_simulation(lattice))
         runs.append((kmc, kmc.run()))
     (cached_kmc, cached_results), (generic_kmc, generic_results) = runs
-    assert cached_kmc.simulation_state.occupations == generic_kmc.simulation_state.occupations
-    assert cached_kmc.simulation_state.time == generic_kmc.simulation_state.time
+    assert cached_kmc.state.occupations == generic_kmc.state.occupations
+    assert cached_kmc.state.time == generic_kmc.state.time
     np.testing.assert_array_equal(cached_kmc.prob_list, generic_kmc.prob_list)
     np.testing.assert_array_equal(cached_results.final_displacement, generic_results.final_displacement)
 
@@ -202,12 +202,12 @@ def test_python_steps_for_models_and_subclasses_without_a_kernel(lattice):
 
 
 @pytest.mark.unit
-def test_kmc_needs_a_base_model(lattice):
+def test_kmc_needs_a_rate_model(lattice):
     class DuckModel:
-        def compute_probability(self, event, runtime_config, simulation_state):
+        def compute_rate(self, event, settings, state):
             return 1.0
 
-    with pytest.raises(TypeError, match="BaseModel"):
+    with pytest.raises(TypeError, match="RateModel"):
         KMCEngine(_simulation(lattice, model=DuckModel()))
 
 
@@ -226,7 +226,7 @@ def test_python_steps_for_tracker_subclasses(lattice, tmp_path, monkeypatch):
     monkeypatch.setattr(engine_module, "Tracker", RecordingTracker)
     kmc = KMCEngine(_simulation(lattice))
     kmc.run()
-    assert len(updates) == kmc.simulation_state.step - 2 * kmc._mobile_site_count_for_pass()
+    assert len(updates) == kmc.state.step - 2 * kmc._mobile_site_count_for_pass()
 
 
 @pytest.mark.unit

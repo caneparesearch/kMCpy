@@ -51,10 +51,10 @@ direction for one entry, which helps when an entry is rejected.
 
 `model.to("model.json")` stores both fitted parts, the entries of the last
 fit, and its report (`alpha`, weights, excluded entries, RMSE, LOOCV, and the
-per-entry values). `kmcpy.BaseModel.load("model.json")` restores all of it:
+per-entry values). `kmcpy.RateModel.load("model.json")` restores all of it:
 
 ```python
-model = kmcpy.BaseModel.load("model.json")
+model = kmcpy.RateModel.load("model.json")
 model.fit(model.entries + new_entries)      # add NEB results and refit
 ```
 

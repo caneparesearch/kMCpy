@@ -9,6 +9,9 @@ import numpy as np
 from monty.json import MSONable
 from monty.serialization import dumpfn, loadfn
 
+from kmcpy.event.hop import event_direction
+from kmcpy.models.lce_kernels import arrhenius_rate
+from kmcpy.units import BOLTZMANN_CONSTANT_MEV_PER_K
 from kmcpy.models.registry import model_class_for_payload, model_class_for_type
 
 logger = logging.getLogger(__name__) 
@@ -24,7 +27,7 @@ class CompiledRates(NamedTuple):
     ``kernel(rates, event_indices, occupations, *arguments)`` must be an
     ``njit`` function that writes the rate in Hz of each event in
     ``event_indices`` into ``rates``, giving the same values as
-    ``compute_probabilities``. ``occupations`` is the model's own ``int64``
+    ``compute_rates``. ``occupations`` is the model's own ``int64``
     copy of the active-site occupations: the compiled steps swap the hop end
     sites in it as events happen, copy the result into the ``SimulationState``, and
     then call ``steps_applied(state)`` so the model knows its copy is current.
@@ -59,19 +62,18 @@ def require_model_type(payload, model_type: str):
     return data
 
 
-class BaseModel(MSONable, ABC):
-    """
-    Base class for models in kmcpy.
-    
-    This base class provides common serialization and loading conventions for
-    model objects. Scientific operations such as ``compute``, ``build``, and
-    ``compute_probability`` are optional because different model classes have
-    different roles in a KMC workflow.
+class Model(MSONable, ABC):
+    """Base class of every kMCpy model: serialization, files and state hooks.
+
+    Two branches derive from it: ``PropertyModel`` (one number per event,
+    e.g. a barrier or an energy change in meV) and ``RateModel`` (event rates
+    in Hz, what a simulation needs). ``BarrierModel`` is a ``RateModel`` that
+    gives barriers and turns them into Arrhenius rates.
 
     Constructor convention (pymatgen-style):
     - `as_dict` and `from_dict` handle structured data.
     - `to` and `from_file` handle file I/O.
-    
+
     Model files come in two forms, both handled by ``from_file``:
 
     - the ``as_dict`` payload written by ``to``, with ``@module`` and
@@ -80,6 +82,10 @@ class BaseModel(MSONable, ABC):
       PAYLOAD_KEY: payload}``. Subclasses set ``MODEL_TYPE`` and, when the
       payload is nested, ``PAYLOAD_KEY``.
 
+    The state hooks (``initialize_state``, ``apply_event``, ``extra_sites``)
+    receive no lattice types: a model that needs the lattice reads
+    ``state.lattice_structure``.
+
     Attributes:
         name (str, optional): Name of the model instance.
     """
@@ -87,59 +93,36 @@ class BaseModel(MSONable, ABC):
     PAYLOAD_KEY: str | None = None
 
     def __init__(self, *args, **kwargs):
-        """
-        Initialize the BaseModel. This method can be overridden by subclasses to handle specific initialization.
-        """
         self.name = kwargs.get("name", None)
 
-    def rate_sites(self, event_lib):
-        """Active sites each event's rate depends on, or ``None`` for the event's own sites.
+    def extra_sites(self, event_library):
+        """Sites each event's value depends on beyond its own, or ``None`` for none.
 
-        The simulator updates an event's rate when one of these sites
-        changes. Override this in models whose rates use sites beyond an
-        event's end sites and ``local_env_indices`` (e.g. a site-energy model
-        with long-range interactions); return one site list per event.
+        The simulator updates an event's rate when one of its sites changes:
+        its ``mobile_ion_indices`` and ``local_env_indices``, plus these.
+        Override this in models whose values use sites beyond those (e.g. a
+        long-ranged external energy model); return one site list per event.
         """
         return None
 
-    def initialize_state(
-        self,
-        *,
-        simulation_state,
-        event_lib=None,
-        structure=None,
-        config=None,
-        active_site_order=None,
-    ) -> None:
-        """Initialize optional stateful model caches from the KMC state.
+    def initialize_state(self, *, state, event_library=None, settings=None) -> None:
+        """Build model-side caches from the starting state, once per run.
 
-        Stateless models can ignore this hook. Stateful adapters can use it to
-        build their own occupancy representation once, instead of rebuilding it
-        during every event-rate evaluation.
+        Stateless models ignore this hook. Stateful adapters build their own
+        occupation representation here instead of in every rate evaluation.
         """
         return None
 
-    def apply_event(self, *, event, simulation_state) -> None:
-        """Commit an accepted event to optional model-side state.
+    def apply_event(self, *, event, state) -> None:
+        """Commit an accepted event (already applied to ``state``) to model-side state.
 
-        Stateless models can ignore this hook. Stateful external adapters should
-        update only the changed sites here so their internal state stays aligned
-        with kMCpy's ``SimulationState``.
-        """
-        return None
-
-    def compiled_rates(self, *, events, runtime_config, simulation_state) -> "CompiledRates | None":
-        """Return this model's rates as a ``CompiledRates`` kernel, or ``None``.
-
-        With a kernel, KMC runs whole stretches of steps in compiled code
-        instead of calling ``compute_probabilities`` and ``apply_event`` per
-        step; ``apply_event`` is then not called for those steps. Models
-        without one (the default) run step by step in Python.
+        Stateless models ignore this hook. Stateful adapters update only the
+        changed sites here so their caches stay aligned with ``state``.
         """
         return None
 
     @staticmethod
-    def load(model_file, model_type: str | None = None) -> "BaseModel":
+    def load(model_file, model_type: str | None = None) -> "Model":
         """Load a model file of any registered model type.
 
         The class is taken from the file: the ``model_type`` of a
@@ -175,52 +158,6 @@ class BaseModel(MSONable, ABC):
             return f"{self.__class__.__name__}()"
         return f"{self.__class__.__name__}(name={name!r})"
     
-    def compute(self, *args, **kwargs):
-        """Compute this model's native quantity, when the model defines one."""
-        raise NotImplementedError(
-            f"{self.__class__.__name__} does not implement compute()."
-        )
-    
-    def compute_probability(self, *args, **kwargs):
-        """Compute an event rate/probability for KMC, when supported."""
-        raise NotImplementedError(
-            f"{self.__class__.__name__} does not implement compute_probability(). "
-            "Use a KMC rate model such as CompositeLCEModel or LocalBarrierModel."
-        )
-
-    def compute_probabilities(
-        self,
-        *,
-        events,
-        event_indices,
-        runtime_config,
-        simulation_state,
-    ) -> np.ndarray:
-        """Compute rates in Hz for ``events[i]`` for each ``i`` in ``event_indices``.
-
-        KMC calls this after every accepted event to refresh the dependent
-        event rates. The default evaluates ``compute_probability`` one event at
-        a time; models can override it with a batched implementation that
-        returns the same values.
-        """
-        return np.array(
-            [
-                self.compute_probability(
-                    event=events[event_index],
-                    runtime_config=runtime_config,
-                    simulation_state=simulation_state,
-                )
-                for event_index in event_indices
-            ],
-            dtype=np.float64,
-        )
-    
-    def build(self, *args, **kwargs):
-        """Build model data from scientific inputs, when supported."""
-        raise NotImplementedError(
-            f"{self.__class__.__name__} does not implement build()."
-        )
-    
     @abstractmethod
     def as_dict(self):
         """
@@ -240,11 +177,11 @@ class BaseModel(MSONable, ABC):
     def from_file(cls, fname):
         """Create a model object from a serialized file or model-file envelope.
 
-        Called on ``BaseModel``, the model class is taken from the file (see
-        ``load``).
+        Called on ``Model`` (or ``RateModel``, ``PropertyModel``), the model
+        class is taken from the file (see ``load``).
         """
-        if cls is BaseModel:
-            return BaseModel.load(fname)
+        if cls in (Model, RateModel, PropertyModel, BarrierModel):
+            return Model.load(fname)
         logger.info("Loading %s from: %s", cls.__name__, fname)
         return cls.from_dict(loadfn(fname, cls=None))
 
@@ -277,3 +214,91 @@ class BaseModel(MSONable, ABC):
                 f"{cls.__name__} model file is missing object key '{cls.PAYLOAD_KEY}'"
             )
         return payload
+
+
+class PropertyModel(Model):
+    """A model that gives one number per event, e.g. ``E_KRA`` or ``Delta E`` in meV.
+
+    The value is for the event as it would happen from the current
+    occupation of ``state``; a model whose value depends on the direction
+    reads it from the occupation itself.
+    """
+
+    unit: str = "meV"
+
+    @abstractmethod
+    def predict(self, *, events, event_indices, state) -> np.ndarray:
+        """Values of ``events[i]`` for each ``i`` in ``event_indices``, in ``unit``."""
+
+
+class RateModel(Model):
+    """A model that gives event rates in Hz: what a simulation runs on.
+
+    ``compute_rates`` is batched, the same shape the simulation's hot loop
+    uses; ``compute_rate`` derives one event's rate from it.
+    """
+
+    @abstractmethod
+    def compute_rates(self, *, events, event_indices, settings, state) -> np.ndarray:
+        """Rates in Hz of ``events[i]`` for each ``i`` in ``event_indices``.
+
+        The simulation calls this once for all events, then after every step
+        for the events that depend on it. ``settings`` is the run's
+        ``SimulationSettings`` (temperature, attempt frequency, ...).
+        """
+
+    def compute_rate(self, *, event, settings, state) -> float:
+        """Rate in Hz of one event (``compute_rates`` for that event)."""
+        return float(
+            self.compute_rates(
+                events=[event], event_indices=np.zeros(1, dtype=np.int64), settings=settings, state=state
+            )[0]
+        )
+
+    def compiled_rates(self, *, events, settings, state) -> "CompiledRates | None":
+        """Return this model's rates as a ``CompiledRates`` kernel, or ``None``.
+
+        With a kernel, KMC runs whole stretches of steps in compiled code
+        instead of calling ``compute_rates`` and ``apply_event`` per step;
+        ``apply_event`` is then not called for those steps. Models without
+        one (the default) run step by step in Python. Experimental.
+        """
+        return None
+
+
+class BarrierModel(RateModel):
+    """A rate model whose rates come from barriers: ``rate = nu exp(-E / kT)``.
+
+    Subclasses give barriers in meV (``compute_barriers``); the Arrhenius
+    step, with the attempt frequency and temperature of the settings, is
+    done here. An event that cannot happen from the current occupation (hop
+    direction 0) has rate 0 and its barrier is not used.
+    """
+
+    @abstractmethod
+    def compute_barriers(self, *, events, event_indices, settings, state) -> np.ndarray:
+        """Barriers in meV of ``events[i]`` for each ``i`` in ``event_indices``.
+
+        Only called for events that can happen from the current occupation.
+        """
+
+    def compute_rates(self, *, events, event_indices, settings, state) -> np.ndarray:
+        event_indices = np.asarray(event_indices, dtype=np.int64)
+        occupations = state.occupations
+        possible = np.array(
+            [event_direction(occupations, events[index]) != 0 for index in event_indices], dtype=bool
+        )
+        rates = np.zeros(len(event_indices), dtype=np.float64)
+        if possible.any():
+            barriers = np.asarray(
+                self.compute_barriers(
+                    events=events, event_indices=event_indices[possible], settings=settings, state=state
+                ),
+                dtype=np.float64,
+            )
+            attempt_frequency = float(settings.attempt_frequency)
+            k_times_temperature = float(BOLTZMANN_CONSTANT_MEV_PER_K * settings.temperature)
+            rates[possible] = [
+                arrhenius_rate(attempt_frequency, float(barrier), k_times_temperature) for barrier in barriers
+            ]
+        return rates

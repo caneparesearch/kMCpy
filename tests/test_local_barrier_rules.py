@@ -166,7 +166,7 @@ def test_rule_match_counts(rule_name, event_name):
     )
     event = MATCH_EVENTS[event_name]
     matches = sum(
-        model.compute(simulation_state=make_state(list(occupation)), event=event) != -1
+        model.rule_value(state=make_state(list(occupation)), event=event) != -1
         for occupation in product(range(3), repeat=4)
     )
     assert matches == EXPECTED_MATCH_COUNTS[(rule_name, event_name)]
@@ -265,13 +265,13 @@ def test_rule_evaluation_errors():
     with pytest.raises(ValueError, match=re.escape(
         "Pattern rule 'rule_0' has length 2 but selected 3 sites"
     )):
-        pattern_model.compute(simulation_state=state, event=event)
+        pattern_model.rule_value(state=state, event=event)
 
     species_model = LocalBarrierModel(rules=[{"species": "Si", "count": 1, "barrier": 1}])
     with pytest.raises(ValueError, match=re.escape(
         "species_count rules require site_species for every counted site; missing site 2"
     )):
-        species_model.compute(simulation_state=state, event=event)
+        species_model.rule_value(state=state, event=event)
 
 
 @pytest.mark.unit
@@ -319,5 +319,5 @@ def test_barrier_rule_objects_can_be_built_and_added_directly():
     assert model.rules == [rule]
     state = make_state([0, 1, 1, 0])
     event = Event(mobile_ion_indices=(0, 1), local_env_indices=(2, 3))
-    assert model.compute(simulation_state=state, event=event) == 270.0
+    assert model.rule_value(state=state, event=event) == 270.0
 

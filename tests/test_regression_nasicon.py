@@ -77,7 +77,7 @@ def _run_case(lattice, model_name, rate_sum, compiled, output_dir, monkeypatch):
     results = engine.run(output=output_dir / "regression.h5")
     monkeypatch.undo()
 
-    state = engine.simulation_state
+    state = engine.state
     data = {
         "initial_rates": initial_rates,
         "final_rates": np.array(engine.prob_list, dtype=np.float64),

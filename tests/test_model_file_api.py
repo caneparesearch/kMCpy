@@ -8,7 +8,7 @@ from kmcpy.models.fitting.fitter import LCEFitter
 from kmcpy.models.local_barrier_model import LocalBarrierModel
 from kmcpy.models.local_cluster_expansion import LocalClusterExpansion
 from kmcpy.models.site_energy import SiteEnergyModel
-from kmcpy.models.base import BaseModel
+from kmcpy.models.base import RateModel
 
 
 def _load_lce_with_latest_fit(lce_file: Path, fit_file: Path) -> LocalClusterExpansion:
@@ -53,7 +53,7 @@ def test_composite_lce_model_joins_prepared_lce_models():
 @pytest.mark.unit
 def test_lce_model_type_uses_model_file_directly():
     root = Path(__file__).parent / "files" / "input"
-    model = BaseModel.load(root / "lce.json", model_type="lce")
+    model = RateModel.load(root / "lce.json", model_type="lce")
     assert isinstance(model, LocalClusterExpansion)
 
 
@@ -64,7 +64,7 @@ def test_local_barrier_model_type_is_inferred_from_model_file(tmp_path: Path):
     payload = json.loads(model_file.read_text(encoding="utf-8"))
     assert payload["@class"] == "LocalBarrierModel"
     assert "filetype" not in payload
-    model = BaseModel.load(model_file)
+    model = RateModel.load(model_file)
     assert isinstance(model, LocalBarrierModel)
 
 
@@ -78,7 +78,7 @@ def test_site_energy_model_direct_callable_type_is_inferred_from_model_file(tmp_
     payload = json.loads(model_file.read_text(encoding="utf-8"))
     assert payload["@class"] == "SiteEnergyModel"
     assert "filetype" not in payload
-    model = BaseModel.load(model_file)
+    model = RateModel.load(model_file)
     assert isinstance(model, SiteEnergyModel)
 
 
@@ -93,7 +93,7 @@ def test_site_energy_model_mapped_type_is_inferred_from_model_file(tmp_path: Pat
     payload = json.loads(model_file.read_text(encoding="utf-8"))
     assert payload["@class"] == "SiteEnergyModel"
     assert "filetype" not in payload
-    model = BaseModel.load(model_file)
+    model = RateModel.load(model_file)
     assert isinstance(model, SiteEnergyModel)
 
 

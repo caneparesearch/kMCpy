@@ -10,7 +10,7 @@ from kmcpy.cli.sample import (
     write_sample_state,
 )
 from kmcpy.io.files import load_raw_data
-from kmcpy.models import BaseModel, LocalBarrierModel
+from kmcpy.models import RateModel, LocalBarrierModel
 from kmcpy.simulator.simulation import validate_simulation_input
 
 
@@ -63,7 +63,7 @@ def test_write_sample_set_creates_linked_artifacts(tmp_path: Path):
     data = load_raw_data(paths["config"])
     validate_simulation_input(data)
     folder = paths["config"].parent
-    model = BaseModel.load(folder / data["model"])
+    model = RateModel.load(folder / data["model"])
     state = load_raw_data(folder / data["occupation"])
 
     assert isinstance(model, LocalBarrierModel)

@@ -183,8 +183,8 @@ def _lce_value(
 def arrhenius_rate(attempt_frequency, e_barrier, k_times_temperature):
     """Rate in Hz for a barrier in meV, ``nu * exp(-E / kT)``; ``inf`` on overflow.
 
-    The batched kernel and ``CompositeLCEModel.compute_probability`` both
-    call this compiled function, so a rate rounds the same way on every CPU
+    The batched kernel and ``BarrierModel.compute_rates`` both call this
+    compiled function, so a rate rounds the same way on every CPU
     whichever path computes it.
     """
     return attempt_frequency * math.exp(-e_barrier / k_times_temperature)
@@ -225,10 +225,11 @@ def composite_lce_rates(
     code_min,
     code_base,
 ):
-    """Evaluate ``CompositeLCEModel.compute_probability`` for many events.
+    """Rates of ``CompositeLCEModel`` for many events, in compiled code.
 
-    The arithmetic mirrors the scalar path operation by operation so that
-    batched and per-event rates are identical.
+    The arithmetic mirrors the Python path (``predict`` of both parts, then
+    ``BarrierModel.compute_rates``) operation by operation, so both give
+    identical rates.
 
     A rate depends only on the occupations of the event's environment sites
     and the hop direction. When ``rate_table`` has rows, each rate is stored

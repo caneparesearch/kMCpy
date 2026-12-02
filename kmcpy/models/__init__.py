@@ -9,7 +9,7 @@ The basis functions of the cluster expansions (``ChebyshevBasis``, ...) are
 here too.
 """
 
-from .base import BaseModel
+from .base import BarrierModel, Model, PropertyModel, RateModel
 from .basis import (
     BasisFunction,
     BasisOccupation,
@@ -29,7 +29,10 @@ from .site_energy import (
 from .composite_lce_model import CompositeLCEModel
 
 __all__ = [
-    "BaseModel",
+    "Model",
+    "PropertyModel",
+    "RateModel",
+    "BarrierModel",
     "LocalClusterSpace",
     "LocalClusterExpansion",
     "LocalBarrierModel",

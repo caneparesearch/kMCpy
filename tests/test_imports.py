@@ -37,7 +37,7 @@ def test_top_level_names():
 
     assert set(kmcpy.__all__) == {
         "__version__", "LatticeStructure", "Simulation", "Results", "HopEvents", "LocalBarrierModel",
-        "CompositeLCEModel", "NEBEntry", "BaseModel", "register_model",
+        "CompositeLCEModel", "NEBEntry", "RateModel", "register_model",
     }
     assert all(hasattr(kmcpy, name) for name in kmcpy.__all__)
     assert set(kmcpy.simulator.__all__) == {"Simulation", "SimulationSettings", "Results", "Trajectory", "SimulationState"}
@@ -50,7 +50,7 @@ def test_names_removed_in_0_5_are_gone():
 
     for name in ("KMC", "Configuration", "SystemConfig", "RuntimeConfig", "run", "Tracker", "State"):
         assert not hasattr(kmcpy.simulator, name), name
-    assert not hasattr(kmcpy.models.base.BaseModel, "from_config")
+    assert not hasattr(kmcpy.models.base.RateModel, "from_config")
     import kmcpy.simulator.simulation as simulation_module
 
     for name in ("RandomOccupation", "register_state_builder"):

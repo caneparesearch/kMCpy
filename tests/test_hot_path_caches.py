@@ -114,38 +114,38 @@ def _plain_lce():
 
 
 @pytest.mark.unit
-def test_lce_compute_uses_reassigned_parameters_and_clusters():
+def test_lce_predict_uses_reassigned_parameters_and_clusters():
     model = _plain_lce()
     state = make_state([0, 1, 1])
     event = Event(mobile_ion_indices=(0, 1), local_env_indices=(1, 2))
 
     # Local occupations are [1, 1] (active sites 1 and 2).
-    assert model.compute(simulation_state=state, event=event) == pytest.approx(11.5)
+    assert model.predict(events=[event], event_indices=[0], state=state)[0] == pytest.approx(11.5)
 
     model.keci = [2.0, 3.0]
-    assert model.compute(simulation_state=state, event=event) == pytest.approx(5.5)
+    assert model.predict(events=[event], event_indices=[0], state=state)[0] == pytest.approx(5.5)
 
     model.keci[1] = 4.0
-    assert model.compute(simulation_state=state, event=event) == pytest.approx(6.5)
+    assert model.predict(events=[event], event_indices=[0], state=state)[0] == pytest.approx(6.5)
 
     model.cluster_site_indices = typed_nested_indices([[[0, 1]], [[1]]])
     state.occupations[2] = -1
     # Local occupations are [1, -1]: corr = [1 * -1, -1], keci = [2, 4].
-    assert model.compute(simulation_state=state, event=event) == pytest.approx(-5.5)
+    assert model.predict(events=[event], event_indices=[0], state=state)[0] == pytest.approx(-5.5)
 
 
 @pytest.mark.unit
-def test_lce_compute_revalidates_reassigned_keci_length():
+def test_lce_predict_revalidates_reassigned_keci_length():
     model = _plain_lce()
     model.get_orbit_fingerprints = lambda: ["a", "b"]
     model.parameter_orbit_fingerprints = ["a", "b"]
     state = make_state([1, 1])
     event = Event(mobile_ion_indices=(0, 1), local_env_indices=(0, 1))
-    model.compute(simulation_state=state, event=event)
+    model.predict(events=[event], event_indices=[0], state=state)[0]
 
     model.keci = [1.0]
     with pytest.raises(ValueError, match="keci length"):
-        model.compute(simulation_state=state, event=event)
+        model.predict(events=[event], event_indices=[0], state=state)[0]
 
 
 @pytest.mark.unit
@@ -184,7 +184,7 @@ def test_site_energy_rejects_unused_compute_kwargs_on_every_call():
 
     for _ in range(2):
         with pytest.raises(TypeError, match="not_a_parameter"):
-            model.compute(event=event, simulation_state=state)
+            model.predict(events=[event], event_indices=[0], state=state)[0]
 
 
 # --- Batched composite rate evaluation -------------------------------------
@@ -216,10 +216,10 @@ def _lce(keci, empty_cluster):
 def _scalar_rates(model, events, state):
     return np.array(
         [
-            model.compute_probability(
+            model.compute_rate(
                 event=event,
-                runtime_config=RUNTIME_CONFIG,
-                simulation_state=state,
+                settings=RUNTIME_CONFIG,
+                state=state,
             )
             for event in events
         ]
@@ -227,11 +227,11 @@ def _scalar_rates(model, events, state):
 
 
 def _batched_rates(model, events, state):
-    return model.compute_probabilities(
+    return model.compute_rates(
         events=events,
         event_indices=list(range(len(events))),
-        runtime_config=RUNTIME_CONFIG,
-        simulation_state=state,
+        settings=RUNTIME_CONFIG,
+        state=state,
     )
 
 
@@ -240,7 +240,7 @@ def _initialized_composite(site_model, state, events=BATCH_EVENTS):
         kra_model=_lce([12.0, -7.5, 3.25], 250.0),
         site_model=site_model,
     )
-    model.initialize_state(simulation_state=state, event_lib=events)
+    model.initialize_state(state=state, event_library=events)
     return model
 
 
@@ -267,7 +267,7 @@ def test_batched_composite_rates_follow_state_changes():
 
     # Accepted event committed through the model hook.
     state.apply_event(BATCH_EVENTS[0], dt=0.0)
-    model.apply_event(event=BATCH_EVENTS[0], simulation_state=state)
+    model.apply_event(event=BATCH_EVENTS[0], state=state)
     np.testing.assert_array_equal(
         _batched_rates(model, BATCH_EVENTS, state),
         _scalar_rates(model, BATCH_EVENTS, state),
@@ -292,8 +292,8 @@ def test_batched_composite_rates_follow_state_changes():
 @pytest.mark.unit
 def test_batched_composite_rates_fall_back_for_custom_submodels():
     class OffsetLCE(LocalClusterExpansion):
-        def compute(self, simulation_state, event):
-            return super().compute(simulation_state, event) + 100.0
+        def predict(self, *, events, event_indices, state):
+            return super().predict(events=events, event_indices=event_indices, state=state) + 100.0
 
     state = make_state([0, 1, 0, 1])
     site_model = OffsetLCE()
@@ -351,22 +351,22 @@ def test_batched_rates_match_scalar_rates_for_nasicon_model():
 
     assert kmc.model._batch_evaluator is not None
     events = kmc.event_lib.events
-    state = kmc.simulation_state
+    state = kmc.state
     scalar = np.array(
         [
-            kmc.model.compute_probability(
+            kmc.model.compute_rate(
                 event=event,
-                runtime_config=kmc.settings,
-                simulation_state=state,
+                settings=kmc.settings,
+                state=state,
             )
             for event in events
         ]
     )
-    batched = kmc.model.compute_probabilities(
+    batched = kmc.model.compute_rates(
         events=events,
         event_indices=list(range(len(events))),
-        runtime_config=kmc.settings,
-        simulation_state=state,
+        settings=kmc.settings,
+        state=state,
     )
     np.testing.assert_array_equal(batched, scalar)
     # The incrementally maintained rates agree with a full recomputation.
@@ -430,16 +430,16 @@ def test_per_event_and_batched_rates_overflow_to_inf_alike():
         kra_model=_lce([0.0, 0.0, 0.0], 50.0),
         site_model=_lce([0.0, 0.0, 0.0], -1.0e6),
     )
-    model.initialize_state(simulation_state=state, event_lib=BATCH_EVENTS)
-    runtime_config = SimulationSettings(temperature=5.0, attempt_frequency=1e13, kmc_passes=1)
-    batched = model.compute_probabilities(
+    model.initialize_state(state=state, event_library=BATCH_EVENTS)
+    settings = SimulationSettings(temperature=5.0, attempt_frequency=1e13, kmc_passes=1)
+    batched = model.compute_rates(
         events=BATCH_EVENTS,
         event_indices=list(range(len(BATCH_EVENTS))),
-        runtime_config=runtime_config,
-        simulation_state=state,
+        settings=settings,
+        state=state,
     )
     scalar = [
-        model.compute_probability(event=event, runtime_config=runtime_config, simulation_state=state)
+        model.compute_rate(event=event, settings=settings, state=state)
         for event in BATCH_EVENTS
     ]
     np.testing.assert_array_equal(batched, scalar)
@@ -453,16 +453,16 @@ def test_stored_rates_reset_when_parameters_or_conditions_change():
     model = _initialized_composite(_lce([4.0, 9.0, -2.0], 1.5), state)
     events = list(range(len(BATCH_EVENTS)))
 
-    def check(runtime_config, simulation_state=state):
-        batched = model.compute_probabilities(
+    def check(settings, state=state):
+        batched = model.compute_rates(
             events=BATCH_EVENTS,
             event_indices=events,
-            runtime_config=runtime_config,
-            simulation_state=simulation_state,
+            settings=settings,
+            state=state,
         )
         scalar = [
-            model.compute_probability(
-                event=event, runtime_config=runtime_config, simulation_state=simulation_state
+            model.compute_rate(
+                event=event, settings=settings, state=state
             )
             for event in BATCH_EVENTS
         ]
@@ -506,7 +506,7 @@ def test_stored_rates_skip_occupations_outside_the_table_range():
     # Values replaced in place without a step change: the evaluator's copy
     # is only updated at the hop endpoints, here sites 0 and 1.
     state.occupations[:] = [3, 0, 0, 1]  # in place, past the checks of a new Occupation
-    model.apply_event(event=BATCH_EVENTS[0], simulation_state=state)
+    model.apply_event(event=BATCH_EVENTS[0], state=state)
     np.testing.assert_array_equal(
         _batched_rates(model, BATCH_EVENTS, state),
         _scalar_rates(model, BATCH_EVENTS, state),

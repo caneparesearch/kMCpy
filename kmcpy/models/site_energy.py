@@ -16,7 +16,7 @@ from kmcpy.callables import (
     resolve_callable_reference,
     supported_keyword_names,
 )
-from kmcpy.models.base import BaseModel
+from kmcpy.models.base import PropertyModel
 from kmcpy.models.external_site_mapping import ExternalSiteMapping
 from kmcpy.structure.active_site_order import ActiveSiteOrder
 
@@ -48,7 +48,7 @@ class MappedOccupationChange:
         return (self.external_site, self.old_value, self.new_value)
 
 
-class SiteEnergyModel(BaseModel):
+class SiteEnergyModel(PropertyModel):
     """Site-energy-difference model with optional external-site mapping.
 
     The model returns ``E_after_hop - E_before_hop`` for a proposed event. If
@@ -59,7 +59,7 @@ class SiteEnergyModel(BaseModel):
 
     ``initialize_state`` validates the mapping once, builds the external
     occupation once, and caches site/state mapping dictionaries as lookup
-    arrays. ``compute`` passes only the two endpoint changes for the proposed
+    arrays. ``predict`` passes only the two endpoint changes of each proposed
     event to ``compute_fn``.
     ``apply_event`` updates only accepted endpoints and optionally calls
     ``apply_fn`` to keep a live external evaluator synchronized.
@@ -71,13 +71,13 @@ class SiteEnergyModel(BaseModel):
             external_occupation=external_occupation,
             changes=changes,
             event=event,
-            simulation_state=simulation_state,
+            state=state,
             **compute_kwargs,
         )
 
     where ``changes`` is a list of ``MappedOccupationChange`` objects.
     Simple callables may also accept only the subset they need, such as
-    ``event`` and ``simulation_state``. It must return
+    ``event`` and ``state`` (the ``SimulationState``). It must return
     ``E_after_hop - E_before_hop`` in ``units``.
 
     ``apply_fn`` is optional and is called before the cached external
@@ -205,28 +205,20 @@ class SiteEnergyModel(BaseModel):
             self._apply_callable = resolve_callable_reference(self.apply_ref)
         return self._apply_callable
 
-    def initialize_state(
-        self,
-        *,
-        simulation_state,
-        event_lib=None,
-        structure=None,
-        config=None,
-        active_site_order=None,
-    ) -> None:
+    def initialize_state(self, *, state, event_library=None, settings=None) -> None:
         """Build and validate external occupation caches once."""
-        occupations = list(simulation_state.occupations)
-        self._set_active_site_order(active_site_order)
+        occupations = list(state.occupations)
+        self._set_active_site_order(state.lattice_structure.active_site_order)
         self._validate_kmcpy_site_order(len(occupations))
         self.external_mapping.prepare(len(occupations))
         self.external_occupation = self.external_mapping.build_external_occupation(
             occupations
         )
-        self._validate_event_mappings(event_lib, occupations)
+        self._validate_event_mappings(event_library, occupations)
         self._resolve_runtime()
 
-    def rate_sites(self, event_lib):
-        """Active sites each event's energy change uses (see ``BaseModel.rate_sites``).
+    def extra_sites(self, event_library):
+        """Active sites each event's energy change uses (see ``Model.extra_sites``).
 
         With ``interaction_cutoff``: the event's own sites plus every active
         site within the cutoff of either end site. Without it: ``None`` (the
@@ -243,7 +235,7 @@ class SiteEnergyModel(BaseModel):
                 stacklevel=2,
             )
             return None
-        neighbors = self._active_site_neighbors(event_lib)
+        neighbors = self._active_site_neighbors(event_library)
         return [
             sorted(
                 {
@@ -256,16 +248,16 @@ class SiteEnergyModel(BaseModel):
                     ),
                 }
             )
-            for event in event_lib.events
+            for event in event_library.events
         ]
 
-    def _active_site_neighbors(self, event_lib) -> list[set[int]]:
+    def _active_site_neighbors(self, event_library) -> list[set[int]]:
         """Active sites within ``interaction_cutoff`` of each active site."""
         order = self.active_site_order
         if (order is None or not order.has_geometry) and getattr(
-            event_lib, "index_metadata", None
+            event_library, "index_metadata", None
         ) is not None:
-            order = ActiveSiteOrder.from_dict(event_lib.index_metadata)
+            order = ActiveSiteOrder.from_dict(event_library.index_metadata)
         if order is None or not order.has_geometry:
             raise ValueError(
                 "SiteEnergyModel interaction_cutoff needs active-site positions; "
@@ -307,9 +299,9 @@ class SiteEnergyModel(BaseModel):
                 f"but the simulation state contains {occupation_count} occupations."
             )
 
-    def _ensure_initialized(self, simulation_state) -> None:
+    def _ensure_initialized(self, state) -> None:
         if self.external_occupation is None or not self.external_mapping.is_prepared:
-            self.initialize_state(simulation_state=simulation_state)
+            self.initialize_state(state=state)
 
     def _changes_from_pre_state(self, event, occupations) -> list[MappedOccupationChange]:
         from_site, to_site = (int(site) for site in event.mobile_ion_indices)
@@ -356,8 +348,8 @@ class SiteEnergyModel(BaseModel):
             )
         return mapped
 
-    def _validate_event_mappings(self, event_lib, occupations: Sequence[int]) -> None:
-        events = getattr(event_lib, "events", None)
+    def _validate_event_mappings(self, event_library, occupations: Sequence[int]) -> None:
+        events = getattr(event_library, "events", None)
         if events is None:
             return
         for event_index, event in enumerate(events):
@@ -369,12 +361,12 @@ class SiteEnergyModel(BaseModel):
                     f"with event {event_index}"
                 ) from exc
 
-    def compute(self, event, simulation_state) -> float:
-        """Return ``E_after_hop - E_before_hop`` in meV."""
-        self._ensure_initialized(simulation_state)
-        changes = self._changes_from_pre_state(event, simulation_state.occupations)
-        if not changes:
-            return 0.0
+    def predict(self, *, events, event_indices, state) -> np.ndarray:
+        """``E_after_hop - E_before_hop`` in meV of ``events[i]`` for each ``i`` in ``event_indices``.
+
+        Each event is taken in the direction it would happen from ``state``.
+        """
+        self._ensure_initialized(state)
         compute_fn = self._resolve_compute_fn()
         accepted = supported_keyword_names(compute_fn)
         if accepted is not None:
@@ -384,23 +376,31 @@ class SiteEnergyModel(BaseModel):
                     "SiteEnergyModel compute_kwargs contains keys not accepted by "
                     f"{compute_fn}: {unused_kwargs}"
                 )
-        raw_value = call_with_supported_keywords(
-            compute_fn,
-            {
-                "runtime": self._resolve_runtime(),
-                "external_occupation": self.external_occupation,
-                "changes": changes,
-                "event": event,
-                "simulation_state": simulation_state,
-                **self.compute_kwargs,
-            },
-        )
-        return _numeric_delta_to_mev(raw_value, self.unit_factor_to_mev)
+        runtime = self._resolve_runtime()
+        values = np.zeros(len(event_indices), dtype=np.float64)
+        for position, event_index in enumerate(event_indices):
+            event = events[event_index]
+            changes = self._changes_from_pre_state(event, state.occupations)
+            if not changes:
+                continue
+            raw_value = call_with_supported_keywords(
+                compute_fn,
+                {
+                    "runtime": runtime,
+                    "external_occupation": self.external_occupation,
+                    "changes": changes,
+                    "event": event,
+                    "state": state,
+                    **self.compute_kwargs,
+                },
+            )
+            values[position] = _numeric_delta_to_mev(raw_value, self.unit_factor_to_mev)
+        return values
 
-    def apply_event(self, *, event, simulation_state) -> None:
+    def apply_event(self, *, event, state) -> None:
         """Commit one accepted event to the external runtime and cache."""
-        self._ensure_initialized(simulation_state)
-        changes = self._changes_from_post_state(event, simulation_state.occupations)
+        self._ensure_initialized(state)
+        changes = self._changes_from_post_state(event, state.occupations)
         if not changes:
             return
 
@@ -411,7 +411,7 @@ class SiteEnergyModel(BaseModel):
                 external_occupation=self.external_occupation,
                 changes=changes,
                 event=event,
-                simulation_state=simulation_state,
+                state=state,
                 **self.apply_kwargs,
             )
 
@@ -493,7 +493,7 @@ class SiteEnergyModel(BaseModel):
 
 def constant_site_energy_difference(
     event=None,
-    simulation_state=None,
+    state=None,
     value: float = 0.0,
     **kwargs,
 ) -> float:

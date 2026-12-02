@@ -5,22 +5,20 @@ This module provides classes and functions to build a Local Cluster Expansion (L
 import numpy as np
 import logging
 import warnings
-from kmcpy.models.base import BaseModel
+from kmcpy.models.base import PropertyModel
 from kmcpy.models.local_cluster_space import LocalClusterSpace
 from kmcpy.models.fitting.fitter import LCEFitter
 from kmcpy.models.lce_kernels import (
     EMPTY_SITE_BASIS_VALUES,
     LCEKernelInputs,
 )
-from kmcpy.event import Event
-from kmcpy.structure.state import SimulationState
 from kmcpy.structure.local_lattice_structure import LocalLatticeStructure
 
 logger = logging.getLogger(__name__) 
 logging.getLogger('pymatgen').setLevel(logging.WARNING)
 logging.getLogger('numba').setLevel(logging.WARNING)
 
-class LocalClusterExpansion(BaseModel):
+class LocalClusterExpansion(PropertyModel):
     """Local cluster expansion of a scalar (E_KRA or a site-energy term) around a hop.
 
     A cluster space (``LocalClusterSpace``: the local sites and their clusters)
@@ -96,18 +94,12 @@ class LocalClusterExpansion(BaseModel):
             local_lattice_structure, cutoff_cluster
         )
 
-    def initialize_state(
-        self,
-        *,
-        simulation_state=None,
-        event_lib=None,
-        structure=None,
-        config=None,
-        active_site_order=None,
-    ) -> None:
+    def initialize_state(self, *, state, event_library=None, settings=None) -> None:
         """Check that the events have this model's local sites (see ``LocalClusterSpace.check_events``)."""
         if self.cluster_space is not None:
-            self.cluster_space.check_events(event_lib, active_site_order, name=self.name)
+            self.cluster_space.check_events(
+                event_library, state.lattice_structure.active_site_order, name=self.name
+            )
 
 
     def fit(self, *args, **kwargs):
@@ -349,49 +341,28 @@ class LocalClusterExpansion(BaseModel):
 
 
 
-    def compute(self, simulation_state:SimulationState, event:Event):
-        """
-        Compute the fitted scalar value for this event/local environment.
-        
-        ``LocalClusterExpansion`` does not distinguish barrier and
-        site-energy-difference roles internally. A model passed as the
-        ``kra_model`` in ``CompositeLCEModel`` returns ``E_KRA``. A model passed
-        as the ``site_model`` returns the site-energy-difference contribution
-        expected by that composite model.
-        
-        Args:
-            simulation_state: SimulationState object containing occupation vector (preferred)
-            event: Event object containing mobile ion indices (required for local environment)
-            
-        Returns:
-            float: The fitted scalar value
+    def predict(self, *, events, event_indices, state) -> np.ndarray:
+        """Fitted values (meV) of ``events[i]`` for each ``i`` in ``event_indices``.
+
+        Each value is ``keci . correlations + empty_cluster`` of the event's
+        local sites (``local_env_indices``) in ``state``, as the model was
+        fitted: E_KRA for a model used as the ``kra_model`` of a
+        ``CompositeLCEModel``; for its ``site_model``, the energy change of the
+        event in the model's own orientation.
         """
         if not self.has_parameters():
             raise ValueError("No stored parameters found. Call set_parameters() or load_parameters_from_file() first.")
         correlation_count = self._validate_keci_once()
-
-        if simulation_state is None:
-            raise ValueError("simulation_state is required")
-
-        # Require event for local environment determination
-        if event is None:
-            raise ValueError("Event object is required for LocalClusterExpansion.compute() to determine local environment")
-
-        # Initialize correlation array using stored cluster_site_indices
-        corr = np.empty(shape=correlation_count)
-
-        # Gather only the local-environment occupations; copying the full
-        # occupation vector here would make every rate evaluation O(N_sites).
-        occupations = simulation_state.occupations
-        occ_sublat = np.array(
-            [occupations[site_index] for site_index in event.local_env_indices]
-        )
-
-        self.cluster_space.fill_correlations(corr, occ_sublat)
-
-        # Compute energy using stored parameters
-        result = np.inner(corr, self.keci) + self.empty_cluster
-        return result
+        occupations = state.occupations
+        values = np.empty(len(event_indices), dtype=np.float64)
+        corr = np.empty(correlation_count)
+        for position, event_index in enumerate(event_indices):
+            # Gather only the local sites; copying the full occupation vector
+            # would make every evaluation O(N_sites).
+            local = np.array([occupations[site] for site in events[event_index].local_env_indices])
+            self.cluster_space.fill_correlations(corr, local)
+            values[position] = np.inner(corr, self.keci) + self.empty_cluster
+        return values
 
     def _validate_keci_once(self) -> int:
         """Validate ``keci`` and return the correlation-vector length.

@@ -17,8 +17,8 @@ values are nonnegative integer indices. For binary models, ``occupied`` and
 aliases for state ``1``. Multicomponent rules can use explicit state indices
 such as ``2`` or ``3``. Rule order is significant: the first matching rule
 supplies the selected property, usually ``barrier`` in meV. If no rule matches,
-``default_properties`` are used when present. ``compute_probability`` returns an
-event rate in Hz using temperature in K and attempt frequency in Hz.
+``default_properties`` are used when present. ``compute_rates`` returns event
+rates in Hz using temperature in K and attempt frequency in Hz.
 
 Minimal setup::
 
@@ -39,7 +39,7 @@ Rule-based setup::
     )
 
 The saved ``model.json`` can be the ``model`` of a simulation (``model:
-model.json`` in an input file). ``BaseModel.load`` dispatches to this class
+model.json`` in an input file). ``Model.load`` dispatches to this class
 when the model file carries this class' Monty metadata.
 """
 
@@ -51,10 +51,9 @@ from typing import Any, Callable, Optional, Sequence, TYPE_CHECKING
 
 import numpy as np
 
-from kmcpy.event import Event, event_direction
-from kmcpy.models.base import BaseModel
+from kmcpy.event import Event
+from kmcpy.models.base import BarrierModel
 from kmcpy.structure.state import SimulationState
-from kmcpy.units import BOLTZMANN_CONSTANT_MEV_PER_K as K_B_MEV_PER_K
 
 if TYPE_CHECKING:
     from kmcpy.simulator.settings import SimulationSettings
@@ -527,16 +526,16 @@ def _site_species_as_dict(site_species: dict[int, dict[int, str]]) -> dict[str, 
     }
 
 
-class LocalBarrierModel(BaseModel):
+class LocalBarrierModel(BarrierModel):
     """
     Choose migration barriers from ordered local-environment rules.
 
     ``LocalBarrierModel`` stores an ordered list of ``BarrierRule`` objects,
     built from plain rule dictionaries, and evaluates them against a ``SimulationState``
     and ``Event``. Each rule returns a dictionary of
-    numeric properties; by default ``compute`` returns the ``barrier`` property.
-    ``compute_probability`` then evaluates the Arrhenius rate when the current
-    endpoint states match a mobile-vacancy hop.
+    numeric properties; by default ``rule_value`` returns the ``barrier`` property.
+    ``compute_rates`` (from ``BarrierModel``) then gives the Arrhenius rate when
+    the current endpoint states match a mobile-vacancy hop.
 
     Parameters:
         rules: Ordered rule dictionaries or ``BarrierRule`` objects. The first
@@ -544,12 +543,12 @@ class LocalBarrierModel(BaseModel):
         name: Human-readable model name.
         default_properties: Property dictionary used when no rule matches.
         default_barrier: Shortcut for ``default_properties={"barrier": value}``.
-        default_property: Property returned by ``compute`` when
+        default_property: Property returned by ``rule_value`` when
             ``property_name`` is not supplied.
         probability_mode: Rate calculation mode. Currently only
             ``"barrier_arrhenius"`` is supported.
         probability_property: Property used as the barrier in
-            ``compute_probability``.
+            ``compute_barriers``.
         site_species: Mapping used by ``species_count`` rules. The shape is
             ``{site_index: {occupation_state: species}}``. For example,
             ``{10: {0: "P", 1: "Si", 2: "Al"}}`` means site 10 is counted as
@@ -629,7 +628,6 @@ class LocalBarrierModel(BaseModel):
     MODEL_TYPE = "local_barrier"
     PAYLOAD_KEY = "local_barrier"
     SUPPORTED_PROBABILITY_MODE = "barrier_arrhenius"
-    BOLTZMANN_CONSTANT_MEV_PER_K = K_B_MEV_PER_K
 
     def __init__(
         self,
@@ -968,14 +966,14 @@ class LocalBarrierModel(BaseModel):
         cache[id(event)] = (event, mobile, local_env, event_sites)
         return event_sites
 
-    def _matched_properties(self, simulation_state: SimulationState, event: Event) -> dict[str, float]:
-        if simulation_state is None:
-            raise ValueError("simulation_state is required")
+    def _matched_properties(self, state: SimulationState, event: Event) -> dict[str, float]:
+        if state is None:
+            raise ValueError("state is required")
         if event is None:
             raise ValueError("event is required")
 
         event_sites = self._event_sites(event)
-        occupations = simulation_state.occupations
+        occupations = state.occupations
         for rule in self.rules:
             if rule.matches(event_sites, occupations, self._species_for_site):
                 return rule.properties
@@ -991,16 +989,15 @@ class LocalBarrierModel(BaseModel):
             f"occupations={_occupations_at(occupations, event_sites.canonical)}"
         )
 
-    def compute(
+    def rule_value(
         self,
-        simulation_state: SimulationState,
+        *,
         event: Event,
+        state: SimulationState,
         property_name: Optional[str] = None,
     ) -> float:
-        """Compute a barrier/property value by local rule matching."""
-        properties = self._matched_properties(
-            simulation_state=simulation_state, event=event
-        )
+        """The value of ``property_name`` (default ``default_property``) of the first matching rule."""
+        properties = self._matched_properties(state=state, event=event)
         selected_property = property_name or self.default_property
         if selected_property not in properties:
             raise KeyError(
@@ -1008,28 +1005,16 @@ class LocalBarrierModel(BaseModel):
             )
         return float(properties[selected_property])
 
-    def compute_probability(
-        self,
-        event: Event,
-        runtime_config: "SimulationSettings",
-        simulation_state: SimulationState,
-    ) -> float:
-        """Compute event rate in Hz from a selected meV barrier."""
+    def compute_barriers(self, *, events, event_indices, settings, state) -> np.ndarray:
+        """Barriers in meV (the ``probability_property`` of the matching rules)."""
         self._validate_probability_mode()
-        barrier = self.compute(
-            simulation_state=simulation_state,
-            event=event,
-            property_name=self.probability_property,
+        return np.array(
+            [
+                self.rule_value(event=events[index], state=state, property_name=self.probability_property)
+                for index in event_indices
+            ],
+            dtype=np.float64,
         )
-        occupations = simulation_state.occupations
-        hop_factor = 1.0 if event_direction(occupations, event) != 0 else 0.0
-        temperature = runtime_config.temperature
-        attempt_frequency = runtime_config.attempt_frequency
-
-        rate = hop_factor * attempt_frequency * np.exp(
-            -barrier / (self.BOLTZMANN_CONSTANT_MEV_PER_K * temperature)
-        )
-        return float(rate)
 
     def __str__(self) -> str:
         return (
