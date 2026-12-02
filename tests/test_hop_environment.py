@@ -361,6 +361,7 @@ def _check_neb_reading_matches_kmc(model, supercell, mobile, seed=3):
                     assert direction * read == pytest.approx(sign * computed, abs=1e-9)
 
 
+@pytest.mark.slow
 @pytest.mark.integration
 def test_hop_model_fit_matches_kmc(lattice, tmp_path):
     model = kmcpy.CompositeLCEModel.build(lattice, hop=("Na1", "Na2"), cutoff=4.0, cluster_cutoffs={2: 4.0})
@@ -387,6 +388,7 @@ def test_hop_model_fit_matches_kmc(lattice, tmp_path):
     assert results.tracer_diffusivity > 0
 
 
+@pytest.mark.slow
 @pytest.mark.integration
 def test_hop_model_between_identical_sites_matches_kmc(licoo2):
     label = licoo2.template_structure[0].properties["label"]
