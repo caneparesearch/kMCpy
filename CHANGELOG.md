@@ -116,6 +116,10 @@ one HDF5 file during the run. Runs can record their trajectory.
   `find_site_by_wyckoff_sequence_label_and_supercell`, `kmc_info_key`,
   `site_index_key`, `build_site_index`, and `structure_from_sites` (use
   pymatgen's `Structure.from_sites`).
+- The old post-processing scripts `scripts/gather_mc_data.py`,
+  `scripts/gather_kmc_data.py` and `scripts/get_data.py` are removed. Read
+  Monte Carlo configurations with `Occupation.from_structure` (or, for many
+  frames of one cell, `CellAlignment.find` once and `site_indices` per frame).
 
 ### New features
 
