@@ -73,6 +73,31 @@ def test_tracker_update_does_not_advance_state_time():
 
 
 @pytest.mark.unit
+def test_mobile_species_without_lookup_matches_symbols_exactly():
+    # "N" is a substring of "Na"; only the "N" site holds the mobile species.
+    config = types.SimpleNamespace(
+        mobile_ion_specie="N",
+        dimension=3,
+        mobile_ion_charge=1.0,
+        elementary_hop_distance=1.0,
+        temperature=300.0,
+        attempt_frequency=1e13,
+    )
+    structure = _DummyStructure(["N", "Na", "O"])
+    state = State(occupations=[0, 0, 1], time=0.0, step=0)
+
+    tracker = Tracker(config=config, structure=structure, initial_state=state)
+    assert tracker.n_mobile_ion_specie_site == 1
+    assert tracker.mobile_ion_specie_locations.tolist() == [0]
+
+    kmc = KMC.__new__(KMC)
+    kmc.hop_state_lookup = None
+    kmc.structure = structure
+    kmc.config = config
+    assert kmc._mobile_site_count_for_pass() == 1
+
+
+@pytest.mark.unit
 def test_tracker_uses_precomputed_nonzero_mobile_state():
     config = types.SimpleNamespace(
         mobile_ion_specie="Na",

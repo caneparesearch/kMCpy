@@ -423,7 +423,7 @@ class KMC:
         return len([
             el.symbol
             for el in self.structure.species
-            if self.config.mobile_ion_specie in el.symbol
+            if el.symbol == self.config.mobile_ion_specie
         ])
 
     def _compiled_steps(self) -> CompiledSteps | None:
