@@ -425,8 +425,7 @@ class Results:
                 for name in ("kmcpy", "numpy", "numba", "h5py")
                 if f"{name}_version" in handle.attrs
             }
-            series = {name: handle[f"series/{name}"][()] for name in SERIES_FIELDS if f"series/{name}" in handle}
-            properties = {name: _read_property(group) for name, group in handle.get("properties", {}).items()}
+            series, properties = _read_series_and_properties(handle)
             final = handle["final"]
             occupation = final["occupation"][()].astype(np.int64)
             displacement = final["displacement"][()]
@@ -490,6 +489,23 @@ def _lattice_from_simulation(simulation: Mapping[str, Any]):
     from kmcpy.simulator.simulation import lattice_structure_from_spec
 
     return lattice_structure_from_spec(lattice, Path("."))
+
+
+def default_output(settings: "SimulationSettings") -> Path:
+    """The result file ``run_kmc`` writes when given no output: ``<name>.h5`` in the working directory."""
+    return Path(f"{settings.name}.h5")
+
+
+def read_series_and_properties(path: str | Path) -> tuple[dict[str, np.ndarray], dict[str, list[dict[str, Any]]]]:
+    """The sampled series and the attached-property records stored in a result file."""
+    with h5py.File(path, "r") as handle:
+        return _read_series_and_properties(handle)
+
+
+def _read_series_and_properties(handle: h5py.File):
+    series = {name: handle[f"series/{name}"][()] for name in SERIES_FIELDS if f"series/{name}" in handle}
+    properties = {name: _read_property(group) for name, group in handle.get("properties", {}).items()}
+    return series, properties
 
 
 def _read_property(group: h5py.Group) -> list[dict[str, Any]]:

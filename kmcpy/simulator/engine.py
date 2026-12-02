@@ -199,7 +199,8 @@ class KMCEngine:
         """Run the equilibration and production passes; return the ``Results``.
 
         With ``output`` the results are written to that HDF5 file during the
-        run (see ``kmcpy.simulator.results``).
+        run (see ``kmcpy.simulator.results``) and only the samples not yet
+        written are kept in memory; without it every sample stays in memory.
         """
         settings = self.settings
         self.rng = np.random.default_rng(seed=settings.random_seed)

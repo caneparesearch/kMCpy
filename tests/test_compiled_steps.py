@@ -60,6 +60,14 @@ def _swap_two_ions(built):
     return swap
 
 
+def _assert_same_properties(first, second):
+    assert first.keys() == second.keys()
+    for name in first:
+        assert [(r["step"], r["time"]) for r in first[name]] == [(r["step"], r["time"]) for r in second[name]]
+        for a, b in zip(first[name], second[name]):
+            np.testing.assert_array_equal(a["value"], b["value"])
+
+
 @pytest.mark.integration
 @pytest.mark.parametrize("rate_sum", ["tree", "sequential"])
 @pytest.mark.parametrize("sampling", ["uneven", "every_step", "relabelled_ions"])
@@ -105,7 +113,7 @@ def test_compiled_steps_match_python_steps(lattice, tmp_path, monkeypatch, rate_
         python_tracker.mobile_ion_specie_locations, compiled_tracker.mobile_ion_specie_locations
     )
     assert python_results.series.equals(compiled_results.series)
-    assert python_results.properties == compiled_results.properties
+    _assert_same_properties(python_results.properties, compiled_results.properties)
     if sampling != "every_step":
         assert len(compiled_results.properties["clock"]) > 1
 

@@ -1,3 +1,4 @@
+from pathlib import Path
 import warnings
 
 import numpy as np
@@ -200,7 +201,7 @@ def test_multicomponent_models_built_before_0_5_warn_when_loaded():
 def test_binary_model_files_from_before_0_5_load_without_a_warning():
     from kmcpy.io.files import load_raw_data
 
-    data = load_raw_data("tests/files/input/lce.json")
+    data = load_raw_data(Path(__file__).parent / "files" / "input" / "lce.json")
     assert "feature_version" not in data
     with warnings.catch_warnings():
         warnings.simplefilter("error")

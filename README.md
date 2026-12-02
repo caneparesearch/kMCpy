@@ -129,7 +129,8 @@ unit of each recorded quantity.
 A `Simulation` is a lattice structure plus one component per slot (events,
 rate model, initial occupation) and the run settings. `run` returns the
 `Results`; with `output=` they are also written to an HDF5 file while the run
-goes. See the `example` directory for scripts and a notebook.
+goes, which also keeps the memory of a long run from growing. See the
+`example` directory for scripts and a notebook.
 
 ```python
 import kmcpy

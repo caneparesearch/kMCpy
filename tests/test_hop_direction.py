@@ -1,3 +1,4 @@
+from pathlib import Path
 import types
 
 import numpy as np
@@ -83,7 +84,7 @@ def test_hop_state_lookup_marks_non_mobile_endpoints_unavailable():
 def test_event_files_from_before_0_5_load(tmp_path):
     from monty.serialization import loadfn
 
-    data = loadfn("tests/files/input/events.json", cls=None)
+    data = loadfn(Path(__file__).parent / "files" / "input" / "events.json", cls=None)
     first = data["events"][0]
     assert "mobile_ion_indices" in first and "mobile_site_indices" not in first
     event = HopEvent.from_dict(first)

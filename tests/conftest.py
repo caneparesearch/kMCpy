@@ -13,3 +13,16 @@ if "NUMBA_CACHE_DIR" not in os.environ:
     _cache_dir = tempfile.mkdtemp(prefix="kmcpy-numba-cache-")
     os.environ["NUMBA_CACHE_DIR"] = _cache_dir
     atexit.register(shutil.rmtree, _cache_dir, ignore_errors=True)
+
+
+import pytest
+
+
+@pytest.fixture(autouse=True)
+def _run_in_tmp_path(tmp_path, monkeypatch):
+    """Run every test in its own temporary directory.
+
+    A run writes its result file (``<name>.h5`` by default) to the working
+    directory, which must not be the repository.
+    """
+    monkeypatch.chdir(tmp_path)

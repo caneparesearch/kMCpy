@@ -233,6 +233,35 @@ def test_write_interval_sets_how_often_the_file_is_written(supercell, tmp_path, 
 
 
 @pytest.mark.integration
+def test_a_run_with_a_file_keeps_only_unwritten_samples(supercell, monkeypatch):
+    from kmcpy.simulator import tracker as tracker_module
+    from kmcpy.simulator.engine import KMCEngine
+
+    monkeypatch.setattr(tracker_module, "EVENT_BUFFER_STEPS", 50)
+    simulation = _simulation(
+        supercell, kmc_passes=12, name="nameless", write_interval=0,
+        trajectory_keyframe_interval=20, trajectory_events=True,
+    )
+    simulation.attach(_occupied_fraction, interval=5, name="na")
+    engine = KMCEngine(simulation)
+    results = engine.run(output="nameless.h5")
+    assert results.path == Path("nameless.h5") and Path("nameless.h5").exists()
+    # Written samples and records left memory; the results hold them all.
+    tracker = engine._active_tracker
+    assert all(len(values) == 1 for values in tracker.series.values())
+    assert len(tracker._property_records["na"]) == 1
+    assert len(results.series) == 12 and len(results.properties["na"]) > 1
+    assert results.series.equals(kmcpy.Results.from_file("nameless.h5").series)
+    # Events were written in blocks as the buffer filled, none lost.
+    assert len(results.trajectory.events) == 12 * engine._mobile_site_count_for_pass()
+
+    # Without a file nothing is written and every sample stays in memory.
+    in_memory = _simulation(supercell, kmc_passes=12, name="in_memory").run()
+    assert in_memory.path is None and not Path("in_memory.h5").exists()
+    assert in_memory.series.equals(results.series)
+
+
+@pytest.mark.integration
 def test_settings_callbacks_are_recorded(supercell):
     results = _simulation(
         supercell,

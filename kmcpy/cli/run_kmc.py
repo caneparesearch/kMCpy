@@ -2,9 +2,9 @@
 """``kmcpy run`` / ``run_kmc``: run a simulation input file."""
 
 import argparse
-from pathlib import Path
 
 from kmcpy.logo import get_logo
+from kmcpy.simulator.results import default_output
 from kmcpy.simulator.simulation import Simulation
 
 RUN_HELP_EPILOG = """
@@ -55,7 +55,7 @@ def main(argv=None) -> None:
 def run_kmc(args) -> None:
     """Run the simulation in ``args.input`` and write its results file."""
     simulation = Simulation.from_file(args.input)
-    output = args.output or simulation.output or Path(f"{simulation.settings.name}.h5")
+    output = args.output or simulation.output or default_output(simulation.settings)
     print(f"Running {simulation.settings.name} from {args.input} ...")
     results = simulation.run(output=output)
     print(f"Done: {results.time:.6g} s simulated; conductivity {results.conductivity:.6g} mS/cm")

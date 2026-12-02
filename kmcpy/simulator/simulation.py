@@ -225,8 +225,10 @@ class Simulation:
         """Run the simulation and return its ``Results``.
 
         ``output`` (default: the ``output`` given at construction) is the
-        HDF5 file written during the run; without one the results stay in
-        memory.
+        HDF5 file written during the run; an existing file is replaced.
+        With a file, what is written leaves memory, so a long run does not
+        grow in memory; without one, the results stay in memory (fine for
+        short runs, e.g. in a notebook).
         """
         from kmcpy.simulator.engine import KMCEngine
 

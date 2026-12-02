@@ -29,7 +29,15 @@ from kmcpy.simulator.property import (
     should_trigger,
     validate_schedule,
 )
-from kmcpy.simulator.results import RESULT_UNITS, SERIES_FIELDS, Results, ResultsWriter, Trajectory, _ArraySource
+from kmcpy.simulator.results import (
+    RESULT_UNITS,
+    SERIES_FIELDS,
+    Results,
+    ResultsWriter,
+    Trajectory,
+    _ArraySource,
+    read_series_and_properties,
+)
 from kmcpy.event import event_direction
 from kmcpy.event.hop import INVALID_STATE
 from kmcpy.structure.sites import nearest_image_vectors
@@ -73,6 +81,11 @@ class _GrowingArray:
 
     def clear(self) -> None:
         self.size = 0
+
+
+#: Logged events (``trajectory_events``) kept in memory before they are
+#: written, whatever ``write_interval`` is: about 12 MB.
+EVENT_BUFFER_STEPS = 1_000_000
 
 
 class Tracker:
@@ -336,6 +349,8 @@ class Tracker:
         if self.record_events:
             self._logged_events.extend(events)
             self._logged_times.extend(times)
+            if self.writer is not None and self._logged_events.size >= EVENT_BUFFER_STEPS:
+                self._write_events()
 
     # ----- ion tracking ---------------------------------------------------
 
@@ -427,29 +442,39 @@ class Tracker:
             for record in self._property_records[name][start:]
         ]
 
+    def _write_events(self) -> None:
+        """Write the logged events (or keep them, without a result file) and empty the buffer."""
+        if not (self.record_events and self._logged_events.size):
+            return
+        block = (self._logged_events.values().copy(), self._logged_times.values().copy())
+        if self.writer is not None:
+            self.writer.append_events(*block)
+        else:
+            self._events_in_memory.append(block)
+        self._logged_events.clear()
+        self._logged_times.clear()
+
     def flush(self) -> None:
         """Write the samples, records, events and latest state recorded since the last flush."""
         self._last_write = time.monotonic()
+        self._write_events()
         writer = self.writer
-        if self.record_events and self._logged_events.size:
-            block = (self._logged_events.values().copy(), self._logged_times.values().copy())
-            if writer is not None:
-                writer.append_events(*block)
-            else:
-                self._events_in_memory.append(block)
-            self._logged_events.clear()
-            self._logged_times.clear()
         if writer is None:
             return
+        # What is written is kept only in the file; the last sample stays for the log.
         writer.append_series({name: values[self._series_written :] for name, values in self.series.items()})
+        for values in self.series.values():
+            del values[:-1]
         self._series_written = len(self.series["time"])
         for name, spec in self._properties.items():
             if spec.max_records is not None:
                 # Old records are dropped, so the stored ones are replaced.
                 writer.write_properties({name: self._records(name)})
             else:
+                records = self._property_records[name]
                 writer.append_property(name, self._records(name, self._records_written[name]))
-                self._records_written[name] = len(self._property_records[name])
+                del records[:-1]
+                self._records_written[name] = len(records)
         writer.write_final(
             np.asarray(self.state.occupations),
             self.displacement,
@@ -485,15 +510,19 @@ class Tracker:
                 lattice_structure=lattice_structure,
             )
         path = None
+        series = self.series
+        properties = {name: self._records(name) for name in self._property_records}
         if self.writer is not None:
             self.writer.finish(complete=complete)
             self.writer.close()
             path = self.writer.path
+            # Written samples and records are no longer in memory: read them back.
+            series, properties = read_series_and_properties(path)
         return Results(
             settings=settings,
             simulation=simulation,
-            series=self.series,
-            properties={name: self._records(name) for name in self._property_records},
+            series=series,
+            properties=properties,
             final_occupation=self.state.occupation.copy(),
             final_displacement=self.displacement.copy(),
             final_hop_counter=self.hop_counter.copy(),

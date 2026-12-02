@@ -226,6 +226,14 @@ one HDF5 file during the run. Runs can record their trajectory.
   for an 8x8x8 NASICON cell (two thirds of the time of the pass itself).
   `write_interval: 0` writes after every pass as before. The file's content
   does not depend on it.
+- With a result file (`output=`), samples, property records and logged
+  events that are written leave memory, so memory no longer grows with the
+  length of a run; logged events are also written whenever 1,000,000 have
+  been collected. Without `output=` the results stay in memory as before.
+  The `Results` returned by a run with a file read the samples and records
+  back from it, so they are the same as `Results.from_file(...)`: numeric
+  property values are numpy arrays (a callback returning a list or a tuple
+  gives an array).
 
 ### Performance
 
