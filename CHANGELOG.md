@@ -1,6 +1,49 @@
 # Changelog
 
-## Unreleased
+## 0.4.0 - 2026-12-02
+
+This release adds a shorter path from a CIF to a fitted model and a running
+simulation, and makes kMC steps much faster:
+
+- A simulation is assembled from one `LatticeStructure` (the disordered
+  structure with its allowed species) with `kmcpy.Simulation`, or from a
+  sectioned input file (`lattice_structure`, `events`, `model`, `state`,
+  `run`).
+- LCE models are fitted directly from NEB results: `NEBEntry` reads a VASP NEB
+  folder, `CompositeLCEModel.build(lattice, site=... or hop=...)` sets up the
+  model, and `model.fit(entries)` returns a `FitReport`. The model lists the
+  NEB endpoints to calculate (`model.endpoint_pairs`), optionally merging
+  symmetry-equivalent ones with the new optional `atommatch` dependency.
+- Hop-centered events and cluster spaces (`hop=("Na1", "Na2")`) use the
+  symmetry of the hop.
+- A NASICON step is about 50x faster than in 0.3 (98 us to about 2 us on a
+  6x6x6 cell): LCE rates run in compiled code, and rates are summed in a tree.
+
+### Breaking API changes
+
+- **Seeded trajectories differ from 0.3**: rates are summed in a tree by
+  default. Set `rate_sum: sequential` to reproduce 0.3 trajectories exactly.
+- The top-level `kmcpy` namespace holds only `LatticeStructure`, `Simulation`,
+  `HopEvents`, `LocalBarrierModel`, `CompositeLCEModel`, `NEBEntry`,
+  `BaseModel`, and `register_model`. Import the rest from its subpackage
+  (`kmcpy.simulator.KMC`, `kmcpy.simulator.Configuration`, `kmcpy.event.Event`,
+  ...). `kmcpy.api` and `kmcpy.simulation` are removed.
+- `NEBDataLoader` is removed; fit with `model.fit(entries)` on `NEBEntry`
+  objects. The fitter registry is removed and `LCEFitter` moved to
+  `kmcpy.models.fitting.fitter`.
+- `KMC` needs a `BaseModel` subclass. Subclasses that override `propose` or
+  `update` use the signatures `propose() -> (event, dt, event_index)` and
+  `update(event, dt, event_index)`; `prob_cum_list` and `sample_event` are
+  replaced by `KMC.rate_sums`.
+- `kmcpy.structure.basis.Occupation` is `BasisOccupation`, and
+  `kmcpy.structure.Occupation` is a configuration of a lattice.
+- `LocalBarrierModel.rules` holds `BarrierRule` objects.
+- `HopEvents(labels=...)` and the module functions
+  `enumerate_local_environments`, `generate_neb_endpoint_pair`, and
+  `enumerate_neb_endpoint_pairs` are removed.
+
+See Removed below for the full list and replacements. Model files, event
+files, and flat `Configuration` input files from 0.3 still load.
 
 ### Performance
 
@@ -208,7 +251,7 @@
   `kmcpy run` still accepts). `kmcpy run --output_dir` sets the result folder.
 - `HopEvents(site="Na1")` generates the hops from a site to its neighboring
   sites that can hold the mobile ion, with the targets found from the
-  lattice; `labels=(start, target)` is deprecated.
+  lattice.
 - `register_event_source` / `register_state_builder` make custom event sources
   and initial-state builders available by `type` name in input files.
 - Fitting from NEB results in three steps, without intermediate files:
@@ -324,14 +367,11 @@
 - Package layout: `Simulation` and the input-file code moved from
   `kmcpy/simulation.py` into `kmcpy.simulator` (`kmcpy.simulator.simulation`),
   `run(config)` from `kmcpy.api` to `kmcpy.simulator`, and `HopEvents` to
-  `kmcpy.event`; the old modules are deprecated aliases.
+  `kmcpy.event`; the old modules are removed.
   `kmcpy.structure` exports its user-facing classes only (lattice,
   occupation, local environments, site order, clusters, basis); helpers such
   as the neighbor lookups and site keys stay in their modules, and
-  `kmcpy.event` no longer exports the hop-direction internals. The module
-  functions `enumerate_local_environments`, `generate_neb_endpoint_pair`, and
-  `enumerate_neb_endpoint_pairs` are deprecated in favor of the
-  `LocalEnvironmentEnumerator` methods.
+  `kmcpy.event` no longer exports the hop-direction internals.
 
 - Fitting is a method of the models that are fitted
   (`LocalClusterExpansion.fit`/`fit_data`, `CompositeLCEModel.fit`); models
@@ -347,16 +387,14 @@
   names live in their subpackage (`kmcpy.simulator.KMC`/`Configuration`/
   `State`/`Tracker`/`run`, `kmcpy.event.Event`/`EventLib`/`EventGenerator`,
   `kmcpy.models.LocalClusterExpansion`/`SiteEnergyModel`, `kmcpy.units`, ...);
-  the old `kmcpy.<name>` still works with a deprecation warning.
+  the old `kmcpy.<name>` imports are removed.
 
 - The basis-level occupation array `kmcpy.structure.basis.Occupation` is now
-  `BasisOccupation` (used inside cluster expansions and the enumerator); the
-  old name still works with a deprecation warning. Its `random()`, which was
+  `BasisOccupation` (used inside cluster expansions and the enumerator). Its
+  `random()`, which was
   binary only and reset numpy's global random seed, is removed.
 
-- `NEBDataLoader` is deprecated in favor of a list of `NEBEntry` objects and
-  `CompositeLCEModel.fit`; its per-structure record is now `NEBDataEntry`.
-  `LCEFitter.leave_one_out_rmse` is public.
+- `LCEFitter.leave_one_out_rmse` is public.
 
 - `LocalBarrierModel.rules` holds `BarrierRule` objects instead of plain
   dictionaries. `BarrierRule.from_dict`/`as_dict` validate and serialize rules;
@@ -396,9 +434,7 @@
   registered class when a site model's module path has moved.
 - Local-environment enumeration is implemented by
   `kmcpy.structure.LocalEnvironmentEnumerator`, which builds the active lattice
-  once per lattice structure; `enumerate_local_environments`,
-  `generate_neb_endpoint_pair`, and `enumerate_neb_endpoint_pairs` are
-  unchanged wrappers around it. `LocalLatticeStructure` and the enumerator
+  once per lattice structure. `LocalLatticeStructure` and the enumerator
   share one local-site selection (`resolve_center_site` and
   `LocalSiteOrder.order_local_env_sites`).
 - Numba kernels for LCE correlations and batched composite rates live in
@@ -413,13 +449,13 @@
 
 ### Removed
 
-- The 0.3 compatibility shims:
+- 0.3 APIs that moved or were replaced (there are no deprecation aliases):
   - `kmcpy.api` and `kmcpy.simulation`: import from `kmcpy.simulator` and
     `kmcpy.simulator.simulation` (`HopEvents` from `kmcpy.event`).
   - Old names at the top level (`kmcpy.KMC`, `kmcpy.Configuration`,
     `kmcpy.State`, `kmcpy.Event`, `kmcpy.UNIT_CONVENTIONS`, ...) and the names
     no longer exported from `kmcpy.event`, `kmcpy.models` (`LCEFitter`), and
-    `kmcpy.structure`; import them from the modules the 0.3 warnings named.
+    `kmcpy.structure`; import them from their subpackages (see Changed).
     `kmcpy.structure.basis.Occupation` is `BasisOccupation`.
   - `NEBDataLoader` and `NEBDataEntry` (`kmcpy.io.neb.data`): fit with
     `model.fit(entries)` on `NEBEntry` objects (see NEB fitting details).
@@ -571,6 +607,20 @@
   Vacancy labels (`X`, `Va`, `Vacancy`) are now case-insensitive.
 - `str(orbit)` returned `None` (and raised `TypeError`) instead of the cluster
   summary.
+
+### Release checks
+
+- Full test suite: `475 passed`.
+- Documentation builds with Zensical without warnings, and every link in the
+  built site resolves; the Read the Docs build steps were run in a clean
+  Python 3.12 environment.
+- Wheel and source distribution pass `twine check`.
+- The built wheel installs with `pip` (Python 3.13, with the `atommatch`
+  extra) and `uv pip` (Python 3.11) in fresh environments, and runs a NASICON
+  simulation with a `LocalBarrierModel` and with a fitted LCE (compiled steps)
+  with the same results on both.
+- A 0.3.0 `events.json` loads (with a warning about missing site positions)
+  and gives the same NASICON results as the current file.
 
 ## 0.3.0 - 2026-05-27
 
