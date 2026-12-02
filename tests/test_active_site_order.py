@@ -96,3 +96,31 @@ def test_lattice_structure_exposes_active_site_order():
     assert model.active_site_order.active_site_count == 3
     assert len(active_model.template_structure) == 3
     assert hasattr(active_model, "source_active_site_order")
+
+
+def test_supercell_sites_are_unit_site_major_and_wrapped_into_the_cell():
+    import numpy as np
+
+    from kmcpy.structure.sites import kmc_supercell_sites, make_kmc_supercell
+
+    unit = Structure(
+        Lattice.hexagonal(3.1, 5.0),
+        ["Na", "Cl"],
+        [[1 / 3, 2 / 3, 0.5], [-1e-17, 0.9999999999999999, 1e-16]],
+    )
+    lattice, frac, unit_site, cells = kmc_supercell_sites(unit, (3, 2, 1))
+    assert unit_site.tolist() == [0] * 6 + [1] * 6
+    assert len({tuple(cell) for cell in cells[:6].tolist()}) == 6
+    expected = (unit.frac_coords[unit_site] + cells) / [3, 2, 1]
+    delta = frac - expected
+    np.testing.assert_allclose(delta - np.round(delta), 0, atol=1e-12)
+    assert ((frac >= 0) & (frac < 1)).all()
+    # On a cell face (a and c of the Cl site): 0, not 0.999...
+    assert frac[6, 0] == 0.0 and frac[6, 2] < 0.5
+    supercell = make_kmc_supercell(unit, (3, 2, 1))
+    assert np.array_equal(supercell.frac_coords, frac)
+    assert supercell.site_properties["supercell"] == [tuple(cell) for cell in cells.tolist()]
+
+    order = ActiveSiteOrder.from_structure_and_mapping(unit, {"Na": ["Na", "X"], "Cl": "Cl"}, supercell_shape=(3, 2, 1))
+    assert list(order.active_to_original) == list(range(6))
+    assert np.array_equal(order.supercell_sites()[1], frac)

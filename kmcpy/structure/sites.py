@@ -7,7 +7,6 @@ from collections.abc import Sequence
 import numpy as np
 from pymatgen.core import Structure
 from pymatgen.core.lattice import Lattice
-from pymatgen.core.sites import PeriodicSite
 from pymatgen.optimization.neighbors import find_points_in_spheres
 from pymatgen.util.coord import lattice_points_in_supercell
 from scipy.spatial import cKDTree
@@ -159,51 +158,60 @@ def assign_points_to_sites(
     return site_of_atom
 
 
-def make_kmc_supercell(
-    structure: Structure,
-    scaling_matrix=(1, 2, 3),
-    to_unit_cell: bool = True,
-) -> Structure:
-    """Build a supercell and annotate each site with its supercell image."""
-    scale_matrix = np.array(scaling_matrix, int)
-    if scale_matrix.shape != (3, 3):
-        scale_matrix = np.array(scale_matrix * np.eye(3), int)
-    new_lattice = Lattice(np.dot(scale_matrix, structure.lattice.matrix))
-    translations = lattice_points_in_supercell(scale_matrix)
+def kmc_supercell_sites(
+    structure: Structure, scaling_matrix
+) -> tuple[Lattice, np.ndarray, np.ndarray, np.ndarray]:
+    """The sites of a supercell of ``structure`` in kMCpy's order, as arrays.
 
-    new_sites = []
-    for site in structure:
-        for translation in translations:
-            properties = site.properties.copy()
-            properties["supercell"] = tuple(
-                int(value)
-                for value in np.rint(np.dot(translation, scale_matrix)).astype(int)
-            )
-            new_sites.append(
-                PeriodicSite(
-                    site.species,
-                    site.coords + new_lattice.get_cartesian_coords(translation),
-                    new_lattice,
-                    properties=properties,
-                    coords_are_cartesian=True,
-                    to_unit_cell=True,
-                    skip_checks=True,
-                )
-            )
+    Site ``i * n + k`` is unit-cell site ``i`` in cell ``k`` of the ``n``
+    cells (in the order of ``lattice_points_in_supercell``). Returns the
+    supercell lattice, the fractional coordinates of the sites (in ``[0,
+    1)``), the unit-cell site of each and its cell (a whole lattice vector of
+    the unit cell). The coordinates are computed as pymatgen places a site
+    into a cell, so they are the same to the last bit.
+    """
+    scale = np.array(scaling_matrix, int)
+    if scale.shape != (3, 3):
+        scale = np.array(scale * np.eye(3), int)
+    lattice = Lattice(np.dot(scale, structure.lattice.matrix))
+    translations = lattice_points_in_supercell(scale)
+    cells = np.rint(np.dot(translations, scale)).astype(int)
+    cart = structure.cart_coords[:, None, :] + _dot_rows(translations, lattice.matrix)[None, :, :]
+    frac = _dot_rows(cart.reshape(-1, 3), lattice.inv_matrix)
+    # Twice, as pymatgen does: np.mod(-1e-17, 1) is 1.0, and only a second mod makes it 0.
+    frac = np.mod(np.mod(frac, 1), 1)
+    unit_site = np.repeat(np.arange(len(structure)), len(translations))
+    return lattice, frac, unit_site, np.tile(cells, (len(structure), 1))
 
+
+def _dot_rows(rows: np.ndarray, matrix: np.ndarray) -> np.ndarray:
+    """``rows @ matrix`` summed term by term, which is what ``np.dot`` gives for one row.
+
+    A matrix product of many rows sums in another order and can differ in the
+    last bit, which moves a coordinate on a cell face from 0 to 0.999...
+    """
+    return rows[:, 0:1] * matrix[0] + rows[:, 1:2] * matrix[1] + rows[:, 2:3] * matrix[2]
+
+
+def make_kmc_supercell(structure: Structure, scaling_matrix=(1, 2, 3)) -> Structure:
+    """A supercell of ``structure`` in kMCpy's site order (see ``kmc_supercell_sites``).
+
+    Sites keep their properties and get their cell as the ``supercell``
+    property (a tuple of three integers).
+    """
+    lattice, frac, unit_site, cells = kmc_supercell_sites(structure, scaling_matrix)
+    properties = {key: [values[i] for i in unit_site] for key, values in structure.site_properties.items()}
+    properties["supercell"] = [tuple(row) for row in cells.tolist()]
+    species = [site.species for site in structure]
     charge = getattr(structure, "charge", None)
-    new_charge = charge * np.linalg.det(scale_matrix) if charge else None
-    supercell = Structure.from_sites(
-        new_sites,
-        charge=new_charge,
-        to_unit_cell=to_unit_cell,
+    scale = len(frac) // max(len(structure), 1)
+    return Structure(
+        lattice,
+        [species[i] for i in unit_site],
+        frac,
+        charge=charge * scale if charge else None,
+        site_properties=properties,
     )
-
-    if to_unit_cell:
-        for site in supercell:
-            site.to_unit_cell(in_place=True)
-
-    return supercell
 
 
 class PeriodicSiteLocator:
@@ -265,5 +273,6 @@ __all__ = [
     "SITE_MATCH_TOL",
     "assign_atoms_to_sites",
     "assign_points_to_sites",
+    "kmc_supercell_sites",
     "make_kmc_supercell",
 ]

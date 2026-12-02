@@ -200,6 +200,12 @@ one HDF5 file during the run. Runs can record their trajectory.
   for a 21,500-atom NASICON cell. Reading NEB entries is about twice as
   fast. `kmcpy.structure.sites.assign_points_to_sites` is the array form of
   `assign_atoms_to_sites`.
+- Supercells are built with numpy (`kmcpy.structure.sites.kmc_supercell_sites`
+  gives the sites as arrays; `make_kmc_supercell` builds the structure from
+  them), with the same site order and coordinates to the last bit.
+  `ActiveSiteOrder` keeps the arrays (`supercell_sites()`) and builds its
+  full structure only when it is asked for. Building an 8x8x8 NASICON
+  supercell and its events takes 0.3 s instead of 2.6 s.
 
 ### Performance
 

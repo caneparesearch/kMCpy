@@ -10,8 +10,14 @@ from typing import Any, Mapping, Sequence
 
 import numpy as np
 from monty.json import MSONable
-from pymatgen.core import Structure
+from pymatgen.core import Lattice, Structure
 
+from kmcpy.structure.sites import (
+    ATOM_SITE_TOLERANCE,
+    assign_atoms_to_sites,
+    kmc_supercell_sites,
+    make_kmc_supercell,
+)
 from kmcpy.structure.species import SiteMapping, species_label
 
 
@@ -88,22 +94,11 @@ class ActiveSiteOrder(MSONable):
             original_index: active_index
             for active_index, original_index in enumerate(primitive_active_indices)
         }
-        full_structure = _make_supercell_with_properties(
-            template_structure=template_structure,
-            primitive_active_lookup=primitive_active_lookup,
-            supercell_shape=shape,
-        )
-
-        active_to_original = []
-        active_to_primitive = []
-        fixed_original_indices = []
-        for full_index, site in enumerate(full_structure):
-            primitive_index = int(site.properties[PRIMITIVE_SITE_PROPERTY])
-            if primitive_index in primitive_active_lookup:
-                active_to_original.append(full_index)
-                active_to_primitive.append(primitive_index)
-            else:
-                fixed_original_indices.append(full_index)
+        lattice, frac_coords, unit_site, _ = kmc_supercell_sites(template_structure, shape)
+        is_active = np.isin(unit_site, primitive_active_indices)
+        active_to_original = np.flatnonzero(is_active).tolist()
+        active_to_primitive = unit_site[is_active].tolist()
+        fixed_original_indices = np.flatnonzero(~is_active).tolist()
 
         species_by_primitive_site = tuple(
             species_label(site.specie) for site in template_structure
@@ -116,7 +111,7 @@ class ActiveSiteOrder(MSONable):
             {
                 "format": ACTIVE_SITE_ORDER_FORMAT,
                 "primitive_site_count": len(template_structure),
-                "original_site_count": len(full_structure),
+                "original_site_count": len(unit_site),
                 "primitive_active_indices": primitive_active_indices,
                 "active_to_original": active_to_original,
                 "active_to_primitive": active_to_primitive,
@@ -129,7 +124,7 @@ class ActiveSiteOrder(MSONable):
         )
         order = cls(
             primitive_site_count=len(template_structure),
-            original_site_count=len(full_structure),
+            original_site_count=len(unit_site),
             primitive_active_indices=primitive_active_indices,
             active_to_original=tuple(active_to_original),
             active_to_primitive=tuple(active_to_primitive),
@@ -139,12 +134,10 @@ class ActiveSiteOrder(MSONable):
             allowed_species_by_primitive_site=allowed_species_by_primitive_site,
             fingerprint=fingerprint,
             template_structure=template_structure.copy(),
-            supercell_lattice=_rounded_rows(full_structure.lattice.matrix),
-            active_site_frac_coords=_rounded_rows(
-                full_structure.frac_coords[active_to_original]
-            ),
+            supercell_lattice=_rounded_rows(lattice.matrix),
+            active_site_frac_coords=_rounded_rows(frac_coords[active_to_original]),
         )
-        order._cache_structure("full", full_structure)
+        object.__setattr__(order, "_cached_supercell_sites", (lattice, frac_coords, unit_site))
         return order
 
     @classmethod
@@ -325,6 +318,25 @@ class ActiveSiteOrder(MSONable):
         object.__setattr__(self, f"_cached_{name}_structure", structure)
         return structure
 
+    def supercell_sites(self) -> tuple[Lattice, np.ndarray, np.ndarray]:
+        """Every site of the supercell, as arrays: lattice, fractional coordinates, unit-cell site.
+
+        Sites are in full-supercell order (see
+        ``kmcpy.structure.sites.kmc_supercell_sites``); computed once.
+        """
+        cached = self.__dict__.get("_cached_supercell_sites")
+        if cached is None:
+            if self.template_structure is None:
+                raise ValueError(
+                    "Cannot build structures from serialized active-site order metadata only"
+                )
+            lattice, frac_coords, unit_site, _ = kmc_supercell_sites(
+                self.template_structure, self.supercell_shape
+            )
+            cached = (lattice, frac_coords, unit_site)
+            object.__setattr__(self, "_cached_supercell_sites", cached)
+        return cached
+
     def _full_structure(self) -> Structure:
         """The full supercell with index-space site properties, built once."""
         cached = self.__dict__.get("_cached_full_structure")
@@ -377,18 +389,13 @@ class ActiveSiteOrder(MSONable):
         5%), atoms within ``tol`` Angstrom (default 1) of a site that allows
         their species. See ``kmcpy.structure.sites.assign_atoms_to_sites``.
         """
-        from kmcpy.structure.sites import ATOM_SITE_TOLERANCE, assign_atoms_to_sites
-
-        full = self._full_structure()
-        site_species = [
-            self.allowed_species_by_primitive_site[int(index)]
-            for index in full.site_properties[PRIMITIVE_SITE_PROPERTY]
-        ]
+        lattice, frac_coords, unit_site = self.supercell_sites()
+        allowed = self.allowed_species_by_primitive_site
         return assign_atoms_to_sites(
             structure,
-            full.frac_coords,
-            site_species,
-            full.lattice.matrix,
+            frac_coords,
+            [allowed[index] for index in unit_site.tolist()],
+            lattice.matrix,
             tol=ATOM_SITE_TOLERANCE if tol is None else tol,
         )
 
@@ -438,8 +445,6 @@ def _make_supercell_with_properties(
     primitive_active_lookup: Mapping[int, int],
     supercell_shape: tuple[int, int, int],
 ) -> Structure:
-    from kmcpy.structure.sites import make_kmc_supercell
-
     base = template_structure.copy()
     primitive_indices = list(range(len(base)))
     base.add_site_property(PRIMITIVE_SITE_PROPERTY, primitive_indices)
