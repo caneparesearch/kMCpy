@@ -438,7 +438,7 @@ def _make_supercell_with_properties(
     primitive_active_lookup: Mapping[int, int],
     supercell_shape: tuple[int, int, int],
 ) -> Structure:
-    from kmcpy.structure.sites import make_kmc_supercell, structure_from_sites
+    from kmcpy.structure.sites import make_kmc_supercell
 
     base = template_structure.copy()
     primitive_indices = list(range(len(base)))
@@ -447,10 +447,7 @@ def _make_supercell_with_properties(
         PRIMITIVE_ACTIVE_SITE_PROPERTY,
         [primitive_active_lookup.get(index, -1) for index in primitive_indices],
     )
-    supercell = make_kmc_supercell(
-        structure_from_sites(base.sites),
-        supercell_shape,
-    )
+    supercell = make_kmc_supercell(base, supercell_shape)
     supercell.add_site_property(
         ORIGINAL_SITE_PROPERTY, list(range(len(supercell)))
     )

@@ -111,6 +111,11 @@ one HDF5 file during the run. Runs can record their trajectory.
   the new names.
 - `atommatch` (0.3.1 or later) is now a required dependency (it was the
   optional `kmcpy[atommatch]` extra), and `LocalClusterSpace.check_cell` is removed.
+- Unused helpers in `kmcpy.structure.sites` are removed:
+  `find_site_by_wyckoff_sequence_and_label`,
+  `find_site_by_wyckoff_sequence_label_and_supercell`, `kmc_info_key`,
+  `site_index_key`, `build_site_index`, and `structure_from_sites` (use
+  pymatgen's `Structure.from_sites`).
 
 ### New features
 

@@ -29,7 +29,6 @@ from kmcpy.structure.neighbors import (
 )
 from kmcpy.structure.sites import (
     PeriodicSiteLocator,
-    structure_from_sites,
 )
 
 logger = logging.getLogger(__name__) 
@@ -285,7 +284,7 @@ class EventGenerator:
             [neighbor["site"] for neighbor in unsorted_neighbor_sequence]
         )
 
-        reference_local_env_structure = structure_from_sites(reference_local_env_sites)
+        reference_local_env_structure = Structure.from_sites(reference_local_env_sites)
         reference_local_env_structure.to(
             fmt="cif",
             filename=f"{reference_local_env_type}th_reference_local_env.cif",
@@ -395,7 +394,7 @@ class EventGenerator:
             site_mapping,
             supercell_shape=supercell_shape,
         )
-        primitive_cell = structure_from_sites(
+        primitive_cell = Structure.from_sites(
             primitive_active_site_order.active_structure().sites
         )
 
