@@ -3,10 +3,12 @@ import pytest
 from pymatgen.core import Lattice, Structure
 
 from kmcpy.event import Event
+from kmcpy.models.base import BaseModel
 from kmcpy.models.composite_lce_model import CompositeLCEModel
 from kmcpy.models.local_cluster_expansion import LocalClusterExpansion
 from kmcpy.models.site_energy import SiteEnergyModel
 from kmcpy.simulator.kmc import KMC
+from kmcpy.simulator.rate_sums import RateSums
 from kmcpy.simulator.config import RuntimeConfig
 from kmcpy.simulator.state import State
 from kmcpy.structure.active_site_order import ActiveSiteOrder
@@ -38,15 +40,16 @@ class StatefulSiteDifferenceModel(FixedSiteDifferenceModel):
         self.initialized_occupations = None
         self.applied_occupations = []
 
-    def initialize_state(self, *, simulation_state, event_lib=None, structure=None, config=None):
+    def initialize_state(self, *, simulation_state, event_lib=None, structure=None, config=None, active_site_order=None):
         self.initialized_occupations = list(simulation_state.occupations)
 
     def apply_event(self, *, event, simulation_state):
         self.applied_occupations.append(list(simulation_state.occupations))
 
 
-class HookedProbabilityModel:
+class HookedProbabilityModel(BaseModel):
     def __init__(self):
+        super().__init__()
         self.applied_occupations = []
 
     def compute_probability(self, event, runtime_config, simulation_state):
@@ -54,6 +57,13 @@ class HookedProbabilityModel:
 
     def apply_event(self, *, event, simulation_state):
         self.applied_occupations.append(list(simulation_state.occupations))
+
+    def as_dict(self):
+        return {}
+
+    @classmethod
+    def from_dict(cls, data):
+        return cls()
 
 
 class MinimalEventLib:
@@ -244,7 +254,7 @@ def test_kmc_update_commits_model_hook_after_state_update(hop_event):
     kmc.event_lib = MinimalEventLib(hop_event)
     kmc.config = type("Config", (), {"runtime_config": RuntimeConfig()})()
     kmc.prob_list = np.array([1.0])
-    kmc.prob_cum_list = np.array([1.0])
+    kmc.rate_sums = RateSums(kmc.prob_list)
 
     KMC.update(kmc, hop_event, dt=0.1)
 
@@ -272,12 +282,12 @@ def test_site_energy_model_uses_cached_occupation_and_local_flips(hop_event):
     state = State(occupations=[0, 1])
 
     model.initialize_state(simulation_state=state)
-    assert np.array_equal(model._site_lookup, np.array([2, 4]))
-    assert model._state_lookup_by_site is not None
+    assert np.array_equal(model.external_mapping.site_lookup, np.array([2, 4]))
+    assert model.external_mapping.state_lookup_by_site is not None
 
     # Runtime evaluation should use cached lookup arrays, not mapping dicts.
-    model.site_mapping = {}
-    model.state_mapping_by_site = {}
+    model.external_mapping.site_mapping = {}
+    model.external_mapping.state_mapping_by_site = {}
     delta = model.compute(event=hop_event, simulation_state=state)
 
     assert np.array_equal(
@@ -425,3 +435,75 @@ def test_site_energy_model_validates_event_state_mappings(hop_event):
             simulation_state=State(occupations=[0, 1]),
             event_lib=MinimalEventLib(hop_event),
         )
+
+
+@pytest.mark.unit
+def test_string_initial_occupation_is_widened_for_mapped_labels(hop_event):
+    model = SiteEnergyModel(
+        compute_fn=lambda changes: 0.0,
+        site_mapping=[0, 2],
+        state_mapping={0: "Na", 1: "Vacancy"},
+        initial_occupation=["O", "O", "O"],
+    )
+    state = State(occupations=[0, 1])
+
+    model.initialize_state(simulation_state=state)
+    assert model.external_occupation.tolist() == ["Na", "O", "Vacancy"]
+
+    state.apply_event(hop_event, dt=0.0)
+    model.apply_event(event=hop_event, simulation_state=state)
+    assert model.external_occupation.tolist() == ["Vacancy", "O", "Na"]
+
+
+def _chain_event_lib():
+    """Ten Na sites 1 Angstrom apart along a periodic 10 Angstrom axis."""
+    from kmcpy.event import EventLib
+
+    chain = Structure(
+        Lattice.orthorhombic(10.0, 20.0, 20.0),
+        ["Na"] * 10,
+        [[index / 10, 0.0, 0.0] for index in range(10)],
+    )
+    active_site_order = ActiveSiteOrder.from_structure_and_mapping(chain, {"Na": ["Na", "X"]})
+    event_lib = EventLib()
+    event_lib.add_event(Event(mobile_ion_indices=(0, 1), local_env_indices=()))
+    event_lib.add_event(Event(mobile_ion_indices=(3, 4), local_env_indices=()))
+    event_lib.set_index_metadata(active_site_order)
+    return event_lib
+
+
+@pytest.mark.unit
+def test_site_energy_model_interaction_cutoff_widens_rate_sites():
+    event_lib = _chain_event_lib()
+    model = SiteEnergyModel(compute_fn=lambda event: 0.0, interaction_cutoff=2.5)
+
+    rate_sites = model.rate_sites(event_lib)
+
+    # Sites within 2.5 Angstrom of either end site, across the periodic boundary.
+    assert rate_sites == [[0, 1, 2, 3, 8, 9], [1, 2, 3, 4, 5, 6]]
+    # The (3, 4) hop reads site 1, so it is updated after the (0, 1) hop.
+    event_lib.generate_event_dependencies(rate_sites)
+    assert event_lib.get_dependent_events(0) == [0, 1]
+    assert SiteEnergyModel.from_dict(model.as_dict()).interaction_cutoff == 2.5
+
+
+@pytest.mark.unit
+def test_site_energy_model_without_interaction_cutoff_warns_and_keeps_event_sites():
+    event_lib = _chain_event_lib()
+    composite = CompositeLCEModel(
+        kra_model=FixedLCE(200.0),
+        site_model=SiteEnergyModel(compute_fn=lambda event: 0.0),
+    )
+
+    with pytest.warns(UserWarning, match="interaction_cutoff"):
+        rate_sites = composite.rate_sites(event_lib)
+
+    assert rate_sites is None
+    event_lib.generate_event_dependencies(rate_sites)
+    assert event_lib.get_dependent_events(0) == [0]
+
+
+@pytest.mark.unit
+def test_site_energy_model_interaction_cutoff_must_be_positive():
+    with pytest.raises(ValueError, match="positive"):
+        SiteEnergyModel(compute_fn=lambda event: 0.0, interaction_cutoff=0.0)

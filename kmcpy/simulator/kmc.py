@@ -2,43 +2,33 @@
 """
 This module provides the KMC class and associated functions for performing Kinetic Monte Carlo (kMC) simulations, 
 particularly for modeling processes in materials such as ion diffusion. The KMC class manages the 
-initialization, event handling, probability calculations, and simulation loop for kMC workflows. It supports 
+initialization, event handling, rate calculations, and simulation loop for kMC workflows. It supports
 loading input data from various sources, updating system states, and tracking simulation results.
 """
-from numba import njit
 from pymatgen.core import Structure
 import numpy as np
-import importlib
-import inspect
+from kmcpy.models.base import BaseModel
 from kmcpy.simulator.tracker import (
-    CallbackExecutionError,
+    CallbackExecutionError,  # noqa: F401  re-exported for `from kmcpy.simulator.kmc import ...`
     Tracker,
 )
 from kmcpy.simulator.property import PropertyPlan
-from kmcpy.event import Event, EventLib, HopStateLookup
+from kmcpy.simulator.compiled_steps import CompiledSteps
+from kmcpy.simulator.rate_sums import RateSums
+from kmcpy.callables import resolve_callable_reference
+from kmcpy.event import Event, EventLib
+from kmcpy.event.hop import INVALID_STATE, HopStateLookup
 import logging
-import kmcpy
+from kmcpy.logo import get_logo
 from typing import TYPE_CHECKING, Any, Callable, Optional
 
 if TYPE_CHECKING:
     from kmcpy.simulator.config import Configuration
     from kmcpy.simulator.state import State
-    from kmcpy.models.base import BaseModel
 
 logger = logging.getLogger(__name__) 
 logging.getLogger('numba').setLevel(logging.WARNING)
 
-
-def _accepts_keyword(callable_obj, keyword: str) -> bool:
-    """Return whether a callable accepts a specific keyword argument."""
-    try:
-        parameters = inspect.signature(callable_obj).parameters
-    except (TypeError, ValueError):
-        return False
-    return keyword in parameters or any(
-        parameter.kind == inspect.Parameter.VAR_KEYWORD
-        for parameter in parameters.values()
-    )
 
 
 class KMC:
@@ -72,10 +62,21 @@ class KMC:
             State is the preferred way to manage mutable simulation state.
             The config object contains all immutable configuration parameters.
         """
-        logger.info(kmcpy.get_logo())
-        logger.info(f"Initializing kMC calculations ...")
+        logger.info(get_logo())
+        logger.info("Initializing kMC calculations ...")
 
-        self._ensure_property_state()
+        if not isinstance(model, BaseModel):
+            raise TypeError(
+                f"model must be a kmcpy BaseModel, not {type(model).__name__}; "
+                "subclass BaseModel to get its default hooks"
+            )
+
+        # Properties to record; attach() and friends edit this plan, and the
+        # tracker of a running simulation (_active_tracker) follows it.
+        self.property_plan = PropertyPlan()
+        self._active_tracker: Optional[Tracker] = None
+        # Random numbers for picking events; seeded by run().
+        self.rng: np.random.Generator | None = None
         
         # Store configuration
         self.config = config
@@ -104,26 +105,40 @@ class KMC:
         else:
             raise ValueError("State must be provided for clean architecture")
 
-        self._initialize_model_state()
+        # Let stateful models build their caches once.
+        self.model.initialize_state(
+            simulation_state=self.simulation_state,
+            event_lib=self.event_lib,
+            structure=self.structure,
+            config=self.config,
+            active_site_order=self.active_site_order,
+        )
 
-        # Calculate initial probabilities from runtime configuration and state.
-        logger.info("Initializing probabilities...")
+        # Events whose rates change after each event: those using its end
+        # sites (plus any sites the model's rates use beyond the events' own).
+        self.event_lib.generate_event_dependencies(self.model.rate_sites(self.event_lib))
+
+        # Calculate initial event rates from runtime configuration and state.
+        logger.info("Initializing event rates...")
         
-        # Calculate probabilities for all events using configured model
-        self.prob_list = np.empty(len(self.event_lib), dtype=np.float64)
-        for i, event in enumerate(self.event_lib.events):
-            self.prob_list[i] = self.model.compute_probability(
-                event=event,
+        # Rates of all events, through the same batched call that refreshes
+        # them after each step, so a rate does not depend on which call
+        # computed it. The historical prob_list name is kept.
+        self.prob_list = np.array(
+            self.model.compute_probabilities(
+                events=self.event_lib.events,
+                event_indices=np.arange(len(self.event_lib), dtype=np.int64),
                 runtime_config=self.config.runtime_config,
-                simulation_state=self.simulation_state
-            )
+                simulation_state=self.simulation_state,
+            ),
+            dtype=np.float64,
+        )
         
-        self.prob_cum_list = np.empty(len(self.event_lib), dtype=np.float64)
-        np.cumsum(self.prob_list, out=self.prob_cum_list)
+        # Sums of the rates, for picking events (see RateSums).
+        self.rate_sums = RateSums(self.prob_list, self.config.runtime_config.rate_sum)
         
         logger.info(f"Event dependency matrix with {len(self.event_lib)} events")
-        logger.info(f"Hopping probabilities: {self.prob_list}")
-        logger.info(f"Cumulative sum of hopping probabilities: {self.prob_cum_list}")
+        logger.info(f"Hopping rates: {self.prob_list}")
         
         # Display dependency matrix statistics
         stats = self.event_lib.get_dependency_statistics()
@@ -134,73 +149,19 @@ class KMC:
 
         logger.info("kMC initialization complete!")
 
-    def _initialize_model_state(self) -> None:
-        """Let stateful models initialize external occupancy/cache state once."""
-        initialize_state = getattr(self.model, "initialize_state", None)
-        if callable(initialize_state):
-            kwargs = {
-                "simulation_state": self.simulation_state,
-                "event_lib": self.event_lib,
-                "structure": self.structure,
-                "config": self.config,
-            }
-            if self.active_site_order is not None and _accepts_keyword(
-                initialize_state,
-                "active_site_order",
-            ):
-                kwargs["active_site_order"] = self.active_site_order
-            initialize_state(**kwargs)
-
-    def _apply_model_event(self, event: Event) -> None:
-        """Let stateful models commit an accepted event after State updates."""
-        apply_event = getattr(self.model, "apply_event", None)
-        if callable(apply_event):
-            apply_event(event=event, simulation_state=self.simulation_state)
-
-    def _ensure_property_state(self) -> None:
-        """Initialize the KMC property plan if missing."""
-        if not hasattr(self, "property_plan"):
-            self.property_plan = PropertyPlan()
-        if not hasattr(self, "_active_tracker"):
-            self._active_tracker: Optional[Tracker] = None
-
-    @staticmethod
-    def _resolve_callback_reference(callable_ref: str) -> Callable[["State", int, float], Any]:
-        """Resolve callback path strings like `module.path:func` or `module.path.func`."""
-        if ":" in callable_ref:
-            module_path, attr_path = callable_ref.split(":", 1)
-        else:
-            module_path, _, attr_path = callable_ref.rpartition(".")
-            if not module_path:
-                raise ValueError(
-                    f"Invalid callback reference '{callable_ref}'. "
-                    "Use 'package.module:function' or 'package.module.function'."
-                )
-
-        module = importlib.import_module(module_path)
-        callback_obj: Any = module
-        for attr in attr_path.split("."):
-            callback_obj = getattr(callback_obj, attr)
-
-        if not callable(callback_obj):
-            raise TypeError(f"Resolved callback '{callable_ref}' is not callable")
-        return callback_obj
-
     def _configure_properties_from_runtime_config(self, runtime_config: Any) -> None:
         """Apply runtime property controls from configuration."""
-        self._ensure_property_state()
-
-        interval = getattr(runtime_config, "property_sampling_interval", None)
-        time_interval = getattr(runtime_config, "property_sampling_time_interval", None)
+        interval = runtime_config.property_sampling_interval
+        time_interval = runtime_config.property_sampling_time_interval
         if interval is not None or time_interval is not None:
             self.set_property_frequency(interval=interval, time_interval=time_interval)
 
-        for property_name, enabled in getattr(runtime_config, "builtin_property_enabled", {}).items():
+        for property_name, enabled in runtime_config.builtin_property_enabled.items():
             self.set_property_enabled(property_name, bool(enabled))
 
-        for callback_spec in getattr(runtime_config, "property_callbacks", []):
+        for callback_spec in runtime_config.property_callbacks:
             callback_ref = callback_spec["callable"]
-            callback_func = self._resolve_callback_reference(callback_ref)
+            callback_func = resolve_callable_reference(callback_ref)
             self.attach(
                 callback_func,
                 interval=callback_spec.get("interval"),
@@ -213,11 +174,10 @@ class KMC:
         
     @classmethod
     def from_config(cls, config: "Configuration") -> "KMC":
-        """Create a KMC instance from a Configuration."""
-        from kmcpy.io.cif import load_labeled_structure_from_cif
+        """Create a KMC instance from a Configuration whose inputs are files."""
         from kmcpy.models.base import BaseModel
         from kmcpy.simulator.state import State
-        from kmcpy.structure.active_site_order import ActiveSiteOrder
+        from kmcpy.structure.lattice_structure import LatticeStructure
 
         if config.site_mapping is None:
             raise ValueError(
@@ -225,41 +185,59 @@ class KMC:
                 "data use the same active-site index space."
             )
 
-        full_structure = load_labeled_structure_from_cif(
+        lattice_structure = LatticeStructure.from_cif(
             config.structure_file,
+            site_mapping=config.site_mapping,
             primitive=config.convert_to_primitive_cell,
-        )
-        active_site_order = ActiveSiteOrder.from_structure_and_mapping(
-            full_structure,
-            config.site_mapping,
             supercell_shape=config.supercell_shape,
         )
-        structure = active_site_order.active_structure()
-
         model = BaseModel.from_config(config)
         event_lib = EventLib.from_file(config.event_file)
-        event_lib.validate_index_metadata(active_site_order)
-        hop_state_lookup = HopStateLookup.from_active_site_order(
-            active_site_order,
-            config.mobile_ion_specie,
-        )
 
         if config.initial_occupations is not None:
             simulation_state = State.from_occupations(
                 config.initial_occupations,
-                active_site_order=active_site_order,
+                active_site_order=lattice_structure.active_site_order,
             )
         elif config.initial_state_file:
             simulation_state = State.from_file(
                 config.initial_state_file,
                 supercell_shape=config.supercell_shape,
-                active_site_order=active_site_order,
+                active_site_order=lattice_structure.active_site_order,
             )
         else:
             raise ValueError("Initial occupations could not be determined.")
 
+        return cls.from_parts(lattice_structure, model, event_lib, simulation_state, config)
+
+    @classmethod
+    def from_parts(
+        cls,
+        lattice_structure,
+        model: "BaseModel",
+        event_lib: EventLib,
+        simulation_state: "State",
+        config: "Configuration",
+    ) -> "KMC":
+        """Create a KMC instance from a lattice structure (the simulated
+        supercell), model, events, and state held in memory.
+
+        ``event_lib`` must have been generated for ``lattice_structure``
+        (checked against its active-site order and positions).
+        """
+        active_site_order = lattice_structure.active_site_order
+        event_lib.validate_index_metadata(active_site_order)
+        if len(simulation_state.occupations) != active_site_order.active_site_count:
+            raise ValueError(
+                f"State has {len(simulation_state.occupations)} occupations, but the "
+                f"lattice structure has {active_site_order.active_site_count} active sites."
+            )
+        hop_state_lookup = HopStateLookup.from_active_site_order(
+            active_site_order,
+            config.mobile_ion_specie,
+        )
         return cls(
-            structure=structure,
+            structure=active_site_order.active_structure(),
             model=model,
             event_lib=event_lib,
             config=config,
@@ -269,12 +247,11 @@ class KMC:
         )
 
     def show_project_info(self):
-        """Log current probability vectors for quick diagnostics."""
+        """Log current event-rate vectors for quick diagnostics."""
         try:
-            logger.info("Probabilities:")
+            logger.info("Rates:")
             logger.info(self.prob_list)
-            logger.info("Cumultative probability list:")
-            logger.info(self.prob_cum_list / sum(self.prob_list))
+            logger.info("Total rate: %s Hz", self.rate_sums.total)
         except Exception:
             pass
 
@@ -290,7 +267,6 @@ class KMC:
             interval: Global event-step interval.
             time_interval: Global simulation-time interval.
         """
-        self._ensure_property_state()
         self.property_plan.set_frequency(
             interval=interval,
             time_interval=time_interval,
@@ -328,7 +304,6 @@ class KMC:
         Returns:
             str: The callback name used for registration.
         """
-        self._ensure_property_state()
         callback_name = self.property_plan.attach(
             func,
             interval=interval,
@@ -356,7 +331,6 @@ class KMC:
 
     def detach(self, name: str) -> None:
         """Detach a previously attached custom property callback."""
-        self._ensure_property_state()
         self.property_plan.detach(name)
 
         if self._active_tracker is not None:
@@ -364,24 +338,20 @@ class KMC:
 
     def clear_attachments(self) -> None:
         """Remove all attached custom property callbacks."""
-        self._ensure_property_state()
         self.property_plan.clear_attachments()
         if self._active_tracker is not None:
             self._active_tracker.clear_attachments()
 
     def list_attachments(self) -> list[str]:
         """Return names of currently attached custom property callbacks."""
-        self._ensure_property_state()
         return self.property_plan.list_attachments()
 
     def list_property_calculations(self) -> dict[str, list[str]]:
         """Return enabled/disabled built-ins and currently attached callbacks."""
-        self._ensure_property_state()
         return self.property_plan.list_property_calculations()
 
     def set_property_enabled(self, name: str, enabled: bool) -> None:
         """Enable or disable a built-in summary field or attached callback."""
-        self._ensure_property_state()
         self.property_plan.set_property_enabled(name, bool(enabled))
 
         if self._active_tracker is not None:
@@ -389,73 +359,107 @@ class KMC:
 
     def _configure_tracker_properties(self, tracker: Tracker, pass_length: int) -> None:
         """Apply the KMC property plan to a tracker instance."""
-        self._ensure_property_state()
         tracker.apply_property_plan(
             self.property_plan,
             default_interval=max(pass_length, 1),
         )
 
-    def propose(
-        self,
-        events: list,
-    ) -> tuple[Event, float, int]:
-        """Propose a new event to be updated by update().
+    def propose(self, events: list) -> tuple[Event, float, int]:
+        """Pick the next event in proportion to its rate.
 
         Args:
-            events (list): List of events.
+            events (list): The event library's events.
 
         Returns:
-            tuple[Event, float, int]: The chosen event, the time for this event to occur, and the event index.
+            tuple[Event, float, int]: The event, its waiting time in s, and its index.
         """
-        proposed_event_index, dt = _propose(prob_cum_list=self.prob_cum_list, rng=self.rng)
-        event = events[proposed_event_index]
-        return event, dt
-    
+        event_index, dt = self.rate_sums.pick(self.rng)
+        return events[event_index], dt, event_index
 
-    def update(self, event: Event, dt: float = 0.0) -> None:
-        """
-        Updates the system state and event probabilities after an event occurs.
-        
-        This method delegates state management to State, following clean
-        architecture principles with single responsibility and separation of concerns.
-        
-        This method performs the following steps:
-        1. Delegates occupation updates to State.apply_event()
-        2. Automatically finds the event index in the event library
-        3. Identifies all events that need probability updates using EventLib
-        4. Recalculates probabilities for affected events
-        5. Updates the cumulative probability list for event selection
+    def update(
+        self,
+        event: Event,
+        dt: float = 0.0,
+        event_index: int | None = None,
+    ) -> None:
+        """Apply an event: update the state and the rates of the events it affects.
+
+        The ``State`` swaps the hop's end sites and advances time by ``dt``,
+        the model commits the event (``apply_event``), and the events that
+        depend on it get new rates.
 
         Args:
-            event: The event object that has just occurred.
-            dt (float, optional): Time increment for this event. Used for state tracking.
-            
-        Side Effects:
-            Modifies occupation state and probability lists via State delegation.
+            event: The event that happened.
+            dt: Its waiting time in s (0 during equilibration).
+            event_index: Index of ``event`` in ``self.event_lib``; looked up
+                when omitted.
         """
         self.simulation_state.apply_event(event, dt)
+        # Keep model-side state, such as external CE occupancy caches,
+        # aligned with the accepted event before future rates use it.
+        self.model.apply_event(event=event, simulation_state=self.simulation_state)
 
-        # Keep optional model-side state, such as external CE occupancy caches,
-        # aligned with the accepted KMC event before future probabilities use it.
-        self._apply_model_event(event)
-        
-        # Find event index automatically from event library
-        event_index = self.event_lib.events.index(event)
-        
-        # Use EventLib to get dependent events
-        events_to_be_updated = self.event_lib.get_dependent_events(event_index)
-        
-        # Update probabilities for dependent events using configured model
-        for e_index in events_to_be_updated:
-            # Recalculate probability using configured model
-            self.prob_list[e_index] = self.model.compute_probability(
-                event=self.event_lib.events[e_index],
+        if event_index is None:
+            event_index = self.event_lib.events.index(event)
+        updated = np.asarray(self.event_lib.get_dependent_events(event_index), dtype=np.int64)
+        if len(updated):
+            self.prob_list[updated] = self.model.compute_probabilities(
+                events=self.event_lib.events,
+                event_indices=updated,
                 runtime_config=self.config.runtime_config,
-                simulation_state=self.simulation_state
+                simulation_state=self.simulation_state,
             )
-        self.prob_cum_list = np.cumsum(self.prob_list)
+            self.rate_sums.update(self.prob_list, updated)
 
-    def run(self, label: str = None) -> Tracker:
+    def _mobile_site_count_for_pass(self) -> int:
+        """Return the number of active sites that can host the mobile species."""
+        if self.hop_state_lookup is not None:
+            mobile_states = self.hop_state_lookup.mobile_state_by_site
+            return int(np.count_nonzero(mobile_states != INVALID_STATE))
+
+        return len([
+            el.symbol
+            for el in self.structure.species
+            if self.config.mobile_ion_specie in el.symbol
+        ])
+
+    def _compiled_steps(self) -> CompiledSteps | None:
+        """Compiled steps for this run, or ``None`` to run every step in Python.
+
+        Steps run in Python when the model has no compiled kernel, or when
+        ``propose`` or ``update`` is replaced (by a subclass or on the
+        instance), since the compiled steps do their work themselves.
+        """
+        for name in ("propose", "update"):
+            if getattr(type(self), name) is not getattr(KMC, name) or name in vars(self):
+                return None
+        return CompiledSteps.for_kmc(self)
+
+    def _run_steps(
+        self,
+        n_steps: int,
+        compiled_steps: CompiledSteps | None,
+        tracker: Tracker | None = None,
+    ) -> None:
+        """Run ``n_steps`` steps, in compiled code where possible.
+
+        Without a tracker these are equilibration steps: time does not
+        advance and nothing is recorded.
+        """
+        done = compiled_steps.run(n_steps, tracker) if compiled_steps is not None else 0
+        events = self.event_lib.events
+        state = self.simulation_state
+        for _ in range(n_steps - done):
+            event, dt, event_index = self.propose(events)
+            if tracker is None:
+                self.update(event, dt=0.0, event_index=event_index)
+                continue
+            tracker.update(event, dt)
+            # KMC is the single owner of mutable simulation state updates.
+            self.update(event, dt=dt, event_index=event_index)
+            tracker.sample_properties(step=int(state.step), sim_time=float(state.time))
+
+    def run(self, label: str = None, output_dir=None) -> Tracker:
         """Run KMC simulation using this instance's Configuration object.
 
         This is the main method for running KMC simulations using the modern
@@ -464,9 +468,11 @@ class KMC:
         Args:
             label (str, optional): Label for the simulation run. Defaults to None.
                 If None, will use ``self.config.name``.
+            output_dir (str | Path, optional): Directory for result files
+                (created if needed). Defaults to the working directory.
 
         Returns:
-            kmcpy.tracker.Tracker: Tracker object containing simulation results.
+            kmcpy.simulator.Tracker: Tracker object containing simulation results.
             
         Example::
         
@@ -485,11 +491,8 @@ class KMC:
         if label is None:
             label = config.name
         
-        # Initialize random number generator
-        if config.random_seed is not None:
-            self.rng = np.random.default_rng(seed=config.random_seed)
-        else:
-            self.rng = np.random.default_rng()
+        # Initialize random number generator (unseeded when random_seed is None)
+        self.rng = np.random.default_rng(seed=config.random_seed)
 
         logger.info(
             "Runtime config: v = %s T = %s",
@@ -497,36 +500,36 @@ class KMC:
             config.temperature,
         )
         
-        # Calculate pass length based on mobile ions
-        pass_length = len([
-            el.symbol
-            for el in self.structure.species
-            if config.mobile_ion_specie in el.symbol
-        ])
+        # Calculate pass length from active-site state metadata when available.
+        # One pass means one attempt per active site that can host the mobile
+        # species, preserving historical kMCpy pass semantics without relying
+        # on species-string matching in the active structure.
+        pass_length = self._mobile_site_count_for_pass()
         
         logger.info("============================================================")
         logger.info("Start running kMC ... ")
-        logger.info("Initial probabilities and cumulative probabilities")
+        logger.info("Initial rates and cumulative rates")
         logger.info("Starting Equilibrium ...")
         
+        # Models with a compiled rate kernel run their steps in compiled code;
+        # Python steps give the same results.
+        compiled_steps = self._compiled_steps()
+        logger.info("Steps run in %s", "compiled code" if compiled_steps else "Python")
+
         # Equilibration phase
-        for _ in np.arange(config.equilibration_passes):
-            for _ in np.arange(pass_length):
-                event, dt = self.propose(self.event_lib.events)
-                # Keep equilibration out of production time accounting.
-                self.update(event, dt=0.0)
+        for _ in range(config.equilibration_passes):
+            self._run_steps(pass_length, compiled_steps)
 
         logger.info("Start running kMC ...")
 
         # Create Tracker using clean State architecture
-        self._ensure_property_state()
         tracker = Tracker(
             config=config,
             structure=self.structure,
             initial_state=self.simulation_state,
             property_plan=self.property_plan,
             default_property_interval=max(pass_length, 1),
-            hop_state_lookup=getattr(self, "hop_state_lookup", None),
+            hop_state_lookup=self.hop_state_lookup,
         )
         self._active_tracker = tracker
         logger.info("Using clean State architecture")
@@ -534,31 +537,28 @@ class KMC:
         logger.info("Tracker summaries are reported as dynamic property tables per pass.")
 
         # Main KMC loop
-        for current_pass in np.arange(config.kmc_passes):
-            for _ in np.arange(pass_length):
-                event, dt = self.propose(self.event_lib.events)
-                
-                tracker.update(event, dt)
-                # KMC is the single owner of mutable simulation state updates.
-                self.update(event, dt=dt)
-                tracker.sample_properties(
-                    step=int(self.simulation_state.step),
-                    sim_time=float(self.simulation_state.time),
-                )
-            
+        for current_pass in range(config.kmc_passes):
+            self._run_steps(pass_length, compiled_steps, tracker)
             tracker.update_current_pass(current_pass)
             tracker.show_current_info()
 
-        tracker.write_results(label=label)
+        tracker.write_results(label=label, output_dir=output_dir)
         return tracker
 
-@njit
-def _propose(prob_cum_list, rng)-> tuple[int, float]:
-    """Sample one event index and waiting time from cumulative rates."""
-    random_seed = rng.random()
-    random_seed_2 = rng.random()
-    proposed_event_index = np.searchsorted(
-        prob_cum_list / prob_cum_list[-1], random_seed, side="right"
-    )
-    dt = (-1.0 / prob_cum_list[-1]) * np.log(random_seed_2)
-    return proposed_event_index, dt
+def run(config: "Configuration", label: str | None = None) -> "Tracker":
+    """Run a KMC simulation from a ``Configuration`` in one call.
+
+    Args:
+        config: Simulation configuration.
+        label: Optional output label. If ``None``, ``config.name`` is used.
+
+    Returns:
+        Tracker with simulation results.
+    """
+    from kmcpy.simulator.config import Configuration
+
+    if not isinstance(config, Configuration):
+        raise TypeError("config must be a Configuration instance")
+
+    kmc = KMC.from_config(config)
+    return kmc.run(label=label)

@@ -1,0 +1,205 @@
+"""Which species sits on each active site of a lattice."""
+
+from __future__ import annotations
+
+from collections import Counter
+from typing import TYPE_CHECKING, Any, Mapping, Sequence
+
+import numpy as np
+from pymatgen.core import Structure
+
+from kmcpy.structure.species import is_vacancy_species, normalize_species, species_label
+
+if TYPE_CHECKING:
+    from kmcpy.structure.lattice_structure import LatticeStructure
+
+
+class Occupation:
+    """One configuration of a lattice: the state of every active site.
+
+    ``values`` holds one state index per active site of ``lattice_structure``
+    (the simulated cell): index ``i`` is the ``i``-th allowed species of that
+    site, e.g. ``0`` = Na and ``1`` = vacancy for a site allowing
+    ``["Na", "X"]``. Fixed sites are not included.
+
+    Create one with ``random`` or ``from_structure``, or from values
+    (e.g. ``Occupation(lattice, tracker.state.occupations)``), and pass it as a
+    simulation's ``state``.
+    """
+
+    def __init__(self, lattice_structure: "LatticeStructure", values: Sequence[int]):
+        allowed = lattice_structure.active_site_order.allowed_species_by_active_site
+        values = [int(value) for value in values]
+        if len(values) != len(allowed):
+            raise ValueError(
+                f"Expected {len(allowed)} occupation values (one per active site), got {len(values)}"
+            )
+        for site, (value, states) in enumerate(zip(values, allowed)):
+            if not 0 <= value < len(states):
+                raise ValueError(f"Active site {site} allows states 0..{len(states) - 1}, got {value}")
+        self.lattice_structure = lattice_structure
+        self.values = values
+
+    @classmethod
+    def random(
+        cls,
+        lattice_structure: "LatticeStructure",
+        fractions: Mapping[str, float],
+        seed: int | None = None,
+    ) -> "Occupation":
+        """Random occupation with given species fractions.
+
+        Each ``species: fraction`` puts ``species`` on that fraction (rounded)
+        of the active sites that allow it, chosen at random among the sites
+        no earlier entry took. The remaining sites get their first allowed
+        species that is not listed (e.g. the vacancy when only ``"Na"`` and
+        ``"K"`` are given); sites whose allowed species are all listed (left
+        over from rounding) get the listed species furthest below its target.
+        Sites not covered by any entry keep their first allowed species. Use
+        ``"X"`` (or ``"Va"``) for vacancies.
+
+        Example: ``Occupation.random(lattice, {"Na": 0.75, "P": 0.5}, seed=1)``
+        fills 75% of the Na/vacancy sites with Na and half of the Si/P sites
+        with P; on Na/K/vacancy sites, ``{"Na": 0.5, "K": 0.25}`` gives 50% Na,
+        25% K and 25% vacancies.
+        """
+        allowed = lattice_structure.active_site_order.allowed_species_by_active_site
+        rng = np.random.default_rng(seed)
+        tokens = {}
+        for species, fraction in fractions.items():
+            if not 0.0 <= float(fraction) <= 1.0:
+                raise ValueError(f"Fraction for {species!r} must be between 0 and 1")
+            tokens[species_label(normalize_species(species))] = (species, float(fraction))
+        values: list[int | None] = [None] * len(allowed)
+        shortfall = {}
+        for token, (species, fraction) in tokens.items():
+            sites = [index for index, states in enumerate(allowed) if token in states]
+            if not sites:
+                raise ValueError(f"No active site allows species {species!r}")
+            count = round(fraction * len(sites))
+            free = [index for index in sites if values[index] is None]
+            if count > len(free):
+                raise ValueError(
+                    f"Fraction for {species!r} needs {count} sites, but only {len(free)} of the "
+                    f"{len(sites)} sites allowing it are left; the fractions add up to more than 1"
+                )
+            for index in rng.choice(free, size=count, replace=False).tolist():
+                values[index] = allowed[index].index(token)
+            shortfall[token] = fraction * len(sites) - count
+        for index, value in enumerate(values):
+            if value is not None:
+                continue
+            states = allowed[index]
+            unlisted = [state for state, label in enumerate(states) if label not in tokens]
+            if unlisted:
+                values[index] = unlisted[0]
+            else:
+                token = max(states, key=lambda label: shortfall[label])
+                shortfall[token] -= 1
+                values[index] = states.index(token)
+        return cls(lattice_structure, values)
+
+    @classmethod
+    def from_structure(
+        cls, lattice_structure: "LatticeStructure", structure: Structure, tol: float = 0.1
+    ) -> "Occupation":
+        """Read an ordered structure of the simulated cell.
+
+        ``structure`` has the lattice of ``lattice_structure`` with every atom
+        on a lattice site (within ``tol`` Angstrom) and vacancies left out.
+        Fixed sites are ignored.
+        """
+        order = lattice_structure.active_site_order
+        active = order.active_structure()
+        if not np.allclose(structure.lattice.matrix, active.lattice.matrix, atol=tol):
+            raise ValueError(
+                "The structure's lattice does not match this cell "
+                f"(supercell_shape {lattice_structure.supercell_shape})."
+            )
+        allowed = order.allowed_species_by_active_site
+        values: list[int | None] = [None] * len(allowed)
+        distances = active.lattice.get_all_distances(structure.frac_coords, active.frac_coords)
+        for atom, site_distances in zip(structure, distances):
+            site = int(np.argmin(site_distances))
+            if site_distances[site] > tol:
+                continue
+            label = species_label(atom.specie)
+            if label not in allowed[site]:
+                raise ValueError(
+                    f"{label} is not allowed on active site {site} (allowed: {list(allowed[site])})"
+                )
+            values[site] = allowed[site].index(label)
+        for site, value in enumerate(values):
+            if value is None:
+                if "X" not in allowed[site]:
+                    raise ValueError(f"Active site {site} has no atom and no vacancy state")
+                values[site] = allowed[site].index("X")
+        return cls(lattice_structure, values)
+
+    @property
+    def species(self) -> list[str]:
+        """Species label on each active site (``"X"`` for a vacancy)."""
+        allowed = self.lattice_structure.active_site_order.allowed_species_by_active_site
+        return [states[value] for states, value in zip(allowed, self.values)]
+
+    def counts(self) -> dict[str, int]:
+        """Number of active sites holding each species, e.g. ``{"Na": 21, "X": 7}``."""
+        return dict(Counter(self.species))
+
+    def as_structure(self) -> Structure:
+        """This configuration as an ordered pymatgen ``Structure`` (vacancies left out).
+
+        Sites are in the order of ``LatticeStructure.as_structure``; the
+        reverse is ``from_structure``.
+        """
+        order = self.lattice_structure.active_site_order
+        structure = order.full_structure()
+        vacancies = []
+        for original, label in zip(order.active_to_original, self.species):
+            if is_vacancy_species(label):
+                vacancies.append(original)
+                continue
+            template_specie = structure[original].specie
+            # Keep the template species (with its oxidation state) for its own label.
+            specie = template_specie if label == species_label(template_specie) else normalize_species(label)
+            structure.replace(original, specie, properties=structure[original].properties)
+        structure.remove_sites(vacancies)
+        return structure
+
+    def as_dict(self) -> dict[str, Any]:
+        """Values and the fingerprint of the lattice's active sites."""
+        return {
+            "@module": self.__class__.__module__,
+            "@class": self.__class__.__name__,
+            "values": list(self.values),
+            "active_site_fingerprint": self.lattice_structure.active_site_order.fingerprint,
+        }
+
+    @classmethod
+    def from_dict(cls, d: Mapping[str, Any], lattice_structure: "LatticeStructure") -> "Occupation":
+        """Restore on ``lattice_structure``, which must have the same active sites."""
+        fingerprint = d.get("active_site_fingerprint")
+        if fingerprint and fingerprint != lattice_structure.active_site_order.fingerprint:
+            raise ValueError("This occupation belongs to a lattice with different active sites")
+        return cls(lattice_structure, d["values"])
+
+    def __len__(self) -> int:
+        return len(self.values)
+
+    def __iter__(self):
+        return iter(self.values)
+
+    def __getitem__(self, index):
+        return self.values[index]
+
+    def __eq__(self, other) -> bool:
+        return (
+            isinstance(other, Occupation)
+            and self.values == other.values
+            and self.lattice_structure.active_site_order.fingerprint
+            == other.lattice_structure.active_site_order.fingerprint
+        )
+
+    def __repr__(self) -> str:
+        counts = ", ".join(f"{label}: {count}" for label, count in sorted(self.counts().items()))
+        return f"Occupation({len(self)} active sites; {counts})"

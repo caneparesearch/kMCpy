@@ -3,32 +3,36 @@
 This module provides tools for generating and matching local atomic environments and events for kinetic Monte Carlo (kMC) simulations, particularly for ionic diffusion in crystalline solids. It includes utilities for neighbor environment matching, event generation, and supercell normalization, with support for structures parsed by pymatgen.
 """
 
+from __future__ import annotations
+
 import logging
 import re
 from collections.abc import Iterable
-from typing import Any, Dict, List, Optional, Tuple
+from typing import TYPE_CHECKING, Any, Dict, List, Mapping, Optional, Sequence, Tuple
 
 import numpy as np
+from pymatgen.util.coord import lattice_points_in_supercell
+from pymatgen.core import Lattice, Structure
+
 from kmcpy.event.base import Event, EventLib
 from kmcpy.io.cif import load_labeled_structure_from_cif
 from kmcpy.structure.active_site_order import ActiveSiteOrder
+from kmcpy.structure.species import SiteMapping, species_label
 from kmcpy.structure.local_lattice_structure import LocalLatticeStructure
 from kmcpy.structure.cluster import Cluster, ClusterMatcher
+
+if TYPE_CHECKING:
+    from kmcpy.structure.lattice_structure import LatticeStructure
 from kmcpy.structure.neighbors import (
     get_cutoff_neighbor_info,
     prepare_cutoff_neighbor_lookup,
 )
 from kmcpy.structure.sites import (
-    build_site_index,
-    make_kmc_supercell,
-    site_index_key,
+    PeriodicSiteLocator,
     structure_from_sites,
 )
 
 logger = logging.getLogger(__name__) 
-
-def print_divider():
-    logger.info("\n\n-------------------------------------------\n\n")
 
 class EventGenerator:
     """
@@ -73,20 +77,8 @@ class EventGenerator:
         return [str(identifier)]
 
     @staticmethod
-    def _mapping_values(value: Any) -> List[str]:
-        if isinstance(value, (list, tuple, set)):
-            return [str(item) for item in value]
-        return [str(value)]
-
-    @classmethod
-    def _mobile_species_from_site_mapping(cls, site_mapping: Dict) -> List[str]:
-        mobile_species = []
-        for species, allowed_species in site_mapping.items():
-            allowed_tokens = {
-                token.upper() for token in cls._mapping_values(allowed_species)
-            }
-            if "X" in allowed_tokens or "VACANCY" in allowed_tokens:
-                mobile_species.append(str(species))
+    def _mobile_species_from_site_mapping(site_mapping: Dict) -> List[str]:
+        mobile_species = SiteMapping(site_mapping).mobile_species()
         if not mobile_species:
             raise ValueError(
                 "Could not infer mobile species from site_mapping. Include a "
@@ -329,12 +321,13 @@ class EventGenerator:
         find_nearest_if_fail: bool = True,
         export_local_env_structure: bool = False,
         supercell_shape: Optional[List[int]] = None,
-        event_file: str = "events.json",
+        event_file: Optional[str] = "events.json",
         mobile_species: Optional[List[str]] = None,
         site_mapping: Optional[Dict] = None,
         local_env_cutoff: Optional[float] = None,
         rtol: Optional[float] = None,
         atol: Optional[float] = None,
+        structure: Optional[Structure] = None,
     ) -> Dict:
         """
         Generate migration events and save as bundled event library.
@@ -350,8 +343,14 @@ class EventGenerator:
         include a vacancy state such as ``"X"``. Label identifiers are only needed
         when the hop endpoints must be restricted to specific crystallographic
         labels, for example ``("Na1", "Na2")``.
+
+        ``structure`` can replace ``structure_file`` with an already loaded
+        structure (its CIF ``label`` site properties are needed for label
+        identifiers; ``convert_to_primitive_cell`` is then ignored). With
+        ``event_file=None`` nothing is written. The generated library is
+        available as ``self.event_lib`` afterwards.
         """
-        import kmcpy
+        from kmcpy.logo import get_logo
 
         (
             site_selection_kind,
@@ -380,10 +379,13 @@ class EventGenerator:
                 "mobile_ion_identifiers must contain two identifiers: (initial, target)."
             )
 
-        logger.info(kmcpy.get_logo())
-        full_primitive_cell = load_labeled_structure_from_cif(
-            structure_file, primitive=convert_to_primitive_cell
-        )
+        logger.info(get_logo())
+        if structure is not None:
+            full_primitive_cell = structure.copy()
+        else:
+            full_primitive_cell = load_labeled_structure_from_cif(
+                structure_file, primitive=convert_to_primitive_cell
+            )
         full_primitive_cell.add_oxidation_state_by_guess()
         primitive_active_site_order = ActiveSiteOrder.from_structure_and_mapping(
             full_primitive_cell, site_mapping
@@ -464,60 +466,53 @@ class EventGenerator:
                 len(migrating_ion_indices),
             )
 
-        supercell = make_kmc_supercell(primitive_cell, supercell_shape)
-        logger.info("supercell is created")
-        logger.info(str(supercell))
-
-        supercell_migrating_ion_indices = find_atom_indices(
-            supercell,
-            site_selection_kind=site_selection_kind,
-            atom_identifier=mobile_ion_identifiers[0],
-        )
-        indices_dict_from_identifier = build_site_index(supercell, skip_check=False)
+        # Broadcast to the supercell by index arithmetic: environments related
+        # by a lattice translation are identical, and a supercell site's
+        # index is (unit-cell site) * (number of cells) + (cell index), the
+        # order of make_kmc_supercell.
+        shape = np.asarray(supercell_shape, dtype=int)
+        scale_matrix = np.diag(shape)
+        cells = [
+            tuple(int(value) for value in np.rint(translation @ scale_matrix).astype(int))
+            for translation in lattice_points_in_supercell(scale_matrix)
+        ]
+        cell_count = len(cells)
+        cell_index = {cell: index for index, cell in enumerate(cells)}
+        cell_array = np.asarray(cells, dtype=int)
 
         events: List[Event] = []
-        for supercell_migrating_ion_index in supercell_migrating_ion_indices:
-            supercell_tuple = supercell[supercell_migrating_ion_index].properties[
-                "supercell"
+        for migrating_ion_index in migrating_ion_indices:
+            neighbors = local_env_info_dict[primitive_cell[migrating_ion_index].properties["local_index"]]
+            neighbor_sites = np.asarray([int(info["site_index"]) for info in neighbors], dtype=int)
+            neighbor_images = np.asarray([info["image"] for info in neighbors], dtype=int).reshape(-1, 3)
+            is_target = [
+                self._is_valid_target_site(primitive_cell[int(site)], site_selection_kind, mobile_ion_identifiers[1])
+                for site in neighbor_sites
             ]
-            local_index_of_this_migrating_ion = supercell[
-                supercell_migrating_ion_index
-            ].properties["local_index"]
-
-            local_env_info: List[int] = []
-            for neighbor_site_in_primitive_cell in local_env_info_dict[
-                local_index_of_this_migrating_ion
-            ]:
-                normalized_supercell_tuple = normalize_supercell_tuple(
-                    site_belongs_to_supercell=supercell_tuple,
-                    image_of_site=neighbor_site_in_primitive_cell["image"],
-                    supercell_shape=supercell_shape,
-                )
-                tuple_key_of_neighbor_site = site_index_key(
-                    local_index=neighbor_site_in_primitive_cell["local_index"],
-                    label=neighbor_site_in_primitive_cell["label"],
-                    supercell=normalized_supercell_tuple,
-                )
-                local_env_info.append(
-                    indices_dict_from_identifier[tuple_key_of_neighbor_site]
-                )
-
-            local_env_indices = tuple(local_env_info)
-            for target_site_index in local_env_info:
-                if self._is_valid_target_site(
-                    supercell[target_site_index],
-                    site_selection_kind,
-                    mobile_ion_identifiers[1],
-                ):
-                    events.append(
-                        Event(
-                            mobile_ion_indices=(
-                                supercell_migrating_ion_index,
-                                target_site_index,
-                            ),
-                            local_env_indices=local_env_indices,
-                        )
+            for cell_number, cell in enumerate(cell_array):
+                start = int(migrating_ion_index) * cell_count + cell_number
+                shifted = np.mod(cell + neighbor_images, shape)
+                local_env_info = [
+                    int(site) * cell_count + cell_index[tuple(int(value) for value in shifted_cell)]
+                    for site, shifted_cell in zip(neighbor_sites, shifted)
+                ]
+                if start in local_env_info or len(set(local_env_info)) != len(local_env_info):
+                    raise ValueError(
+                        f"supercell_shape {tuple(supercell_shape)} is too small for the "
+                        f"local-environment cutoff: the environment of site {start} "
+                        "contains the same supercell site more than once (periodic "
+                        "images of one site, or the site itself). Use a larger "
+                        "supercell_shape or a smaller cutoff."
                     )
+                local_env_indices = tuple(local_env_info)
+                for target_site_index, target in zip(local_env_info, is_target):
+                    if target:
+                        events.append(
+                            Event(
+                                mobile_ion_indices=(start, target_site_index),
+                                local_env_indices=local_env_indices,
+                            )
+                        )
 
         if not events:
             raise ValueError(
@@ -533,9 +528,10 @@ class EventGenerator:
         logger.info("Generating event dependency matrix...")
         event_lib.generate_event_dependencies()
 
-        # Save in bundled format (events + dependencies in single file)
-        logger.info("Saving bundled event library to: %s", event_file)
-        event_lib.to(event_file)
+        if event_file is not None:
+            # Save in bundled format (events + dependencies in single file)
+            logger.info("Saving bundled event library to: %s", event_file)
+            event_lib.to(event_file)
 
         stats = event_lib.get_dependency_statistics()
         logger.info(
@@ -544,6 +540,7 @@ class EventGenerator:
             stats,
         )
 
+        self.event_lib = event_lib
         self.reference_local_env_dict = reference_local_env_dict
         self.local_env_info_dict = local_env_info_dict
         return reference_local_env_dict
@@ -559,11 +556,9 @@ def find_atom_indices(
         structure (Structure): structure object to work on
         site_selection_kind (str, optional): Select from ["species", "label"].
             Defaults to "species".
-        atom_identifier (str, optional): identifier of atom. Defaults to "Li+".
-
-        typical input:
-        site_selection_kind=species, atom_identifier="Li+"
-        site_selection_kind=label, atom_identifier="Li1"
+        atom_identifier (str, optional): identifier of atom, e.g. ``"Li+"`` for
+            ``site_selection_kind="species"`` or ``"Li1"`` for ``"label"``.
+            Defaults to "Li+".
 
     Raises:
         ValueError: site_selection_kind is not recognized.
@@ -631,3 +626,174 @@ def normalize_supercell_tuple(
         supercell.append(additional_input)
 
     return tuple(supercell)
+
+
+class HopEvents:
+    """Event slot: hops of the mobile species to neighboring sites.
+
+    Parameters:
+        cutoff: Local-environment radius in Angstrom, used for every pair of
+            species around the mobile ion.
+        cutoffs: Per-species-pair radii instead of ``cutoff``, e.g.
+            ``{("Na+", "Na+"): 4.0, ("Na+", "Si4+"): 4.0}`` (oxidation states
+            are guessed from the structure).
+        site: CIF label of the site the hops start from, e.g. ``"Na1"``: hops
+            to every neighboring site (within ``cutoff``) that can hold the
+            mobile ion, with the local environment centered on the start site.
+        hop: ``(start, end)`` CIF labels, e.g. ``("Na1", "Na2")``: one event
+            per hop of that kind, with the sites within ``cutoff`` of either
+            end listed in the same order for every hop (see
+            ``LocalLatticeStructure.sites_of``). Without ``site`` or ``hop``,
+            every site of the mobile species can hop.
+        mobile_species: Mobile species; inferred from the site mapping by default.
+        rtol: Relative tolerance for matching local environments.
+        atol: Absolute tolerance for matching local environments.
+    """
+
+    def __init__(
+        self,
+        cutoff: float = 4.0,
+        *,
+        cutoffs: Mapping[tuple[str, str], float] | None = None,
+        site: str | None = None,
+        hop: Sequence[str] | None = None,
+        mobile_species: Sequence[str] | None = None,
+        rtol: float = 0.01,
+        atol: float = 0.01,
+    ) -> None:
+        if site is not None and hop is not None:
+            raise ValueError("Give one of site= or hop=")
+        if hop is not None and len(hop) != 2:
+            raise ValueError(f"hop must be two site labels (start, end); got {hop!r}")
+        self.cutoff = cutoff
+        self.cutoffs = dict(cutoffs) if cutoffs is not None else None
+        self.site = site
+        self.hop = tuple(hop) if hop is not None else None
+        self.mobile_species = list(mobile_species) if mobile_species is not None else None
+        self.rtol = rtol
+        self.atol = atol
+
+    @classmethod
+    def from_dict(cls, data: Mapping[str, Any]) -> "HopEvents":
+        """Build from input-file keys; ``cutoffs`` is a list of ``[a, b, radius]``."""
+        data = dict(data)
+        cutoffs = data.pop("cutoffs", None)
+        if cutoffs is not None and not isinstance(cutoffs, Mapping):
+            cutoffs = {(str(a), str(b)): float(radius) for a, b, radius in cutoffs}
+        return cls(cutoffs=cutoffs, **data)
+
+    def _hop_centered_events(self, lattice_structure: LatticeStructure) -> EventLib:
+        """One event per hop, with the sites around the hop in the reference-hop order.
+
+        The hops are the ``start``-``end`` pairs as long as the reference hop
+        (the first ``start`` site to its nearest ``end`` site). A hop between
+        two sites of the same label is listed once. Only the hops starting in
+        one unit cell are placed with ``LocalLatticeStructure.sites_of``;
+        the others are lattice translations of them.
+        """
+        if self.cutoffs:
+            raise ValueError("hop= takes a single cutoff, not cutoffs=")
+        local = LocalLatticeStructure.from_hop(lattice_structure, self.hop, self.cutoff)
+        order = lattice_structure.active_site_order
+        active = order.active_structure()
+        length = float(np.linalg.norm(local.hop_vector))
+        start_label, end_label = self.hop
+
+        # Each active site as (unit-cell site, cell), and the reverse table.
+        shape = np.asarray(lattice_structure.supercell_shape, dtype=int)
+        scaled = np.asarray(active.frac_coords) * shape
+        cells = np.mod(np.floor(scaled + 1e-6).astype(int), shape)
+        # Sites at the same unit-cell position are the same unit-cell site.
+        unit_cell = Lattice(np.asarray(active.lattice.matrix) / shape[:, None])
+        unit_keys = PeriodicSiteLocator(unit_cell, scaled - cells).representatives().tolist()
+        unit_ids = {key: number for number, key in enumerate(dict.fromkeys(unit_keys))}
+        unit_of = np.asarray([unit_ids[key] for key in unit_keys])
+        index_of = np.full((len(unit_ids), *shape), -1, dtype=int)
+        index_of[unit_of, cells[:, 0], cells[:, 1], cells[:, 2]] = np.arange(len(active))
+
+        # Place the hops that start in cell (0, 0, 0) ...
+        templates = []
+        for start in np.flatnonzero(~cells.any(axis=1)):
+            site = active[int(start)]
+            if site.properties.get("label") != start_label:
+                continue
+            ends = sorted(
+                {
+                    neighbor.index
+                    for neighbor in active.get_neighbors(site, length + self.atol + 1e-6)
+                    if neighbor.properties.get("label") == end_label
+                    and abs(neighbor.nn_distance - length) <= self.atol
+                }
+            )
+            for end in ends:
+                if end == start:
+                    raise ValueError(
+                        f"The cell is too small for hop {self.hop}: a site hops to its own "
+                        "periodic image; use a larger supercell."
+                    )
+                sites = local.sites_of(lattice_structure, int(start), end)
+                hop_sites = np.asarray([int(start), end, *sites])
+                templates.append((unit_of[hop_sites], cells[hop_sites]))
+
+        # ... and translate them to every other cell.
+        event_lib = EventLib()
+        for shift in np.ndindex(*shape):
+            for units, offsets in templates:
+                moved = np.mod(offsets + np.asarray(shift), shape)
+                indices = index_of[units, moved[:, 0], moved[:, 1], moved[:, 2]].tolist()
+                start, end = indices[0], indices[1]
+                if start_label == end_label and end < start:
+                    continue  # already listed from the other end
+                event_lib.add_event(Event(mobile_ion_indices=(start, end), local_env_indices=tuple(indices[2:])))
+        if not event_lib.events:
+            raise ValueError(f"No {start_label}-{end_label} hop found in the cell")
+        event_lib.set_index_metadata(order)
+        event_lib.generate_event_dependencies()
+        logger.info("Generated %d hop-centered events for hop %s", len(event_lib), self.hop)
+        return event_lib
+
+    def generate(self, lattice_structure: LatticeStructure) -> EventLib:
+        if self.hop is not None:
+            return self._hop_centered_events(lattice_structure)
+        identifiers = None
+        if self.site is not None:
+            radius = max(self.cutoffs.values()) if self.cutoffs else self.cutoff
+            targets = hop_target_labels(lattice_structure, self.site, radius)
+            identifiers = (self.site, targets[0] if len(targets) == 1 else targets)
+        generator = EventGenerator()
+        generator.generate_events(
+            structure=lattice_structure.template_structure,
+            site_mapping=lattice_structure.site_mapping,
+            supercell_shape=list(lattice_structure.supercell_shape),
+            local_env_cutoff=None if self.cutoffs else self.cutoff,
+            local_env_cutoff_dict=self.cutoffs,
+            mobile_ion_identifiers=identifiers,
+            mobile_species=self.mobile_species,
+            distance_matrix_rtol=self.rtol,
+            distance_matrix_atol=self.atol,
+            find_nearest_if_fail=False,
+            export_local_env_structure=False,
+            event_file=None,
+        )
+        return generator.event_lib
+
+
+def hop_target_labels(lattice_structure: LatticeStructure, site: str, cutoff: float) -> list[str]:
+    """CIF labels of the sites a ``site``-labelled site can hop to.
+
+    These are the sites within ``cutoff`` of the first ``site`` site that can
+    hold a vacancy (so a mobile ion can move there).
+    """
+    structure = lattice_structure.template_structure
+    start = lattice_structure.site_index(site)
+    targets = {
+        structure[neighbor.index].properties.get("label")
+        for neighbor in structure.get_neighbors(structure[start], cutoff)
+        if any(
+            species_label(specie) == "X"
+            for specie in lattice_structure.allowed_species[neighbor.index] or []
+        )
+    }
+    if not targets:
+        raise ValueError(f"No site within {cutoff} Angstrom of {site!r} can hold a vacancy")
+    return sorted(targets)

@@ -24,7 +24,8 @@ from kmcpy.simulator.property import (
     validate_schedule,
 )
 from kmcpy.simulator.results import format_tracker_summary, write_tracker_results
-from kmcpy.event import INVALID_STATE, event_direction
+from kmcpy.event import event_direction
+from kmcpy.event.hop import INVALID_STATE
 
 if TYPE_CHECKING:
     from kmcpy.simulator.config import Configuration
@@ -94,6 +95,9 @@ class Tracker:
         self.structure = structure
         self.state = initial_state
         self.hop_state_lookup = hop_state_lookup
+        # Fractional coordinates and hop displacements, cached per structure.
+        self._frac_coords_cache: tuple | None = None
+        self._hop_displacement_cache: dict = {}
 
         self._initialize_mobile_ion_tracking(initial_state.occupations)
 
@@ -140,6 +144,7 @@ class Tracker:
                 & (initial_active_occ == mobile_states)
             )
         self.mobile_ion_specie_locations = np.where(mobile_state_mask)[0]
+        self._ion_at_site = None
         self.n_mobile_ion_specie = len(self.mobile_ion_specie_locations)
 
         logger.debug("Initial mobile ion locations = %s", self.mobile_ion_specie_locations)
@@ -375,6 +380,28 @@ class Tracker:
             return float("nan")
         return records[-1].value
 
+    def sampling_schedules(self) -> list[tuple[Optional[int], Optional[float], Optional[float]]]:
+        """``(interval, time_interval, last_trigger_time)`` of everything ``sample_properties`` checks.
+
+        Compiled KMC steps stop at the first step where one of these is due
+        (see ``should_trigger``), so this must follow ``sample_properties``.
+        """
+        schedules = [
+            (self._global_interval, self._global_time_interval, self._last_summary_trigger_time)
+        ]
+        for spec in self._properties.values():
+            if spec.enabled:
+                schedules.append(
+                    (
+                        spec.interval if spec.interval is not None else self._global_interval,
+                        spec.time_interval
+                        if spec.time_interval is not None
+                        else self._global_time_interval,
+                        spec.last_trigger_time,
+                    )
+                )
+        return schedules
+
     def sample_properties(self, step: int, sim_time: float) -> None:
         """Evaluate schedules and execute all attached property callbacks."""
         self._sample_transport_summary(step=step, sim_time=sim_time)
@@ -450,7 +477,7 @@ class Tracker:
         )
 
         mobile_ion_index = self._record_mobile_ion_hop(event, direction)
-        displacement = self._wrapped_hop_displacement(event, direction)
+        displacement = self.hop_displacement(event, direction)
         self.displacement[mobile_ion_index] += displacement
         self.hop_counter[mobile_ion_index] += 1
 
@@ -460,25 +487,74 @@ class Tracker:
         source_site = from_site if direction == 1 else to_site
         destination_site = to_site if direction == 1 else from_site
 
-        matches = np.where(self.mobile_ion_specie_locations == source_site)[0]
-        if len(matches) == 0:
-            raise RuntimeError(
-                "Tracker mobile-ion locations are inconsistent with the "
-                f"accepted event source site {source_site}."
-            )
+        locations = self.mobile_ion_specie_locations
+        ion_at_site = self._ion_at_site_index()
+        mobile_ion_index = int(ion_at_site.get(source_site, -1))
+        if mobile_ion_index < 0 or locations[mobile_ion_index] != source_site:
+            # The locations were changed from outside; rebuild the index.
+            self._ion_at_site = None
+            ion_at_site = self._ion_at_site_index()
+            mobile_ion_index = int(ion_at_site.get(source_site, -1))
+            if mobile_ion_index < 0:
+                raise RuntimeError(
+                    "Tracker mobile-ion locations are inconsistent with the "
+                    f"accepted event source site {source_site}."
+                )
 
-        mobile_ion_index = int(matches[0])
-        self.mobile_ion_specie_locations[mobile_ion_index] = destination_site
+        locations[mobile_ion_index] = destination_site
+        del ion_at_site[source_site]
+        ion_at_site[destination_site] = mobile_ion_index
         return mobile_ion_index
 
-    def _wrapped_hop_displacement(self, event, direction: int) -> np.ndarray:
-        """Return the minimum-image Cartesian displacement for one accepted hop."""
+    def _ion_at_site_index(self) -> dict:
+        """Map each site holding a tracked ion to the ion's row, built on first use.
+
+        Each hop looks up the ion on its source site; a dict avoids scanning
+        all ion locations every step.
+        """
+        ion_at_site = self._ion_at_site
+        if ion_at_site is None:
+            ion_at_site = {}
+            for ion, site in enumerate(self.mobile_ion_specie_locations.tolist()):
+                ion_at_site.setdefault(site, ion)
+            self._ion_at_site = ion_at_site
+        return ion_at_site
+
+    def hop_displacement(self, event, direction: int) -> np.ndarray:
+        """Return the minimum-image Cartesian displacement for one accepted hop.
+
+        The displacement depends only on the hop and its direction, so it is
+        computed once per ``(from_site, to_site, direction)``. Treat the
+        returned array as read-only.
+        """
         from_site, to_site = event.mobile_ion_indices
-        displacement_frac = direction * (
-            self.frac_coords[to_site] - self.frac_coords[from_site]
-        )
-        displacement_frac -= np.round(displacement_frac).astype(int)
-        return np.array(self.latt.get_cartesian_coords(displacement_frac))
+        frac_coords = self._cached_frac_coords()
+        cache = self._hop_displacement_cache
+        key = (from_site, to_site, direction)
+        displacement = cache.get(key)
+        if displacement is None:
+            displacement_frac = direction * (
+                frac_coords[to_site] - frac_coords[from_site]
+            )
+            displacement_frac -= np.round(displacement_frac).astype(int)
+            displacement = np.array(self.latt.get_cartesian_coords(displacement_frac))
+            cache[key] = displacement
+        return displacement
+
+    def _cached_frac_coords(self) -> np.ndarray:
+        """Return fractional coordinates of the (fixed) simulation structure.
+
+        ``Structure.frac_coords`` rebuilds an array over every site on each
+        access, and the tracker reads it for every accepted hop. The cache is
+        rebuilt when ``structure`` is replaced.
+        """
+        structure = self.structure
+        cache = self._frac_coords_cache
+        if cache is None or cache[0] is not structure:
+            cache = (structure, np.asarray(self.frac_coords))
+            self._frac_coords_cache = cache
+            self._hop_displacement_cache = {}
+        return cache[1]
 
     def update_current_pass(self, current_pass: int) -> None:
         """Update current pass index used in logging/output."""
@@ -486,6 +562,9 @@ class Tracker:
 
     def show_current_info(self) -> None:
         """Log current simulation information and latest sampled summary."""
+        if not logger.isEnabledFor(logging.INFO):
+            # Formatting the summary table is costly and runs every pass.
+            return
         if not self.results["time"]:
             logger.info("Pass %d has no sampled properties yet.", self.current_pass)
             return
@@ -524,10 +603,14 @@ class Tracker:
             self.results["correlation_factor"][-1],
         )
 
-    def write_results(self, label: str | None = None) -> None:
-        """Write trajectory arrays, built-in summaries, and custom-property records."""
+    def write_results(self, label: str | None = None, output_dir=None) -> None:
+        """Write trajectory arrays, built-in summaries, and custom-property records.
+
+        Files go to ``output_dir`` (created if needed), or the working directory.
+        """
         write_tracker_results(
             label=label,
+            output_dir=output_dir,
             current_pass=self.current_pass,
             displacement=self.displacement,
             hop_counter=self.hop_counter,

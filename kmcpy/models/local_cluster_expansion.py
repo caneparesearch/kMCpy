@@ -2,284 +2,274 @@
 """
 This module provides classes and functions to build a Local Cluster Expansion (LCE) model for kinetic Monte Carlo (KMC) simulations, particularly for ionic conductors such as NaSICON materials. The main class, `LocalClusterExpansion`, reads a crystal structure file (e.g., CIF format), processes the structure to define a local migration unit, and generates clusters (points, pairs, triplets, quadruplets) within a specified cutoff. The clusters are grouped into orbits based on symmetry, and the resulting model can be serialized to JSON for use in KMC simulations.
 """
-from itertools import combinations, product
-from typing import TYPE_CHECKING, Optional, Sequence
-from pymatgen.core import Structure
 import numpy as np
-import json
-import hashlib
 import logging
 import warnings
-from monty.serialization import loadfn
 from kmcpy.models.base import BaseModel
+from kmcpy.models.local_cluster_space import LocalClusterSpace
 from kmcpy.models.fitting.fitter import LCEFitter
-from kmcpy.models.fitting.registry import register_fitter
-from copy import deepcopy
+from kmcpy.models.lce_kernels import (
+    EMPTY_SITE_BASIS_VALUES,
+    LCEKernelInputs,
+)
 from kmcpy.event import Event
 from kmcpy.simulator.state import State
 from kmcpy.structure.local_lattice_structure import LocalLatticeStructure
-from kmcpy.structure.cluster import Cluster, Orbit
-from kmcpy.structure.local_site_order import (
-    LocalSiteOrder,
-    ordered_site_hash,
-    ordered_site_signature,
-)
-import numba as nb
-
-if TYPE_CHECKING:
-    from kmcpy.simulator.config import Configuration
 
 logger = logging.getLogger(__name__) 
 logging.getLogger('pymatgen').setLevel(logging.WARNING)
 logging.getLogger('numba').setLevel(logging.WARNING)
 
 class LocalClusterExpansion(BaseModel):
+    """Local cluster expansion of a scalar (E_KRA or a site-energy term) around a hop.
+
+    A cluster space (``LocalClusterSpace``: the local sites and their clusters)
+    plus fitted coefficients (``keci``, ``empty_cluster``). Create it from a
+    space, ``LocalClusterExpansion(space)``, with ``build``, or load it
+    with ``from_dict``/``from_file``; then fit it (``fit_data``)
+    or attach coefficients with ``set_parameters``. The space's fields
+    (``orbits``, ``cluster_site_indices``, ...) and methods
+    (``correlations``, ``match_neb_entry``, ...) are also available on the
+    model.
     """
-    LocalClusterExpansion will be initialized with a template structure where all the sites are occupied
-    cutoff_cluster is the cutoff for pairs and triplet
-    cutoff_region is the cutoff for generating local cluster region
-    """
-    def __init__(self):
-        """
-        Initialization of the LocalClusterExpansion object.
-        """
-        self.name = "LocalClusterExpansion"
 
-    def fit(self, *args, **kwargs):
-        """Fit parameters and include this model's local-environment metadata."""
-        orbit_fingerprints = getattr(self, "orbit_fingerprints", None)
-        if orbit_fingerprints is None and hasattr(self, "orbits"):
-            orbit_fingerprints = self.get_orbit_fingerprints()
-        if orbit_fingerprints is not None:
-            kwargs.setdefault("orbit_fingerprints", orbit_fingerprints)
+    # Space methods available on the model (fields are LocalClusterSpace.FIELDS).
+    SPACE_METHODS = frozenset({
+        "validate_reference_lattice_structure", "local_states",
+        "match_neb_entry", "check_cell", "correlations", "features", "fill_correlations",
+        "get_occ_corr_from_structure", "get_corr_from_structure", "build_clusters",
+        "build_orbits", "is_decorated", "flat_cluster_indices", "write_representative_clusters",
+        "n_sites", "n_functions",
+    })
 
-        local_environment_hash = getattr(self, "local_environment_hash", None)
-        if local_environment_hash is not None:
-            kwargs.setdefault("local_environment_hash", str(local_environment_hash))
+    def __init__(self, cluster_space: LocalClusterSpace | None = None, name: str = "LocalClusterExpansion"):
+        super().__init__(name=name)
+        self.name = name
+        self.cluster_space = cluster_space
 
-        return super().fit(*args, **kwargs)
+        # Fitted parameters (from set_parameters()).
+        self.keci: list[float] | None = None
+        self.empty_cluster: float | None = None
+        self.parameter_orbit_fingerprints: list[str] | None = None
+        self.parameter_local_environment_hash: str | None = None
+        self.parameter_local_site_order = None
+        self._parameters = None
 
-    def build(self, local_lattice_structure:LocalLatticeStructure, 
-        cutoff_cluster: list = [6, 6, 6], **kwargs) -> None:
-        """
-        Build the LocalClusterExpansion model from a Structure object.
+        # compute() cache; see _validate_keci_once().
+        self._keci_cache = None
 
-        The local-environment center is already defined by
-        ``local_lattice_structure``. If that center was a structure site, it may
-        be included or excluded according to the local site order. If the center
-        was a fractional-coordinate point, it is only a geometric origin and is
-        not itself an occupation-vector site.
+    def __getattr__(self, name):
+        # Called only for names not found on the model: read them from the space.
+        if name in LocalClusterSpace.FIELDS or name in LocalClusterExpansion.SPACE_METHODS:
+            space = self.__dict__.get("cluster_space")
+            if space is None:
+                if name in LocalClusterSpace.FIELDS:
+                    return None
+                raise AttributeError(f"{name} needs a cluster space; build the model first")
+            return getattr(space, name)
+        raise AttributeError(f"{type(self).__name__!r} object has no attribute {name!r}")
 
-        Args:
-            local_lattice_structure (LocalLatticeStructure): Local environment object containing the structure and center site.
-            cutoff_cluster (list, optional): Cutoff distances for clusters [pair, triplet, quadruplet]. Defaults to [6, 6, 6].
+    def __setattr__(self, name, value):
+        if name in LocalClusterSpace.FIELDS:
+            space = self.__dict__.get("cluster_space")
+            if space is None:
+                space = LocalClusterSpace()
+                object.__setattr__(self, "cluster_space", space)
+            setattr(space, name, value)
+        else:
+            object.__setattr__(self, name, value)
 
-        Notes:
-            If the next-step KMC is not based on the same LCE object generated in this step, be careful with two things:
-            1) The Ekra generated in this step can be transferred to the KMC, provided the orbits are arranged in the same way as here.
-            2) The cluster_site_indices must correspond exactly to the input structure used in the KMC step, which may require reconstruction of an LCE object using the same KMC-input structure.
+    def get_orbit_fingerprints(self) -> list[str]:
+        """Fingerprints of the cluster functions, in correlation-vector order ([] without a space)."""
+        space = self.cluster_space
+        return space.get_orbit_fingerprints() if space is not None else []
+
+    def build(self, local_lattice_structure: LocalLatticeStructure, cutoff_cluster=(6, 6, 6), **kwargs) -> None:
+        """Set up the cluster space on ``local_lattice_structure``.
+
+        ``cutoff_cluster`` is the largest [pair, triplet, quadruplet] size in
+        Angstrom. Same as ``LocalClusterExpansion(LocalClusterSpace.from_local_lattice_structure(...))``.
         """
         logger.info("Initializing LocalClusterExpansion ...")
         self.name = "LocalClusterExpansion"
-        self.local_lattice_structure = local_lattice_structure
-        self.center_site = local_lattice_structure.center_site
-        self.local_env_structure = local_lattice_structure.structure
-        self.basis = local_lattice_structure.basis
-        self.local_site_order = local_lattice_structure.local_site_order
-        self.local_environment_signature = (
-            local_lattice_structure.get_ordered_site_signature()
-        )
-        self.local_environment_hash = local_lattice_structure.get_ordered_site_hash()
-
-        # List all possible point, pair and triplet clusters
-        atom_index_list = np.arange(0, len(local_lattice_structure.structure))
-
-        cluster_indexes = (
-            list(combinations(atom_index_list, 1))
-            + list(combinations(atom_index_list, 2))
-            + list(combinations(atom_index_list, 3))
-            + list(combinations(atom_index_list, 4))
+        self.cluster_space = LocalClusterSpace.from_local_lattice_structure(
+            local_lattice_structure, cutoff_cluster
         )
 
-        logger.info(f"{len(cluster_indexes)} clusters will be generated ...")
+    def initialize_state(
+        self,
+        *,
+        simulation_state=None,
+        event_lib=None,
+        structure=None,
+        config=None,
+        active_site_order=None,
+    ) -> None:
+        """Check that the events have this model's local sites (see ``LocalClusterSpace.check_events``)."""
+        if self.cluster_space is not None:
+            self.cluster_space.check_events(event_lib, active_site_order, name=self.name)
 
-        self.clusters = self.build_clusters(
-            local_lattice_structure.structure, cluster_indexes, [10] + cutoff_cluster
-        )
 
-        self.orbits = self.build_orbits(self.clusters)
-        self._configure_correlation_terms(local_lattice_structure)
-        self.orbit_fingerprints = self.get_orbit_fingerprints()
-        
-                
-        logger.info(
-            "Type\tIndex\tmax_length\tmin_length\tPoint Group\tMultiplicity"
-        )
-        for orbit in self.orbits:
-            orbit.show_representative_cluster()
+    def fit(self, *args, **kwargs):
+        """Fit parameters from fitting files (see ``LCEFitter.fit``).
 
-    @classmethod
-    def from_file(cls, filename: str):
+        Includes this model's local-environment metadata. Returns the
+        parameters without attaching them; see ``fit_data`` for in-memory
+        fitting that also sets them.
         """
-        Load a LocalClusterExpansion object from a serialized file.
-        
+        for key, value in self._fit_metadata().items():
+            kwargs.setdefault(key, value)
+        return LCEFitter().fit(*args, **kwargs)
+
+    def fit_data(
+        self,
+        correlation_matrix,
+        targets,
+        *,
+        alpha: float,
+        weights=None,
+        max_iter: int = 1000000,
+        normalize: bool = True,
+        symmetry: str | None = None,
+    ):
+        """Fit ECIs to target values in memory and attach them to this model.
+
         Args:
-            filename: Path to the JSON file containing the LocalClusterExpansion data
-            
+            correlation_matrix: ``(n_samples, n_features)`` correlation vectors
+                of this model, one row per sample (see ``correlations``).
+            targets: Target values in meV (E_KRA or site-energy differences).
+            alpha: Lasso regularization strength.
+            weights: Optional per-sample weights (default 1).
+            symmetry: For a hop between identical sites: ``"symmetric"``
+                (E_KRA, the same for the reversed hop) or ``"antisymmetric"``
+                (an energy change, opposite for the reversed hop; no constant
+                term). Ties the coefficients of reversed-hop partners.
+
         Returns:
-            LocalClusterExpansion: The loaded LocalClusterExpansion object
+            ``(parameters, predicted, targets)``.
         """
-        return cls.from_dict(loadfn(filename, cls=None))
+        tie = None
+        if symmetry is not None and self.cluster_space is not None and self.cluster_space.hop_swaps:
+            tie = self.cluster_space.tie_matrix(symmetry)
+        parameters, predicted, actual = LCEFitter().fit_arrays(
+            correlation_matrix,
+            targets,
+            weights,
+            alpha=alpha,
+            max_iter=max_iter,
+            normalize=normalize,
+            fit_intercept=not (tie is not None and symmetry == "antisymmetric"),
+            tie_matrix=tie,
+            **self._fit_metadata(),
+        )
+        self.set_parameters(parameters)
+        return parameters, predicted, actual
+
+    def _fit_metadata(self) -> dict:
+        """Orbit fingerprints and local-environment hash recorded with fitted ECIs."""
+        metadata = {}
+        orbit_fingerprints = self.orbit_fingerprints
+        if orbit_fingerprints is None and self.orbits is not None:
+            orbit_fingerprints = self.get_orbit_fingerprints()
+        if orbit_fingerprints is not None:
+            metadata["orbit_fingerprints"] = orbit_fingerprints
+        if self.local_environment_hash is not None:
+            metadata["local_environment_hash"] = str(self.local_environment_hash)
+        return metadata
+
+
+    # Keys written by as_dict(); from_dict() decodes exactly these.
+    PAYLOAD_KEYS = frozenset({
+        "name",
+        "basis",
+        "orbits",
+        "orbit_fingerprints",
+        "cluster_site_indices",
+        "center_site",
+        "migration_unit_structure",
+        "basis_site_state_counts",
+        "correlation_basis_indices",
+        "site_basis_values",
+        "correlation_feature_metadata",
+        "correlation_fingerprints",
+        "local_site_order",
+        "local_environment_signature",
+        "local_environment_hash",
+        "local_allowed_species",
+        "fixed_species",
+        "fixed_offsets",
+        "symmetry_rotations",
+        "reference_lattice",
+        "hop",
+        "hop_vector",
+        "hop_operations",
+        "hop_swaps",
+    })
+    # Older payload keys: renamed, or no longer used by the model.
+    RENAMED_PAYLOAD_KEYS = {"MigrationUnit_structure": "migration_unit_structure"}
+    UNUSED_PAYLOAD_KEYS = frozenset({"clusters", "template_structure"})
+
 
     @classmethod
     def from_dict(cls, data: dict):
-        """
-        Load a LocalClusterExpansion object from a dictionary payload.
+        """Load a LocalClusterExpansion (its cluster space) from a dictionary payload."""
+        data = cls._migrate_payload(data)
+        return cls(LocalClusterSpace.from_dict(data), name=data.get("name") or cls.__name__)
 
-        Args:
-            data: Dictionary containing serialized LocalClusterExpansion data.
+    def as_dict(self):
+        """Dictionary of the model: its name and its cluster space (coefficients are stored separately)."""
+        payload = {
+            "@module": self.__class__.__module__,
+            "@class": self.__class__.__name__,
+            "name": self.name,
+        }
+        space = self.cluster_space.as_dict()
+        payload.update({key: value for key, value in space.items() if not key.startswith("@")})
+        return payload
 
-        Returns:
-            LocalClusterExpansion: The loaded LocalClusterExpansion object
-        """
-        # Create a new instance without calling __init__
-        obj = cls.__new__(cls)
-        
-        # Restore all attributes from the JSON data
+    def __str__(self):
+        """String representation of the LocalClusterExpansion."""
+        space = self.cluster_space
+        lines = [
+            f"LocalClusterExpansion: {self.name}",
+            f"Number of orbits: {len(space.orbits) if space is not None and space.orbits is not None else 0}",
+            f"Local environment sites: {space.n_sites if space is not None else 0}",
+        ]
+        if space is not None and space.center_site is not None:
+            lines.append(
+                f"Center site: {space.center_site.species} at {space.center_site.frac_coords}"
+            )
+        return "\n".join(lines)
+
+    def __repr__(self):
+        """Detailed representation of the LocalClusterExpansion."""
+        space = self.cluster_space
+        orbits = len(space.orbits) if space is not None and space.orbits is not None else 0
+        return f"LocalClusterExpansion(orbits={orbits}, sites={space.n_sites if space is not None else 0})"
+
+    @classmethod
+    def _migrate_payload(cls, data: dict) -> dict:
+        """Rename older payload keys and drop unused ones; warn about unknown keys."""
+        migrated = {}
+        unknown = []
         for key, value in data.items():
-            if key.startswith('@'):
-                # Skip metadata keys
+            key = cls.RENAMED_PAYLOAD_KEYS.get(key, key)
+            if key.startswith("@") or key in cls.UNUSED_PAYLOAD_KEYS:
                 continue
-            elif key == 'orbits':
-                obj.orbits = [Orbit.from_dict(orbit_data) for orbit_data in value]
-            elif key == 'center_site':
-                # Reconstruct center_site from its dict representation
-                from pymatgen.core.sites import PeriodicSite
-                obj.center_site = PeriodicSite.from_dict(value)
-            elif key == 'MigrationUnit_structure' or key == 'migration_unit_structure':
-                # Reconstruct migration unit structure
-                if value.get('@class') == 'Molecule':
-                    from pymatgen.core.structure import Molecule
-                    obj.local_env_structure = Molecule.from_dict(value)
-                else:
-                    from pymatgen.core.structure import Structure
-                    obj.local_env_structure = Structure.from_dict(value)
-            elif key == 'template_structure':
-                # Reconstruct template structure if present
-                from pymatgen.core.structure import Structure
-                obj.template_structure = Structure.from_dict(value)
-            elif key == 'basis':
-                if value is None:
-                    continue
-                from kmcpy.structure.basis import BasisFunction
-
-                obj.basis = BasisFunction.from_dict(value)
-            elif key == 'local_site_order':
-                obj.local_site_order = LocalSiteOrder.resolve(value)
-            else:
-                # For all other attributes, set them directly
-                setattr(obj, key, value)
-        
-        # Convert cluster_site_indices to numba TypedList format if it exists
-        if hasattr(obj, 'cluster_site_indices'):
-            obj.cluster_site_indices = _to_numba_cluster_site_indices(
-                obj.cluster_site_indices
+            if key not in cls.PAYLOAD_KEYS:
+                unknown.append(key)
+                continue
+            migrated[key] = value
+        if unknown:
+            warnings.warn(
+                f"Ignoring unknown LocalClusterExpansion payload keys: {sorted(unknown)}",
+                UserWarning,
+                stacklevel=3,
             )
-        if getattr(obj, "correlation_basis_indices", None) is not None:
-            obj.correlation_basis_indices = _to_numba_cluster_basis_indices(
-                obj.correlation_basis_indices
-            )
-        if getattr(obj, "site_basis_values", None) is not None:
-            obj.site_basis_values = np.asarray(obj.site_basis_values, dtype=float)
+        return migrated
 
-        if not hasattr(obj, "basis"):
-            from kmcpy.structure.basis import ChebyshevBasis
 
-            basis_site_state_counts = getattr(obj, "basis_site_state_counts", None) or [2]
-            max_states = max(2, max(basis_site_state_counts))
-            obj.basis = ChebyshevBasis(max_states=max_states)
 
-        if (
-            getattr(obj.basis, "uses_state_indices", False)
-            and hasattr(obj, "cluster_site_indices")
-            and (
-                getattr(obj, "correlation_basis_indices", None) is None
-                or getattr(obj, "site_basis_values", None) is None
-            )
-        ):
-            raise ValueError(
-                "Chebyshev LocalClusterExpansion model files must include "
-                "correlation_basis_indices and site_basis_values. Regenerate "
-                "or resave the model with the current kMCpy schema."
-            )
-
-        # Minimal JSON payloads may not include `name`; keep serialization robust.
-        if not getattr(obj, "name", None):
-            obj.name = cls.__name__
-
-        if not hasattr(obj, "local_site_order"):
-            obj.local_site_order = LocalSiteOrder.resolve(None)
-        if not hasattr(obj, "local_environment_signature") and hasattr(
-            obj, "local_env_structure"
-        ):
-            obj.local_environment_signature = ordered_site_signature(
-                obj.local_env_structure
-            )
-        if not hasattr(obj, "local_environment_hash") and hasattr(
-            obj, "local_environment_signature"
-        ):
-            obj.local_environment_hash = ordered_site_hash(
-                obj.local_environment_signature
-            )
-
-        if hasattr(obj, "orbits"):
-            stored_orbit_fingerprints = getattr(obj, "orbit_fingerprints", None)
-            if (
-                not hasattr(obj, "correlation_fingerprints")
-                and getattr(obj, "correlation_feature_metadata", None) is not None
-            ):
-                obj.correlation_fingerprints = [
-                    obj._decorated_feature_fingerprint(
-                        obj.orbits[int(metadata["orbit_index"])],
-                        metadata,
-                    )
-                    for metadata in obj.correlation_feature_metadata
-                ]
-            elif (
-                not hasattr(obj, "correlation_fingerprints")
-                and stored_orbit_fingerprints is not None
-                and len(stored_orbit_fingerprints) != len(obj.orbits)
-            ):
-                obj.correlation_fingerprints = [
-                    str(value) for value in stored_orbit_fingerprints
-                ]
-            expected_orbit_fingerprints = obj.get_orbit_fingerprints()
-            if (
-                stored_orbit_fingerprints is not None
-                and list(stored_orbit_fingerprints) != expected_orbit_fingerprints
-            ):
-                raise ValueError(
-                    "Serialized LocalClusterExpansion orbit_fingerprints do not "
-                    "match reconstructed correlation features."
-                )
-            obj.orbit_fingerprints = expected_orbit_fingerprints
-        
-        return obj
-
-    @staticmethod
-    def _iter_cluster_site_indices(cluster_site_indices):
-        for orbit in cluster_site_indices:
-            for cluster in orbit:
-                for site_idx in cluster:
-                    yield int(site_idx)
-
-    def get_orbit_fingerprints(self) -> list[str]:
-        """Return orbit fingerprints in the same order as the correlation vector."""
-        if hasattr(self, "correlation_fingerprints"):
-            return [str(value) for value in self.correlation_fingerprints]
-        if not hasattr(self, "orbits"):
-            return []
-        return [orbit.fingerprint for orbit in self.orbits]
 
     def _validate_parameter_orbits(
         self,
@@ -304,7 +294,7 @@ class LocalClusterExpansion(BaseModel):
                 stacklevel=3,
             )
 
-        expected_local_environment_hash = getattr(self, "local_environment_hash", None)
+        expected_local_environment_hash = self.local_environment_hash
         if expected_local_environment_hash and local_environment_hash is None:
             warnings.warn(
                 "Parameter payload is missing local_environment_hash; keci "
@@ -339,283 +329,23 @@ class LocalClusterExpansion(BaseModel):
                 )
         return keci_values
 
-    def validate_reference_lattice_structure(
-        self,
-        reference_local_lattice_structure: LocalLatticeStructure,
-    ) -> None:
-        """
-        Validate that a reference local lattice has the same site order as the model.
 
-        Args:
-            reference_local_lattice_structure: Reference used to map structures
-                into occupation vectors.
 
-        Raises:
-            ValueError: If the reference order is incompatible with this model.
-        """
-        if not hasattr(self, "cluster_site_indices"):
-            raise ValueError("LocalClusterExpansion model must define cluster_site_indices.")
 
-        model_hash = getattr(self, "local_environment_hash", None)
-        if model_hash and hasattr(reference_local_lattice_structure, "get_ordered_site_hash"):
-            reference_hash = reference_local_lattice_structure.get_ordered_site_hash()
-            if reference_hash != model_hash:
-                raise ValueError(
-                    "Reference LocalLatticeStructure order does not match "
-                    "the LocalClusterExpansion model."
-                )
 
-        cluster_site_indices = list(
-            self._iter_cluster_site_indices(self.cluster_site_indices)
-        )
-        if cluster_site_indices and (
-            min(cluster_site_indices) < 0
-            or max(cluster_site_indices) >= len(reference_local_lattice_structure.site_indices)
-        ):
-            raise ValueError(
-                "LocalClusterExpansion cluster_site_indices are incompatible "
-                "with the reference LocalLatticeStructure site order."
-            )
 
-    def get_occ_corr_from_structure(
-        self,
-        structure: Structure,
-        reference_local_lattice_structure: Optional[LocalLatticeStructure] = None,
-        exclude_species: Optional[Sequence[str]] = None,
-        tol=1e-2,
-        angle_tol=5,
-    ):
-        """
-        Compute occupation and correlation vectors from a structure.
 
-        Args:
-            structure: Structure to featurize.
-            reference_local_lattice_structure: Reference local lattice used to
-                map structure sites into the model's local site order. If omitted,
-                the model must carry ``local_lattice_structure`` from ``build``.
-            exclude_species: Removed argument; use site_mapping fixed sites.
-            tol: Structure matching tolerance.
-            angle_tol: Structure matching angle tolerance.
 
-        Returns:
-            tuple: ``(occupation, correlation)``.
-        """
-        reference = reference_local_lattice_structure or getattr(
-            self, "local_lattice_structure", None
-        )
-        if reference is None:
-            raise ValueError(
-                "Cannot compute correlation from structure without a reference "
-                "LocalLatticeStructure. Pass reference_local_lattice_structure "
-                "or build the model in memory first."
-            )
 
-        self.validate_reference_lattice_structure(reference)
 
-        if exclude_species is not None:
-            raise ValueError(
-                "exclude_species is no longer supported; encode fixed sites in "
-                "site_mapping with a single allowed species."
-            )
-
-        structure_for_occ = structure.copy()
-        active_site_order = getattr(reference, "active_site_order", None)
-        if active_site_order is not None:
-            structure_for_occ = active_site_order.filter_active_structure(
-                structure_for_occ, tol=tol
-            )
-        structure_for_occ.remove_oxidation_states()
-
-        occ = reference.get_occ_from_structure(
-            structure_for_occ,
-            tol=tol,
-            angle_tol=angle_tol,
-        )
-        local_occ = occ[reference.site_indices]
-        corr = np.empty(shape=len(self.cluster_site_indices))
-        self._calculate_correlation(corr, local_occ.data)
-        return occ, corr
-
-    def get_corr_from_structure(
-        self,
-        structure: Structure,
-        reference_local_lattice_structure: Optional[LocalLatticeStructure] = None,
-        exclude_species: Optional[Sequence[str]] = None,
-        tol=1e-2,
-        angle_tol=5,
-    ):
-        '''get_corr_from_structure() returns a correlation numpy array.
-        '''
-        _, corr = self.get_occ_corr_from_structure(
-            structure,
-            reference_local_lattice_structure=reference_local_lattice_structure,
-            exclude_species=exclude_species,
-            tol=tol,
-            angle_tol=angle_tol,
-        )
-        return corr
     
-    def build_clusters(self, local_env_structure, indexes, cutoff):  # return a list of Cluster
-        clusters = []
-        logger.info("\nGenerating possible clusters within this migration unit...")
-        logger.info(
-            "Cutoffs: pair = %s Angst, triplet = %s Angst, quadruplet = %s Angst",
-            cutoff[1],
-            cutoff[2],
-            cutoff[3],
-        )
-        for site_indices in indexes:
-            sites = [local_env_structure[s] for s in site_indices]
-            cluster = Cluster(site_indices, sites, analyze_symmetry=True)
-            if cluster.max_length < cutoff[len(cluster.site_indices) - 1]:
-                clusters.append(cluster)
-        return clusters
 
-    def build_orbits(self, clusters):
-        """
-        return a list of Orbit
 
-        For each orbit, loop over clusters
-            for each cluster, check if this cluster exists in this orbit
-                if not, attach the cluster to orbit
-                else,
-        """
-        orbit_clusters = []
-        grouped_clusters = []
-        for i in clusters:
-            if i not in orbit_clusters:
-                orbit_clusters.append(i)
-                grouped_clusters.append([i])
-            else:
-                grouped_clusters[orbit_clusters.index(i)].append(i)
-        orbits = []
-        for i in grouped_clusters:
-            orbit = Orbit()
-            for cl in i:
-                orbit.attach_cluster(cl)
-            orbits.append(orbit)
-        return orbits
 
-    def _configure_correlation_terms(
-        self,
-        local_lattice_structure: LocalLatticeStructure,
-    ) -> None:
-        """Configure correlation-vector terms for the selected site basis."""
-        local_site_indices = [int(index) for index in local_lattice_structure.site_indices]
-        self.basis_site_state_counts = [
-            len(local_lattice_structure.allowed_species[site_index])
-            for site_index in local_site_indices
-        ]
 
-        if not getattr(self.basis, "uses_state_indices", False):
-            self.cluster_site_indices = _to_numba_cluster_site_indices(
-                [
-                    [cluster.site_indices for cluster in orbit.clusters]
-                    for orbit in self.orbits
-                ]
-            )
-            self.correlation_basis_indices = None
-            self.site_basis_values = None
-            self.correlation_feature_metadata = None
-            self.correlation_fingerprints = [orbit.fingerprint for orbit in self.orbits]
-            return
 
-        self.site_basis_values = self._build_site_basis_values(
-            self.basis_site_state_counts
-        )
-        cluster_site_indices = []
-        cluster_basis_indices = []
-        feature_metadata = []
-        feature_fingerprints = []
 
-        for orbit_index, orbit in enumerate(self.orbits):
-            representative = orbit.clusters[0]
-            site_count = len(representative.site_indices)
-            basis_counts = []
-            for position in range(site_count):
-                counts_for_position = [
-                    self.basis.num_site_basis_functions(
-                        self.basis_site_state_counts[int(cluster.site_indices[position])]
-                    )
-                    for cluster in orbit.clusters
-                ]
-                basis_counts.append(min(counts_for_position))
 
-            for decoration in product(*(range(count) for count in basis_counts)):
-                decoration = tuple(int(index) for index in decoration)
-                cluster_site_indices.append(
-                    [cluster.site_indices for cluster in orbit.clusters]
-                )
-                cluster_basis_indices.append(
-                    [decoration for _cluster in orbit.clusters]
-                )
-                site_state_counts = [
-                    self.basis_site_state_counts[int(site_index)]
-                    for site_index in representative.site_indices
-                ]
-                metadata = {
-                    "orbit_index": int(orbit_index),
-                    "basis_indices": list(decoration),
-                    "site_state_counts": site_state_counts,
-                }
-                feature_metadata.append(metadata)
-                feature_fingerprints.append(
-                    self._decorated_feature_fingerprint(orbit, metadata)
-                )
-
-        self.cluster_site_indices = _to_numba_cluster_site_indices(cluster_site_indices)
-        self.correlation_basis_indices = _to_numba_cluster_basis_indices(
-            cluster_basis_indices
-        )
-        self.correlation_feature_metadata = feature_metadata
-        self.correlation_fingerprints = feature_fingerprints
-
-    def _build_site_basis_values(self, site_state_counts: Sequence[int]) -> np.ndarray:
-        """Return padded per-local-site basis lookup values."""
-        max_states = max(int(count) for count in site_state_counts)
-        max_basis_count = max(
-            self.basis.num_site_basis_functions(int(count))
-            for count in site_state_counts
-        )
-        values = np.zeros(
-            (len(site_state_counts), max_states, max_basis_count),
-            dtype=float,
-        )
-        for site_index, n_states in enumerate(site_state_counts):
-            site_values = self.basis.site_basis_values(int(n_states))
-            values[
-                site_index,
-                : site_values.shape[0],
-                : site_values.shape[1],
-            ] = site_values
-        return values
-
-    @staticmethod
-    def _decorated_feature_fingerprint(orbit: Orbit, metadata: dict) -> str:
-        """Return a stable fingerprint for a decorated orbit feature."""
-        payload = {
-            "orbit_fingerprint": orbit.fingerprint,
-            "basis_indices": metadata["basis_indices"],
-            "site_state_counts": metadata["site_state_counts"],
-        }
-        encoded = json.dumps(payload, sort_keys=True, separators=(",", ":"))
-        return hashlib.sha256(encoded.encode("utf-8")).hexdigest()
-
-    def _calculate_correlation(self, corr: np.ndarray, occupation: np.ndarray) -> None:
-        """Fill a correlation vector for an occupation array."""
-        if (
-            getattr(self, "correlation_basis_indices", None) is not None
-            and getattr(self, "site_basis_values", None) is not None
-        ):
-            _calc_corr_decorated(
-                corr,
-                occupation.astype(np.int64),
-                self.cluster_site_indices,
-                self.correlation_basis_indices,
-                self.site_basis_values,
-            )
-        else:
-            _calc_corr(corr, occupation, self.cluster_site_indices)
 
     def compute(self, simulation_state:State, event:Event):
         """
@@ -634,35 +364,92 @@ class LocalClusterExpansion(BaseModel):
         Returns:
             float: The fitted scalar value
         """
-        # Check if parameters are stored
-        if not hasattr(self, 'keci') or not hasattr(self, 'empty_cluster'):
+        if not self.has_parameters():
             raise ValueError("No stored parameters found. Call set_parameters() or load_parameters_from_file() first.")
-        self.keci = self._validate_parameter_orbits(
-            self.keci,
-            getattr(self, "parameter_orbit_fingerprints", None),
-            getattr(self, "parameter_local_environment_hash", None),
-        )
-            
+        correlation_count = self._validate_keci_once()
+
         if simulation_state is None:
             raise ValueError("simulation_state is required")
 
-        occupations = np.array(simulation_state.occupations)
-            
         # Require event for local environment determination
         if event is None:
             raise ValueError("Event object is required for LocalClusterExpansion.compute() to determine local environment")
-            
+
         # Initialize correlation array using stored cluster_site_indices
-        corr = np.empty(shape=len(self.cluster_site_indices))
-        
-        # Extract local occupation using event's local environment indices
-        occ_sublat = deepcopy(occupations[list(event.local_env_indices)])
-            
-        self._calculate_correlation(corr, occ_sublat)
-        
+        corr = np.empty(shape=correlation_count)
+
+        # Gather only the local-environment occupations; copying the full
+        # occupation vector here would make every rate evaluation O(N_sites).
+        occupations = simulation_state.occupations
+        occ_sublat = np.array(
+            [occupations[site_index] for site_index in event.local_env_indices]
+        )
+
+        self.cluster_space.fill_correlations(corr, occ_sublat)
+
         # Compute energy using stored parameters
         result = np.inner(corr, self.keci) + self.empty_cluster
         return result
+
+    def _validate_keci_once(self) -> int:
+        """Validate ``keci`` and return the correlation-vector length.
+
+        ``compute`` runs for every dependent event on every KMC step, so the
+        orbit-order validation is only repeated when ``keci``, its parameter
+        metadata, or ``cluster_site_indices`` are reassigned.
+        """
+        orbit_fingerprints = self.parameter_orbit_fingerprints
+        local_environment_hash = self.parameter_local_environment_hash
+        cluster_site_indices = self.cluster_space.cluster_site_indices
+        cache = self._keci_cache
+        if (
+            cache is not None
+            and cache[0] is self.keci
+            and cache[1] is orbit_fingerprints
+            and cache[2] == local_environment_hash
+            and cache[3] is cluster_site_indices
+        ):
+            return cache[4]
+
+        self.keci = self._validate_parameter_orbits(
+            self.keci,
+            orbit_fingerprints,
+            local_environment_hash,
+        )
+        correlation_count = len(cluster_site_indices)
+        self._keci_cache = (
+            self.keci,
+            orbit_fingerprints,
+            local_environment_hash,
+            cluster_site_indices,
+            correlation_count,
+        )
+        return correlation_count
+
+    def kernel_inputs(self) -> LCEKernelInputs:
+        """Return this model's validated parameters as arrays for batch kernels."""
+        correlation_count = self._validate_keci_once()
+        space = self.cluster_space
+        decorated = space.is_decorated()
+        orbit_offsets, cluster_offsets, sites, basis = space.flat_cluster_indices(
+            space.correlation_basis_indices if decorated else None
+        )
+        site_basis_values = space.site_basis_values if decorated else EMPTY_SITE_BASIS_VALUES
+        return LCEKernelInputs(
+            decorated,
+            correlation_count,
+            orbit_offsets,
+            cluster_offsets,
+            sites,
+            basis,
+            np.asarray(site_basis_values, dtype=np.float64),
+            np.asarray(self.keci, dtype=np.float64),
+            float(self.empty_cluster),
+        )
+
+    def has_parameters(self) -> bool:
+        """Return whether fitted ``keci`` and ``empty_cluster`` are set."""
+        return self.keci is not None and self.empty_cluster is not None
 
     def set_parameters(self, parameters):
         """
@@ -702,7 +489,7 @@ class LocalClusterExpansion(BaseModel):
         self.parameter_local_environment_hash = (
             str(local_environment_hash)
             if local_environment_hash is not None
-            else getattr(self, "local_environment_hash", None)
+            else self.local_environment_hash
         )
         self.parameter_local_site_order = local_site_order
         self._parameters = parameters
@@ -721,155 +508,16 @@ class LocalClusterExpansion(BaseModel):
         parameters = LCEModelParameters.from_file(filename)
         self.set_parameters(parameters)
 
-    def write_representative_clusters(self, filename='representative_clusters.txt'):
-        """
-        Write representative clusters to a text file.
-        
-        Args:
-            filename: Name of the output file
-        """
-        with open(filename, 'w') as f:
-            f.write("Representative Clusters for LocalClusterExpansion\n")
-            f.write("=" * 50 + "\n\n")
-            f.write("Type\tIndex\tmax_length\tmin_length\tPoint Group\tMultiplicity\n")
-            for i, orbit in enumerate(self.orbits):
-                cluster = orbit.clusters[0]  # representative cluster
-                f.write(f"{cluster.type}\t{i}\t{cluster.max_length:.3f}\t{cluster.min_length:.3f}\t{cluster.sym}\t{orbit.multiplicity}\n")
-        logger.info(f"Representative clusters written to {filename}")
     
-    def __str__(self):
-        """String representation of the LocalClusterExpansion."""
-        lines = [
-            f"LocalClusterExpansion: {self.name}",
-            f"Number of orbits: {len(self.orbits)}",
-            f"Local environment sites: {len(self.local_env_structure)}",
-            f"Center site: {self.center_site.species} at {self.center_site.frac_coords}"
-        ]
-        return "\n".join(lines)
+
+
+
     
-    def __repr__(self):
-        """Detailed representation of the LocalClusterExpansion."""
-        return f"LocalClusterExpansion(orbits={len(self.orbits)}, sites={len(self.local_env_structure)})"
-    
-    def as_dict(self):
-        """
-        Return a dictionary representation of the LocalClusterExpansion.
-        """
-        cluster_site_indices = []
-        if hasattr(self, "cluster_site_indices"):
-            # Normalize possible numba TypedList payloads to plain nested Python lists.
-            cluster_site_indices = [
-                [[int(site_idx) for site_idx in cluster] for cluster in orbit]
-                for orbit in self.cluster_site_indices
-            ]
-        correlation_basis_indices = None
-        if getattr(self, "correlation_basis_indices", None) is not None:
-            correlation_basis_indices = [
-                [[int(index) for index in cluster] for cluster in feature]
-                for feature in self.correlation_basis_indices
-            ]
-
-        payload = {
-            "@module": self.__class__.__module__,
-            "@class": self.__class__.__name__,
-            "name": self.name,
-            "basis": self.basis.as_dict() if hasattr(self.basis, "as_dict") else None,
-            "orbits": [orbit.as_dict() for orbit in self.orbits],
-            "orbit_fingerprints": self.get_orbit_fingerprints(),
-            "cluster_site_indices": cluster_site_indices,
-            "center_site": self.center_site.as_dict(),
-            "migration_unit_structure": self.local_env_structure.as_dict()
-        }
-        if hasattr(self, "basis_site_state_counts"):
-            payload["basis_site_state_counts"] = [
-                int(count) for count in self.basis_site_state_counts
-            ]
-        if correlation_basis_indices is not None:
-            payload["correlation_basis_indices"] = correlation_basis_indices
-        if getattr(self, "site_basis_values", None) is not None:
-            payload["site_basis_values"] = self.site_basis_values.tolist()
-        if getattr(self, "correlation_feature_metadata", None) is not None:
-            payload["correlation_feature_metadata"] = self.correlation_feature_metadata
-        if hasattr(self, "local_site_order"):
-            payload["local_site_order"] = self.local_site_order.as_dict()
-        if hasattr(self, "local_environment_signature"):
-            payload["local_environment_signature"] = self.local_environment_signature
-        if hasattr(self, "local_environment_hash"):
-            payload["local_environment_hash"] = self.local_environment_hash
-        return payload
 
 
-register_fitter(LocalClusterExpansion, LCEFitter)
-
-def _to_numba_cluster_site_indices(cluster_site_indices):
-    """Convert nested cluster site indices into numba typed lists."""
-    from numba.typed import List
-
-    return List(
-        [
-            List([List([int(site_idx) for site_idx in cluster]) for cluster in orbit])
-            for orbit in cluster_site_indices
-        ]
-    )
 
 
-def _to_numba_cluster_basis_indices(cluster_basis_indices):
-    """Convert nested cluster basis-function indices into numba typed lists."""
-    from numba.typed import List
-
-    return List(
-        [
-            List([List([int(basis_idx) for basis_idx in cluster]) for cluster in feature])
-            for feature in cluster_basis_indices
-        ]
-    )
 
 
-@nb.njit
-def _calc_corr(corr, occ_latt, cluster_site_indices):
-    """
-    Calculate correlation function for cluster expansion.
-    
-    Args:
-        corr: Output correlation array
-        occ_latt: Occupation array for the lattice
-        cluster_site_indices: Nested list structure [orbit][cluster][site]
-    """
-    i = 0
-    for sublat_ind_orbit in cluster_site_indices: # loop through orbits
-        corr[i] = 0
-        for sublat_ind_cluster in sublat_ind_orbit: # loop through clusters in the orbit
-            corr_cluster = 1
-            for occ_site in sublat_ind_cluster:
-                corr_cluster *= occ_latt[occ_site]
-            corr[i] += corr_cluster
-        i += 1
 
 
-@nb.njit
-def _calc_corr_decorated(
-    corr,
-    occ_latt,
-    cluster_site_indices,
-    cluster_basis_indices,
-    site_basis_values,
-):
-    """
-    Calculate decorated multicomponent correlation functions.
-
-    ``occ_latt`` stores species-state indices. ``site_basis_values`` maps
-    ``[local_site, state_index, basis_index]`` to the scalar basis value.
-    """
-    i = 0
-    for sublat_ind_orbit in cluster_site_indices:
-        corr[i] = 0.0
-        basis_ind_orbit = cluster_basis_indices[i]
-        for cluster_index, sublat_ind_cluster in enumerate(sublat_ind_orbit):
-            corr_cluster = 1.0
-            basis_ind_cluster = basis_ind_orbit[cluster_index]
-            for site_position, occ_site in enumerate(sublat_ind_cluster):
-                state_index = int(occ_latt[occ_site])
-                basis_index = int(basis_ind_cluster[site_position])
-                corr_cluster *= site_basis_values[occ_site, state_index, basis_index]
-            corr[i] += corr_cluster
-        i += 1

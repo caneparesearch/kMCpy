@@ -23,7 +23,7 @@ building models or connecting external codes.
 In code:
 
 ```python
-from kmcpy import Configuration
+from kmcpy.simulator import Configuration
 
 print(Configuration.field_units())
 print(tracker.result_units)
@@ -31,14 +31,14 @@ print(tracker.result_units)
 
 ## Model Units
 
-[`LocalBarrierModel`](../modules/local_barrier_model.rst) barriers are in meV.
+[`LocalBarrierModel`][kmcpy.models.local_barrier_model.LocalBarrierModel] barriers are in meV.
 
-[`LocalClusterExpansion`](../modules/local_cluster_expansion.rst) fitted targets
+[`LocalClusterExpansion`][kmcpy.models.local_cluster_expansion.LocalClusterExpansion] fitted targets
 are in meV. If the LCE is used as a `kra_model`, the fitted target is `E_KRA`.
 If it is used as a `site_model`, the fitted target is the site-energy-difference
 contribution expected by the composite model.
 
-[`SiteEnergyModel`](../modules/site_energy.rst) can accept external values in
+[`SiteEnergyModel`][kmcpy.models.site_energy.SiteEnergyModel] can accept external values in
 `eV` or `meV` through its `units` argument and converts them to meV for kMCpy.
 
 ## Differences From Other Codes

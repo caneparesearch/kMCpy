@@ -2,26 +2,47 @@
 import ast
 import os
 import numpy as np
+from pymatgen.core import Structure
 
 try:
     from gooey import Gooey, GooeyParser
     HAS_GOOEY = True
 except ImportError:
+    # main() requires Gooey; this no-op decorator only keeps the module importable.
     HAS_GOOEY = False
-    # Create dummy decorators for when gooey is not available
+
     def Gooey(*args, **kwargs):
         def decorator(func):
             return func
         return decorator
-    
-    import argparse
-    GooeyParser = argparse.ArgumentParser
 
 from kmcpy.simulator.kmc import KMC
 from kmcpy.simulator.config import Configuration
 from kmcpy.event.generators import EventGenerator
+from kmcpy.io.cif import load_labeled_structure_from_cif
 from kmcpy.models.local_cluster_expansion import LocalClusterExpansion
+from kmcpy.structure.local_lattice_structure import LocalLatticeStructure
 import kmcpy._version
+
+
+def _resolve_center_index(structure: Structure, identifier) -> int:
+    """Resolve a GUI center identifier to a primitive-template site index."""
+    try:
+        return int(identifier)
+    except (TypeError, ValueError):
+        pass
+
+    identifier = str(identifier)
+    for index, site in enumerate(structure):
+        if site.properties.get("label") == identifier:
+            return index
+        if str(site.specie) == identifier or site.species_string == identifier:
+            return index
+
+    raise ValueError(
+        "Could not resolve local-environment center "
+        f"{identifier!r}. Use a site index, CIF label, or species string."
+    )
 
 @Gooey(optional_cols=2, program_name="kMCpy GUI", default_size=(1024, 768))
 def main():
@@ -158,16 +179,16 @@ def main():
     kmc_parser.add_argument(
         "fitting_results_site", default="./input/fitting_results_site.json", type=str
     )
-    kmc_parser.add_argument("lce_fname", default="./input/lce.json", type=str)
+    kmc_parser.add_argument("model_file", default="./input/lce.json", type=str)
     kmc_parser.add_argument("lce_site_fname", default="./input/lce_site.json", type=str)
     kmc_parser.add_argument(
-        "prim_fname",
+        "structure_file",
         default="./input/EntryWithCollCode15546_Na4Zr2Si3O12_573K.cif",
         type=str,
     )
-    kmc_parser.add_argument("event_fname", default="./input/events.json", type=str)
+    kmc_parser.add_argument("event_file", default="./input/events.json", type=str)
     kmc_parser.add_argument(
-        "initial_state", default="./input/initial_state.json", type=str
+        "initial_state_file", default="./input/initial_state.json", type=str
     )
 
     # cell
@@ -179,10 +200,10 @@ def main():
 
     # simulation condition
     kmc_parser.add_argument("attempt_frequency", default=5000000000000, type=float)
-    kmc_parser.add_argument("kmc_pass", default=100, type=int)
-    kmc_parser.add_argument("T", default=298, type=int)
-    kmc_parser.add_argument("q", default=1.0, type=float)
-    kmc_parser.add_argument("elem_hop_distance", default=3.47782, type=float)
+    kmc_parser.add_argument("kmc_passes", default=100, type=int)
+    kmc_parser.add_argument("temperature", default=298, type=int)
+    kmc_parser.add_argument("mobile_ion_charge", default=1.0, type=float)
+    kmc_parser.add_argument("elementary_hop_distance", default=3.47782, type=float)
     kmc_parser.add_argument("dimension", default=3, type=int)
 
     # random
@@ -191,7 +212,7 @@ def main():
     # no need to change?
     kmc_parser.add_argument("--structure_idx", default=1, type=int)
     kmc_parser.add_argument("--comp", default=1, type=int)
-    kmc_parser.add_argument("equilibriation_pass", default=1, type=int)
+    kmc_parser.add_argument("equilibration_passes", default=1, type=int)
 
     args = parser.parse_args()
 
@@ -209,11 +230,26 @@ def main():
             int(args.cutoff_for_quadruplet_cluster),
         ]
         print((vars(args)))
+        template_structure = load_labeled_structure_from_cif(
+            args.prim_cif_name,
+            primitive=args.convert_to_primitive_cell,
+        )
+        center = _resolve_center_index(
+            template_structure,
+            args.mobile_ion_specie_identifier,
+        )
+        local_lattice_structure = LocalLatticeStructure(
+            template_structure=template_structure,
+            center=center,
+            cutoff=float(args.cutoff_region),
+            site_mapping=args.site_mapping,
+            basis_type="chebyshev",
+            is_write_basis=args.is_write_basis,
+        )
         a = LocalClusterExpansion()
-        a.initialization(
+        a.build(
+            local_lattice_structure=local_lattice_structure,
             cutoff_cluster=cutoff_cluster,
-            template_cif_fname=args.prim_cif_name,
-            **vars(args)
         )
         a.to(args.local_cluster_expansion_json)
 
@@ -272,18 +308,7 @@ def main():
         os.chdir(args.work_dir)
         print(vars(args))
 
-        # Convert GUI args to Configuration using modern parameter names.
-        legacy_mapping = {
-            "lce_fname": "model_file",
-            "prim_fname": "structure_file",
-            "event_fname": "event_file",
-            "initial_state": "initial_state_file",
-            "kmc_pass": "kmc_passes",
-            "T": "temperature",
-            "q": "mobile_ion_charge",
-            "elem_hop_distance": "elementary_hop_distance",
-            "equilibriation_pass": "equilibration_passes",
-        }
+        # The KMCSimulation options are named after Configuration fields.
         valid_config_keys = {
             "structure_file",
             "supercell_shape",
@@ -308,9 +333,8 @@ def main():
 
         config_params = {}
         for key, value in vars(args).items():
-            mapped_key = legacy_mapping.get(key, key)
-            if mapped_key in valid_config_keys and value is not None:
-                config_params[mapped_key] = value
+            if key in valid_config_keys and value is not None:
+                config_params[key] = value
 
         config = Configuration(**config_params)
         kmc = KMC.from_config(config)
@@ -319,7 +343,6 @@ def main():
         kmc.run()
 
     if args.command == "fitLCEmodel":
-        from kmcpy.models.local_cluster_expansion import LocalClusterExpansion
 
         os.chdir(args.work_dir)
         _, y_pred, y_true = LocalClusterExpansion().fit(

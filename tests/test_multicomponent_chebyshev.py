@@ -2,10 +2,10 @@ import numpy as np
 from pymatgen.core import Lattice, Structure
 
 from kmcpy.models.local_cluster_expansion import LocalClusterExpansion
-from kmcpy.structure.basis import ChebyshevBasis, Occupation
+from kmcpy.structure.basis import ChebyshevBasis, BasisOccupation
 from kmcpy.structure.lattice_structure import LatticeStructure
 from kmcpy.structure.local_lattice_structure import LocalLatticeStructure
-from kmcpy.structure import enumerate_local_environments
+from kmcpy.structure import LocalEnvironmentEnumerator
 
 
 def test_chebyshev_basis_uses_q_minus_one_functions_for_multicomponent_sites():
@@ -65,8 +65,7 @@ def test_local_environment_enumeration_allows_more_than_two_species():
         site_mapping={"Na": ["Na", "X"], "Si": ["Si", "P", "Ge"]},
     )
 
-    results = enumerate_local_environments(
-        model,
+    results = LocalEnvironmentEnumerator(model).enumerate(
         center=0,
         cutoff=2.0,
         variable_species=["Si", "P", "Ge"],
@@ -115,8 +114,8 @@ def test_lce_expands_multicomponent_chebyshev_decorated_features():
     payload = model.as_dict()
     reloaded = LocalClusterExpansion.from_dict(payload)
     reloaded_corr = np.empty(len(reloaded.cluster_site_indices))
-    reloaded._calculate_correlation(
+    reloaded.cluster_space.fill_correlations(
         reloaded_corr,
-        Occupation([0, 2], basis=reloaded.basis, validate=False).data,
+        BasisOccupation([0, 2], basis=reloaded.basis, validate=False).data,
     )
     np.testing.assert_allclose(reloaded_corr, corr)

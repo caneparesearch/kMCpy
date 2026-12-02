@@ -7,12 +7,9 @@ The Event class focuses purely on defining which sites are involved in the hop a
 the local environment indices. All energy calculations are now handled by the model classes.
 """
 
-import numpy as np
-import numba as nb
 from monty.serialization import dumpfn, loadfn
 import logging
 from abc import ABC
-from numba.typed import List
 from dataclasses import dataclass
 
 logger = logging.getLogger(__name__)
@@ -68,77 +65,10 @@ class Event:
         return cls(mobile_ion_indices, local_env_indices)
 
 
-@nb.njit
-def _generate_event_dependency_matrix(events_site_list):
-    """
-    Generate the event dependency matrix.
-
-    Args:
-        events_site_list: List of lists, where each inner list contains
-                         the site indices involved in that event
-
-    Returns:
-        List of Lists: event_dependencies[i] contains indices of events that
-                      depend on event i (need to be updated when event i is executed)
-    """
-    n_events = len(events_site_list)
-    event_dependencies = List()
-
-    # Pre-process: convert each event's sites to sorted arrays for faster intersection
-    sorted_event_sites = List()
-    for event_sites in events_site_list:
-        # Convert to numpy array and sort
-        # Use manual loop instead of list comprehension for Numba compatibility
-        sites_array = np.empty(len(event_sites), dtype=np.int64)
-        for i, site in enumerate(event_sites):
-            sites_array[i] = site
-        sites_array.sort()
-        sorted_event_sites.append(sites_array)
-
-    # Build dependency matrix with optimized intersection checking
-    for event_i in range(n_events):
-        dependent_events = List()
-        sites_i = sorted_event_sites[event_i]
-
-        for event_j in range(n_events):
-            sites_j = sorted_event_sites[event_j]
-
-            # Check if sorted arrays have any common elements
-            # This is much faster than set operations
-            if _arrays_intersect(sites_i, sites_j):
-                dependent_events.append(event_j)
-
-        event_dependencies.append(dependent_events)
-
-    return event_dependencies
 
 
-@nb.njit
-def _arrays_intersect(arr1, arr2):
-    """
-    Check if two sorted arrays have any common elements.
 
-    Uses two-pointer technique for O(n+m) complexity instead of O(n*m).
 
-    Args:
-        arr1: Sorted numpy array
-        arr2: Sorted numpy array
-
-    Returns:
-        bool: True if arrays have at least one common element
-    """
-    i, j = 0, 0
-    len1, len2 = len(arr1), len(arr2)
-
-    while i < len1 and j < len2:
-        if arr1[i] == arr2[j]:
-            return True
-        elif arr1[i] < arr2[j]:
-            i += 1
-        else:
-            j += 1
-
-    return False
 
 
 class EventLib(ABC):
@@ -222,41 +152,36 @@ class EventLib(ABC):
     def __str__(self):
         return f"EventLib with {len(self.events)} events"
 
-    def generate_event_dependencies(self):
+    def generate_event_dependencies(self, rate_sites=None):
+        """Find, for each event, the events whose rates change when it happens.
+
+        An event changes the occupation of its own end sites
+        (``mobile_ion_indices``), so event ``j`` depends on event ``i`` if
+        ``j``'s rate uses one of ``i``'s end sites. By default an event's
+        rate uses its end sites and ``local_env_indices``; ``rate_sites``
+        (one site list per event) widens that, e.g. for a site-energy model
+        whose interactions reach beyond the local environment.
+
+        All indices are active-site indices. The result is stored as
+        ``event_dependencies`` (``event_dependencies[i]`` lists the events to
+        update after event ``i``, including ``i`` itself).
         """
-        Generate the event dependency matrix and store it in the class.
-
-        For each event, find all other events that share active sites and thus have dependencies.
-        When an event is executed, all dependent events need to be updated.
-        The dependency matrix is stored as self.event_dependencies.
-
-        Note: All indices (mobile_ion_indices and
-        local_env_indices) are active-site indices.
-
-        Returns:
-            list: 2D list where event_dependencies[i] contains indices of events that
-                  depend on event i (need to be updated when event i is executed).
-        """
-        logger.info("Generating and storing event dependency matrix in class...")
-
-        # Build events_site_list for numba function using all active-site indices
-        # mobile_ion_indices and local_env_indices
-        # all contain active-site indices
-        events_site_list = List()
-        for event in self.events:
-            sites_involved = List()
-            # Add mobile ion indices individually to avoid extend() deprecation warning
-            for site in event.mobile_ion_indices:
-                sites_involved.append(site)
-            # Add local environment indices individually
-            for site in event.local_env_indices:
-                sites_involved.append(site)
-            events_site_list.append(sites_involved)
-
-        # Generate and store the dependency matrix using optimized numba function
-        self.event_dependencies = _generate_event_dependency_matrix(events_site_list)
-
-        logger.info("Event dependency matrix generated and stored with %d events", len(self.event_dependencies))
+        if rate_sites is None:
+            rate_sites = [
+                (*event.mobile_ion_indices, *event.local_env_indices) for event in self.events
+            ]
+        if len(rate_sites) != len(self.events):
+            raise ValueError("rate_sites needs one site list per event")
+        events_using_site: dict[int, set[int]] = {}
+        for event_index, sites in enumerate(rate_sites):
+            for site in sites:
+                events_using_site.setdefault(int(site), set()).add(event_index)
+        self.event_dependencies = [
+            sorted(set().union(*(events_using_site.get(int(site), set()) for site in event.mobile_ion_indices)))
+            for event in self.events
+        ]
+        self._dependency_rows_cache = None
+        logger.info("Event dependencies generated for %d events", len(self.event_dependencies))
         return self.event_dependencies
 
     def get_dependent_events(self, event_index):
@@ -273,11 +198,27 @@ class EventLib(ABC):
             logger.warning("Event dependencies not generated. Call generate_event_dependencies() first.")
             return []
 
-        if event_index >= len(self.event_dependencies):
+        dependency_rows = self._python_dependency_rows()
+        if event_index >= len(dependency_rows):
             logger.error("Event index %d out of range", event_index)
             return []
 
-        return list(self.event_dependencies[event_index])
+        return list(dependency_rows[event_index])
+
+    def _python_dependency_rows(self) -> tuple[tuple[int, ...], ...]:
+        """Return dependency rows as plain Python tuples, cached per matrix.
+
+        Indexing a ``numba.typed.List`` from Python is slow, and KMC reads one
+        dependency row on every step.
+        """
+        cache = getattr(self, "_dependency_rows_cache", None)
+        if cache is not None and cache[0] is self.event_dependencies:
+            return cache[1]
+        rows = tuple(
+            tuple(int(index) for index in row) for row in self.event_dependencies
+        )
+        self._dependency_rows_cache = (self.event_dependencies, rows)
+        return rows
 
     def as_dict(self):
         """Convert EventLib to dictionary for serialization."""
@@ -323,14 +264,9 @@ class EventLib(ABC):
             event_lib.events.append(event)
         event_lib._validate_event_indices(active_site_order)
 
-        # Load event dependencies if present and convert back to numba Lists
+        # Load event dependencies if present.
         if data.get("event_dependencies"):
-            event_lib.event_dependencies = List()
-            for row in data["event_dependencies"]:
-                numba_row = List()
-                for idx in row:
-                    numba_row.append(int(idx))
-                event_lib.event_dependencies.append(numba_row)
+            event_lib.event_dependencies = [[int(index) for index in row] for row in data["event_dependencies"]]
 
         # Load site to events mapping (convert string keys back to integers)
         site_to_events_data = data.get("site_to_events", {})

@@ -105,8 +105,11 @@ uv pip install -e .
 You can access the documentation at [https://kmcpy.readthedocs.io/](https://kmcpy.readthedocs.io/). However, if you want to build the documentation locally, you can do so by following these steps:
 ```shell
 uv sync --extra doc
-python scripts/build_doc.py
+uv run zensical serve   # live preview at http://localhost:8000
+uv run zensical build   # static site in site/
 ```
+
+The API reference is generated from the docstrings on every build.
 
 ## Quickstart
 Run a minimal end-to-end simulation with bundled example files:
@@ -136,7 +139,7 @@ You can run kMC through API. See the `example` directory for scripts and noteboo
 For a one-call simulation:
 
 ```python
-from kmcpy import Configuration, run
+from kmcpy.simulator import Configuration, run
 
 config = Configuration.from_file("input.yaml")
 tracker = run(config)
@@ -169,16 +172,34 @@ A wrapper is provided if you want to run kMCpy from the command line.
 kmcpy init --output input_template.yaml
 ```
 
-2. Edit the required file paths and simulation settings in `input_template.yaml`.
-
-3. Run the simulation:
+Or generate concrete starter files:
 ```shell
-run_kmc --input input_template.yaml
+kmcpy sample all --output-dir kmcpy_sample
 ```
+
+This writes `input.yaml`, `model.json`, and `initial_state.json` using a
+constant-barrier `LocalBarrierModel`.
+
+2. Edit the required file paths and simulation settings in `input_template.yaml`
+   or `kmcpy_sample/input.yaml`. The sample input expects your `structure.cif`
+   and `events.json` next to it, and its `initial_state.json` is a two-site
+   placeholder. For your own structure, generate the events and the state,
+   e.g. `events: {type: hop, cutoff: 4.0}` and
+   `state: {type: random, fractions: {Li: 0.5}, seed: 1}`.
+
+3. Run the simulation with the input you edited:
+```shell
+kmcpy run --input input_template.yaml
+# or, for the sample files:
+kmcpy run --input kmcpy_sample/input.yaml
+```
+
+Relative paths in the input are resolved from its folder. The standalone
+`run_kmc --input ...` command is also supported.
 
 To print out all arguments, you can run:
 ```shell
-run_kmc --help
+kmcpy run --help
 ```
 
 ## Build local barrier models

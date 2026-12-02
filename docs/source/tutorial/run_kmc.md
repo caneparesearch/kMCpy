@@ -1,25 +1,128 @@
 # Prepare Input And Run kMC
 
 After the structure, event library, model, and initial occupations are ready,
-put them into a [`Configuration`](../modules/config.rst).
+combine them into a run. In Python, plug them into a
+[`Simulation`][kmcpy.simulator.simulation.Simulation]; for input files and the CLI, use a
+[`Configuration`][kmcpy.simulator.config.Configuration].
 
-## Create A Configuration In Python
+## Assemble A Simulation In Python
 
 ```python
-from kmcpy import Configuration, run
+import kmcpy
+
+lattice = kmcpy.LatticeStructure.from_cif(
+    "nasicon.cif",
+    site_mapping={"Na": ["Na", "X"], "Si": ["Si", "P"]},
+    primitive=True,
+)
+lattice.make_supercell((2, 1, 1))  # in place, like pymatgen
+
+simulation = kmcpy.Simulation(
+    lattice,
+    events="events.json",
+    model="model.json",
+    state="initial_state.json",
+    temperature=298.0,
+    attempt_frequency=5e12,
+    equilibration_passes=1000,
+    kmc_passes=10000,
+    random_seed=12345,
+    name="NASICON_298K",
+)
+tracker = simulation.run(output_dir="results")
+```
+
+The mobile ion (`Na`), its charge (+1, from the structure's oxidation states),
+and the hop length used for the correlation factor (from the events) are
+derived; pass `mobile_ion_specie`, `mobile_ion_charge`, or
+`elementary_hop_distance` only to override them.
+
+The [`LatticeStructure`][kmcpy.structure.lattice_structure.LatticeStructure] is the part every
+component shares. It is the disordered structure: every site that can be
+occupied and the species it may hold. Partial occupancies in the CIF define
+these (`Na: 0.75` means Na or vacancy); `site_mapping` lists what may vary for
+fully occupied sites, and unlisted species are fixed. Both work per species:
+if one Na site is partially occupied, every Na site may hold Na or a vacancy,
+and kMCpy warns when that includes sites the CIF lists as fully occupied
+(pass `site_mapping` for that species to confirm it). `make_supercell(...)` turns
+it into the simulated supercell, and from it comes the order of the active sites. Event
+files, models, and states are checked against it, so they cannot silently refer
+to a different cell.
+
+A configuration is an [`Occupation`][kmcpy.structure.occupation.Occupation]
+(`kmcpy.structure.Occupation`): the species on every active site of the
+simulated cell.
+
+```python
+from kmcpy.structure import Occupation
+
+occupation = Occupation.random(lattice, {"Na": 0.75}, seed=1)   # random start, exact fractions
+occupation = Occupation.from_structure(lattice, structure)      # from an ordered Structure
+final = Occupation(lattice, tracker.state.occupations)          # after a run
+final.counts()            # {"Na": 21, "X": 7, ...}
+final.as_structure()      # ordered pymatgen Structure (vacancies left out)
+```
+
+In `Occupation.random`, each fraction is a share of the active sites that
+allow that species, and the sites no listed species takes get the first
+unlisted one (usually the vacancy). On sites that allow Na, K and a vacancy,
+`{"Na": 0.5, "K": 0.25}` gives 50% Na, 25% K and 25% vacancies; fractions
+that add up to more than 1 on the same sites raise an error. The input-file
+form is `state: {type: random, fractions: {Na: 0.5, K: 0.25}, seed: 1}`.
+
+`lattice.as_structure()` is the other view: the cell with what each site may
+hold (disordered sites with equal occupancies), for example to check the setup
+or write it as a CIF.
+
+Each slot accepts files or objects:
+
+| Slot | Accepts |
+|---|---|
+| `events` | an event-file path, an `EventLib`, or a generator such as `kmcpy.HopEvents(cutoff=4.0)`; leave it out for a model from `CompositeLCEModel.build`, which brings its own hop |
+| `model` | a model-file path of any registered type, or a model object such as `LocalBarrierModel` or `CompositeLCEModel` |
+| `state` | an `Occupation` (e.g. `Occupation.random(lattice, {"Na": 0.75}, seed=1)`), an ordered pymatgen `Structure`, a list of active-site occupations, an initial-state file path, or a `State` |
+
+`kmcpy.HopEvents` picks the hops in one of three ways:
+
+- `HopEvents(cutoff=4.0)`: every site of the mobile species hops to its
+  neighbors within `cutoff`; the local environment is the sphere around the
+  start site.
+- `HopEvents(cutoff=4.0, site="Na1")`: only hops that start on `Na1` sites.
+- `HopEvents(cutoff=4.0, hop=("Na1", "Na2"))`: one event per Na1-Na2 hop,
+  with an environment centered on the hop (the sites within `cutoff` of
+  either end). Every hop lists its sites in the same order relative to the
+  hop direction, so one set of coefficients covers all hops. The cell has to
+  be large enough that no site appears twice in an environment.
+
+Other keyword arguments are run settings with the same names as the
+`Configuration` fields below. `simulation.attach(func, interval=...)` records a
+custom property during the run (see [Attach properties](../howto/attach_properties.md)),
+and `simulation.build()` returns the underlying `KMC` object.
+
+Your own model class plugs in the same way. Register it to load model files by
+type name:
+
+```python
+@kmcpy.register_model("my_model")
+class MyModel(kmcpy.BaseModel):
+    ...
+```
+
+## Create A Configuration (Input Files)
+
+```python
+from kmcpy.simulator import Configuration, run
 
 config = Configuration(
     structure_file="nasicon.cif",
     model_file="model.json",
     event_file="events.json",
-    initial_occupations=initial_occupations,
+    initial_state_file="initial_state.json",
     supercell_shape=(2, 1, 1),
-    dimension=3,
     mobile_ion_specie="Na",
-    mobile_ion_charge=1.0,
     elementary_hop_distance=3.47782,
     site_mapping={"Na": ["Na", "X"], "Zr": "Zr", "Si": ["Si", "P"], "O": "O"},
-    convert_to_primitive_cell=False,
+    convert_to_primitive_cell=True,
     temperature=298.0,
     attempt_frequency=5e12,
     equilibration_passes=1000,
@@ -31,19 +134,24 @@ config = Configuration(
 tracker = run(config)
 ```
 
-[`run(config)`](../modules/high_level_api.rst) creates a `KMC` object, loads the
-model and event library, runs the simulation, writes standard outputs, and
-returns the [`Tracker`](../modules/tracker.rst).
+[`run(config)`][kmcpy.simulator.kmc.run] loads the files, runs the
+simulation, writes standard outputs, and returns the
+[`Tracker`][kmcpy.simulator.tracker.Tracker].
 
 The important `Configuration` fields are:
 
-- `structure_file`, `model_file`, `event_file`: loader paths used to start the
-  run.
-- `initial_occupations`: active-site occupation vector from
-  [Prepare Structures And Occupations](structure.md).
-- `supercell_shape`, `site_mapping`: must match the event library and model.
+- `structure_file`, `model_file`, `event_file`, `initial_state_file` (or
+  `initial_occupations`): loader paths used to start the run.
+- `supercell_shape`, `site_mapping`, `convert_to_primitive_cell`: must match
+  the event library and model.
 - `temperature`, `attempt_frequency`: rate-model runtime conditions.
 - `equilibration_passes`, `kmc_passes`, `random_seed`: simulation controls.
+- `rate_sum`: how rates are summed to pick events. The default `tree` keeps
+  partial sums in a tree, so a step costs about the same in large cells.
+  `sequential` keeps a running total and picks events exactly as kMCpy 0.3
+  did, so on the same machine a seed gives the same trajectory as in 0.3.
+  The two modes pick events with the same probabilities but round
+  differently, so the same seed gives different trajectories.
 - `mobile_ion_specie`, `mobile_ion_charge`, `elementary_hop_distance`,
   `dimension`: transport-output metadata.
 
@@ -67,7 +175,7 @@ tracker = run(config)
 
 ## Run From The CLI
 
-Create a template:
+Create a commented template:
 
 ```shell
 kmcpy init --output input_template.yaml
@@ -76,8 +184,20 @@ kmcpy init --output input_template.yaml
 Edit the fields, then run:
 
 ```shell
-run_kmc --input input_template.yaml
+kmcpy run --input input_template.yaml
 ```
+
+The standalone `run_kmc --input input_template.yaml` command is also supported.
+
+For concrete starter files, generate a small local-barrier sample set:
+
+```shell
+kmcpy sample all --output-dir kmcpy_sample
+```
+
+This writes `input.yaml`, `model.json`, and `initial_state.json`. Replace the
+placeholder `structure_file` and `event_file` values with files prepared for
+your system.
 
 ## Change Runtime Conditions
 

@@ -1,5 +1,635 @@
 # Changelog
 
+## 0.4.0 - 2026-12-02
+
+This release adds a shorter path from a CIF to a fitted model and a running
+simulation, and makes kMC steps much faster:
+
+- A simulation is assembled from one `LatticeStructure` (the disordered
+  structure with its allowed species) with `kmcpy.Simulation`, or from a
+  sectioned input file (`lattice_structure`, `events`, `model`, `state`,
+  `run`).
+- LCE models are fitted directly from NEB results: `NEBEntry` reads a VASP NEB
+  folder, `CompositeLCEModel.build(lattice, site=... or hop=...)` sets up the
+  model, and `model.fit(entries)` returns a `FitReport`. The model lists the
+  NEB endpoints to calculate (`model.endpoint_pairs`), optionally merging
+  symmetry-equivalent ones with the new optional `atommatch` dependency.
+- Hop-centered events and cluster spaces (`hop=("Na1", "Na2")`) use the
+  symmetry of the hop.
+- A NASICON step is about 50x faster than in 0.3 (98 us to about 2 us on a
+  6x6x6 cell): LCE rates run in compiled code, and rates are summed in a tree.
+
+### Breaking API changes
+
+- **Seeded trajectories differ from 0.3**: rates are summed in a tree by
+  default. `rate_sum: sequential` picks events exactly as 0.3 did. On the same machine this gives the same seeded trajectory as 0.3; a 0.3 run
+  made on a CPU where NumPy used its own `exp` (e.g. with AVX-512) can differ
+  in the last digit of a rate, and so in its trajectory.
+- The top-level `kmcpy` namespace holds only `LatticeStructure`, `Simulation`,
+  `HopEvents`, `LocalBarrierModel`, `CompositeLCEModel`, `NEBEntry`,
+  `BaseModel`, and `register_model`. Import the rest from its subpackage
+  (`kmcpy.simulator.KMC`, `kmcpy.simulator.Configuration`, `kmcpy.event.Event`,
+  ...). `kmcpy.api` and `kmcpy.simulation` are removed.
+- `NEBDataLoader` is removed; fit with `model.fit(entries)` on `NEBEntry`
+  objects. The fitter registry is removed and `LCEFitter` moved to
+  `kmcpy.models.fitting.fitter`.
+- `KMC` needs a `BaseModel` subclass. Subclasses that override `propose` or
+  `update` use the signatures `propose(events) -> (event, dt, event_index)`
+  and `update(event, dt, event_index)`; `prob_cum_list` and `sample_event` are
+  replaced by `KMC.rate_sums`.
+- `kmcpy.structure.basis.Occupation` is `BasisOccupation`, and
+  `kmcpy.structure.Occupation` is a configuration of a lattice.
+- `LocalBarrierModel.rules` holds `BarrierRule` objects.
+- `HopEvents(labels=...)` and the module functions
+  `enumerate_local_environments`, `generate_neb_endpoint_pair`, and
+  `enumerate_neb_endpoint_pairs` are removed.
+
+See Removed below for the full list and replacements. Model files, event
+files, and flat `Configuration` input files from 0.3 still load.
+
+### Performance
+
+- Rates are summed in a tree of partial sums by default (new runtime field
+  `rate_sum: tree`), so updating them after a step costs log(events) instead
+  of re-adding every rate after the first changed one. With the compiled
+  steps below, a NASICON step takes 2.1 us on a 6x6x6 cell (2,592 events)
+  and 3.7 us on a 10x10x10 cell (12,000 events), down from 98 us and 149 us
+  in 0.3. Events are picked with the same probabilities, but the sums round
+  differently, so **a seed gives a different trajectory than in 0.3**.
+  `rate_sum: sequential` (or `run_kmc --rate_sum sequential`) sums and picks
+  exactly as 0.3 did, and gives the same seeded NASICON run as 0.3.0 on the
+  same machine. An event with zero rate is still never picked.
+
+- KMC runs whole stretches of steps in compiled code (numba) when the model
+  provides a rate kernel through the new `BaseModel.compiled_rates` hook
+  (`CompiledRates`); `CompositeLCEModel` does. A stretch ends at the end of a
+  pass or when the tracker or an attached property is due, so callbacks see
+  the same states as before. The steps use the same random-number stream and
+  arithmetic as the Python loop, and seeded results are identical: a 6x6x6
+  NASICON step takes 3.4 us instead of 39 us (98 us before the change below).
+  Models without a kernel, KMC subclasses that override the step methods,
+  and custom trackers keep the Python loop. The waiting time now uses
+  `math.log` in both loops, the same value as `np.log` except possibly in
+  the last bit on CPUs where NumPy uses its own vectorized `log`.
+
+- Steps are 2.5-3x faster, with identical seeded results (6x6x6 NASICON
+  cell, 2,592 events): 98 -> 39 us per step with the LCE model and
+  233 -> 75 us with a constant `LocalBarrierModel`.
+  - `CompositeLCEModel` stores each computed rate by environment
+    configuration and hop direction (for NASICON, 4,096 configurations of
+    12 sites), so a rate is evaluated once instead of on every update.
+    Stored rates are dropped when the parameters, temperature, or attempt
+    frequency change; parameters are compared by identity, so assign a new
+    `keci` instead of editing it in place.
+  - The cumulative rates are recomputed only from the first changed event.
+  - The tracker finds the hopping ion through a site index instead of
+    scanning all ions, and reuses each hop's displacement.
+  - `LocalBarrierModel` validates each event's site indices once instead of
+    on every rate evaluation.
+
+- Picking the next event searches the cumulative rates with the random
+  number scaled to the total rate, instead of dividing every cumulative rate
+  by the total each step: about 7 us per pick whatever the number of events
+  (21 us for 5,000 events and 129 us for 50,000 before). The picks agree with
+  the old ones except where the two roundings differ, which did not happen
+  in 200,000 test draws; the seeded NASICON test run is unchanged. A total
+  rate of zero now stops the run with an error instead of picking from NaNs.
+
+- Event dependencies follow what an event actually changes: after a hop,
+  only the events that use one of its two end sites get new rates (an event
+  used to count as dependent if it shared any site). On a 4x4x4 NASICON cell
+  that is 12 instead of 42 rate updates per step, and a constant-barrier run
+  is 2.5x faster per step, with identical seeded results. Dependencies are
+  built from a site-to-events table in linear time (they compared every
+  pair of events) and are rebuilt when a run starts; models whose rates use
+  sites beyond an event's own can widen them with `BaseModel.rate_sites`.
+  `SiteEnergyModel(interaction_cutoff=...)` (Angstrom) does that for external
+  site energies: an event's rate is updated when a site within the cutoff of
+  either end site changes. Without it, kMCpy warns that rates go stale if the
+  external model reaches beyond the event's local environment.
+
+- Event generation places each hop in the supercell by index arithmetic:
+  the environment is matched once per unit-cell site, and every neighbour's
+  supercell index follows from its unit-cell site and periodic image
+  (`site * n_cells + cell`), instead of rebuilding the supercell and looking
+  every neighbour up by position. Events are identical; generation is about
+  1.8x faster (0.9 s to 0.5 s for a 6x6x6 NASICON cell).
+
+- `ClusterMatcher(...).match(..., find_nearest_if_fail=True)` no longer
+  tries every permutation of each species (7! x 7! for a 14-site
+  environment). It repeats the exact search with a doubling tolerance and
+  returns the candidate with the smallest distance error, so distorted
+  environments of realistic size can be matched.
+
+- `ClusterMatcher` compares distances with plain float arithmetic instead of
+  scalar `np.isclose` calls, and a `Cluster` builds its pymatgen `Molecule`
+  and distance table only when needed; matching a hop environment is about
+  5x faster.
+
+- Building a cluster space is about 6x faster (2.6 s to 0.4 s for the
+  NASICON Na1 environment): clusters are checked against the size cutoffs
+  before they are built, and the point-group symbol of a cluster (only used
+  for display) is computed on first use instead of for every candidate.
+
+- KMC steps are about 8x faster on the NASICON test system (605 to 72 us per
+  step), with bit-identical seeded trajectories:
+  - `LocalClusterExpansion.compute` gathers only local-environment
+    occupations instead of copying the full occupation vector, and validates
+    `keci` once per parameter assignment instead of on every call.
+  - Correlation kernels use cached flat index arrays instead of nested
+    `numba.typed.List` arguments.
+  - `CompositeLCEModel` evaluates all dependent-event rates in one compiled
+    call when both submodels are plain `LocalClusterExpansion` objects.
+  - `EventLib.get_dependent_events` caches dependency rows as Python tuples.
+  - Event sampling no longer passes the random generator into numba, the
+    tracker caches fractional coordinates, and the per-pass summary table is
+    only formatted when INFO logging is enabled.
+  - Callable signature checks in `KMC` and `SiteEnergyModel` are cached.
+
+### Added
+
+- `endpoint_pairs(..., unique=True)` (on `CompositeLCEModel` and
+  `LocalEnvironmentEnumerator`) keeps one NEB endpoint pair per set of
+  symmetry-equivalent ones, recording the set size in
+  `metadata["equivalent_pairs"]`; also `merge_equivalent_endpoint_pairs` and
+  `NEBEndpointPair.hop_structure()`. Pairs are matched by their hop
+  structures (the hopping ion at the hop midpoint, with both ends of the hop
+  marked) with the optional `atommatch` package
+  (`pip install "kmcpy[atommatch]"`). For Li hops in a 4x4x1 LiCoO2 cell, 256
+  pairs are 84 distinct calculations, found in 0.4 s (pymatgen's
+  `StructureMatcher` finds the same groups in about 100 s).
+
+- `LatticeStructure.site_index(label)` gives the template index of the first
+  site with a CIF label. `HopEvents(site=...)`, `HopEvents(hop=...)`,
+  `CompositeLCEModel.build(...)` and `endpoint_pairs` all look labels up
+  through it, so an unknown label gives the same error everywhere (with the
+  labels that exist).
+
+- `CompositeLCEModel.build(lattice, hop=("Na1", "Na2"), ...)` builds a
+  hop-centered model: the sites within `cutoff` of either end, clusters
+  grouped by the symmetry of the hop. `fit` reads NEB entries on the
+  midpoint of the moving atom's path, turned by the crystal rotation that
+  maps the model's hop onto it (direction -1 for a reversed path);
+  `model.hop_events()` and `model.endpoint_pairs(cell)` follow the hop. For
+  hops between identical sites, KRA coefficients are tied symmetric and
+  site-energy coefficients antisymmetric under reversing the hop. The values
+  read from an NEB entry equal what kMC computes for the same configuration
+  in both directions (tested for NASICON Na1-Na2 and LiCoO2 Li-Li).
+- `example/licoo2_van_der_ven.py`: Li diffusion in O3 LixCoO2 after Van der
+  Ven et al., PRB 64, 184307 (2001). A custom model switches between the
+  oxygen dumbbell hop (two end points, 830 meV) and the tetrahedral site hop
+  (three end points, the Fig. 7 local cluster expansion) depending on the two
+  sites next to both ends of the hop, with barrier
+  `E_KRA + mean(end-point energies) - E_start`. It plugs into the standard
+  `Simulation` (events from `HopEvents(hop=...)`, wider rate dependencies
+  through `rate_sites`) and checks detailed balance for every hop. The
+  end-point energies take pair/triplet ECIs of a configurational cluster
+  expansion (Ref. 19 of the paper), which are not included yet.
+- `BaseModel.from_file(path)` loads a model file of any registered type
+  (the class comes from the file), like `BaseModel.load`.
+- `HopEvents(cutoff, hop=("Na1", "Na2"))` generates hop-centered events: one
+  per Na1-Na2 hop, with the sites within `cutoff` of either end listed in
+  the reference-hop order (`LocalLatticeStructure.sites_of`). The hops that
+  start in one unit cell are placed by crystal rotations, and the others are
+  lattice translations of them (2592 hops of a 6x6x6 NASICON cell in about
+  1 s). A hop between two sites of the same label is listed once. For a
+  hop-centered model, the start-up event check also compares the two hop
+  ends, so a reversed hop is caught.
+
+- `kmcpy.Simulation`: a simulation is assembled from one shared
+  `LatticeStructure` (exported as `kmcpy.LatticeStructure`) and one component
+  per slot, so models, event sources, and initial states can be swapped
+  independently and used in memory without intermediate files:
+  - events: an event file, an `EventLib`, or a generator such as
+    `kmcpy.HopEvents(cutoff=...)`;
+  - model: a model file of any registered type or a model object;
+  - state: an initial-state file, a `State`, occupations, or a builder such as
+    an `Occupation` such as `Occupation.random(lattice, {"Na": 0.75}, seed=...)`
+    (`kmcpy.structure.Occupation`) (`state: {type: random, ...}` in input files).
+  `Configuration`/`KMC.from_config` and input files keep working; both paths
+  build the simulation through the new `KMC.from_parts`.
+- `Simulation` derives settings that previously had to be entered by hand,
+  unless given explicitly: the mobile ion (from `site_mapping`), its charge
+  (from the structure's oxidation states, guessed if the CIF has none;
+  previously defaulted to 1 for every ion), and `elementary_hop_distance`
+  (from the event hop lengths, root mean square with a warning if they
+  differ; previously defaulted to 1 Angstrom). A run needs only
+  `temperature` and `kmc_passes` (plus `random_seed` for reproducibility);
+  the `kmcpy init` template's `run:` section lists only these.
+- `LatticeStructure` is the disordered structure a simulation runs on: every
+  site that can be occupied and the species it may hold.
+  - Partial occupancies in the CIF define the allowed species (`Li: 0.5` is Li
+    or vacancy `"X"`), so `site_mapping` is optional. When given, it lists only
+    the varying species; unlisted species are fixed.
+  - `LatticeStructure.from_cif(...)` loads a CIF; `make_supercell((2, 1, 1))`
+    makes the supercell, in place or as a new object (`in_place=False`) as in
+    pymatgen. The template stays the unit cell and `supercell_shape` is
+    stored and serialized. It replaces the old `make_supercell(sc_matrix)`,
+    which expanded the template in place without updating the active-site
+    order; `get_structure_from_occ` is replaced by
+    `Occupation(lattice, values).as_structure()`. The CIF path and
+    `primitive` flag are loading options and are not stored.
+  - `as_structure()` returns the simulated cell as a pymatgen
+    `Structure`: sites that can hold several species are disordered with
+    equal occupancies, fixed sites ordered.
+  - Plain pymatgen structures get default `label`/`local_index`/
+    `wyckoff_sequence` site properties, so they can generate events like
+    CIF-loaded structures.
+  - `as_dict`/`from_dict` round-trip it, and `to`/`from_file` write and read
+    it.
+- `kmcpy.structure.Occupation`: one configuration of a lattice, the species on every
+  active site (one state index each). `Occupation.random(lattice, fractions,
+  seed=...)` places species on exact fractions of their sites,
+  `Occupation.from_structure(lattice, structure)` reads an ordered structure,
+  and `occupation.as_structure()`, `.species`, and `.counts()` show it.
+  `Simulation(state=...)` accepts it (or an ordered `Structure`) and checks
+  that it belongs to the simulated cell.
+- Sectioned input files (`lattice_structure`, `events`, `model`, `state`, `run`) for
+  `Simulation.from_file` and `kmcpy run --input`. Components are file paths
+  or `{type: ..., ...}` plugin specs (`hop` events, `random` state, any
+  registered model type); relative paths resolve from the input file's
+  folder. `validate_simulation_input` checks an input without reading files.
+  `kmcpy init` and `kmcpy sample` write this format by default
+  (`--format configuration` for the flat `Configuration` format, which
+  `kmcpy run` still accepts). `kmcpy run --output_dir` sets the result folder.
+- `HopEvents(site="Na1")` generates the hops from a site to its neighboring
+  sites that can hold the mobile ion, with the targets found from the
+  lattice.
+- `register_event_source` / `register_state_builder` make custom event sources
+  and initial-state builders available by `type` name in input files.
+- Fitting from NEB results in three steps, without intermediate files:
+  - `kmcpy.NEBEntry`: one NEB calculation as plain data (endpoint structures
+    and image energies in eV), like pymatgen's `PDEntry`, with `e_kra`,
+    `delta_e`, and `barrier` in meV. `NEBEntry.from_vasp_dir` reads a VASP NEB
+    folder through pymatgen's `NEBAnalysis`; lists of entries save to one JSON
+    file with `dumpfn`. `images=(start, end)` reads one hop of a path through
+    an intermediate site, and an entry whose energies have a minimum
+    part-way along warns, so a whole path is not fitted as one hop.
+  - `CompositeLCEModel.build(lattice, site="Na1", cutoff=4.0,
+    cluster_cutoffs={2: 6.0, 3: 6.0})` sets up the unfitted KRA and site LCEs
+    on one local environment around the hops' start site, in the local-site
+    order of the event generator (`site_energy=False` builds only the KRA
+    part).
+  - `CompositeLCEModel.fit(entries, alpha=, weights=, exclude=)` fits both
+    parts in one call (KRA to `e_kra`, site to `delta_e`) and returns a
+    `FitReport` (RMSE, LOOCV, per-entry `table()`, parity `plot()`). Without
+    arguments, `alpha` is chosen by leave-one-out cross-validation; each
+    choice can be one value or `{"kra": ..., "site": ...}`.
+  - Entries are read locally around the hop: NEB cells can be relaxed, any
+    supercell, and run in either direction; hops around symmetry-equivalent
+    sites are read through the crystal's symmetry. Each NEB cell is first
+    checked to be a supercell of the model's lattice in the same orientation
+    (within 5% for DFT lattice parameters); rotated cells are rejected. The fitted model gives the
+    same E_KRA and dE for a configuration as the kMC evaluation of the
+    matching event.
+  - `model.json` stores the entries and the report of the last fit, so a
+    loaded model can be refitted with more entries.
+  - The built model records its hops (from `site`, to the neighboring sites
+    that can hold the mobile ion) and local environment: `model.endpoint_pairs(cell, ...)` lists NEB
+    endpoints for that hop in the unit cell or a supercell, and
+    `Simulation(...)` / input files need no `events` for it
+    (`model.hop_events()` generates matching events).
+  - `LocalClusterExpansion.fit_data(correlation_matrix, targets, alpha=...)`
+    fits arrays in memory (`LCEFitter.fit_arrays` is the shared core of the
+    file-based `fit`).
+- `LocalLatticeStructure.from_hop(lattice, ("Na1", "Na2"), cutoff=4.0)` is
+  the local environment of a hop: the variable sites within `cutoff` of
+  either end, without the two hop sites, relative to the hop midpoint.
+  `sites_of(cell, start, end)` lists any hop's active sites in its order:
+  it places the environment with a crystal rotation that maps the reference
+  hop and its whole neighborhood (fixed atoms included) onto the hop, and
+  looks the sites up by position. Symmetry rotations are taken from the
+  full crystal, since the variable sites alone can have more symmetry.
+  `hop_operations` (rotations that keep the hop) and `hop_swaps` (rotations
+  that reverse a hop between identical sites) are found automatically.
+- `LocalClusterSpace.from_lattice_structure(lattice, hop=("Na1", "Na2"))`
+  builds a hop-centered cluster space whose clusters share a coefficient
+  only if a symmetry of the hop maps one onto the other. (Site-centered
+  spaces keep grouping clusters, and ordering event sites, by equal
+  distances with `ClusterMatcher`.) A hop without
+  local symmetry (NASICON Na1 -> Na2) has one orbit per cluster, so use
+  short clusters (e.g. points and pairs below 4 Angstrom).
+- For hops between identical sites (e.g. Li -> Li in LixCoO2), reversing
+  the hop pairs up cluster functions (`LocalClusterSpace.feature_partners`).
+  Fits tie the coefficients of partners: equal for E_KRA, which does not
+  change when the hop is reversed, and opposite with no constant term for
+  the site-energy change, which flips sign (`fit_data(..., symmetry=...)`,
+  chosen automatically by `CompositeLCEModel.fit`). The fitted model then
+  gives exactly the same E_KRA and the opposite energy change for the
+  reversed hop. `LCEFitter.fit_arrays` gains `fit_intercept` and
+  `tie_matrix`.
+- `LocalLatticeStructure.from_lattice_structure(...)` accepts an event as
+  `center`, and `LocalEnvironmentEnumerator(lattice)` uses the supercell's
+  active-site indices for a supercell lattice, so LCE and NEB steps reuse the
+  simulation's structure and `site_mapping`.
+- `kmcpy.register_model("name")` registers custom model classes so model files
+  and `BaseModel.load(path)` can refer to them by type.
+- `output_dir=` for `KMC.run`, `Simulation.run`, and `Tracker.write_results`
+  (result files previously always went to the working directory).
+- `EventGenerator.generate_events` accepts a loaded `structure=` and
+  `event_file=None`; the generated library is available as `generator.event_lib`.
+- Active-site metadata (in event files and site-energy models) records the
+  supercell lattice and active-site positions. Loading a file whose site
+  indices refer to a different cell or lattice basis now raises an error
+  instead of running with mismatched sites; older files without positions are
+  accepted with a warning.
+- `BaseModel.compute_probabilities(...)` batched rate hook. The default calls
+  `compute_probability(...)` per event; KMC uses it for dependent-event
+  updates.
+
+### Changed
+
+- The documentation is built with Zensical instead of Sphinx: `zensical.toml`
+  holds the navigation, and the API reference is generated from the
+  docstrings on every build (one page per module), replacing
+  `scripts/build_doc.py` and the checked-in `docs/source/modules/*.rst`.
+  Build locally with `uv sync --extra doc` and `uv run zensical serve`; Read
+  the Docs builds it through `.readthedocs.yaml`. `kmcpy.cli` and
+  `kmcpy.models.fitting` are regular packages (with `__init__.py`).
+
+- One step path in `KMC`: `propose(events)` always returns `(event, dt,
+  event_index)`, the run loop always passes `event_index` to `update()`, and
+  the model hooks (`initialize_state`, `rate_sites`, `apply_event`,
+  `compute_probabilities`, `compiled_rates`) are called directly. So `KMC`
+  needs a `BaseModel` subclass (it raises `TypeError` otherwise), and
+  subclasses that override `propose` or `update` must use these signatures;
+  the compatibility shims for the old ones are gone. The rate sums live in
+  `KMC.rate_sums` (`kmcpy.simulator.rate_sums.RateSums`, with `pick` and
+  `update`), replacing `prob_cum_list` and `kmcpy.simulator.kmc.sample_event`.
+
+- `LocalClusterSpace` (`kmcpy.models`) is the basis set of a local cluster
+  expansion: the sites around a hop and the clusters and cluster functions on
+  them, built with `LocalClusterSpace.from_lattice_structure(lattice,
+  center=, cutoff=, cluster_cutoffs=)`. A `LocalClusterExpansion` is a cluster
+  space plus fitted coefficients (`LocalClusterExpansion(space)`); its space
+  fields and methods (`orbits`, `correlations`, `match_neb_entry`, ...) are
+  still available on the model, and `build(...)` still works.
+  `CompositeLCEModel.build` gives both parts one shared space. Model files are
+  unchanged.
+
+- Package layout: `Simulation` and the input-file code moved from
+  `kmcpy/simulation.py` into `kmcpy.simulator` (`kmcpy.simulator.simulation`),
+  `run(config)` from `kmcpy.api` to `kmcpy.simulator`, and `HopEvents` to
+  `kmcpy.event`; the old modules are removed.
+  `kmcpy.structure` exports its user-facing classes only (lattice,
+  occupation, local environments, site order, clusters, basis); helpers such
+  as the neighbor lookups and site keys stay in their modules, and
+  `kmcpy.event` no longer exports the hop-direction internals.
+
+- Fitting is a method of the models that are fitted
+  (`LocalClusterExpansion.fit`/`fit_data`, `CompositeLCEModel.fit`); models
+  without parameters, such as `LocalBarrierModel`, have no `fit`. The fitter
+  registry (`register_fitter`, `get_fitter_for_model`), `BaseFitter`, and
+  `BaseModel.fit`/`get_fitter_class` are removed; `LCEFitter` (the Lasso
+  engine, and the reader of `fitting_results.json` files) moved to
+  `kmcpy.models.fitting.fitter`.
+
+- The top-level `kmcpy` namespace holds only what a typical script starts
+  from: `LatticeStructure`, `Simulation`, `HopEvents`, `LocalBarrierModel`,
+  `CompositeLCEModel`, `NEBEntry`, `BaseModel`, and `register_model`. Other
+  names live in their subpackage (`kmcpy.simulator.KMC`/`Configuration`/
+  `State`/`Tracker`/`run`, `kmcpy.event.Event`/`EventLib`/`EventGenerator`,
+  `kmcpy.models.LocalClusterExpansion`/`SiteEnergyModel`, `kmcpy.units`, ...);
+  the old `kmcpy.<name>` imports are removed.
+
+- The basis-level occupation array `kmcpy.structure.basis.Occupation` is now
+  `BasisOccupation` (used inside cluster expansions and the enumerator). Its
+  `random()`, which was
+  binary only and reset numpy's global random seed, is removed.
+
+- `LCEFitter.leave_one_out_rmse` is public.
+
+- `LocalBarrierModel.rules` holds `BarrierRule` objects instead of plain
+  dictionaries. `BarrierRule.from_dict`/`as_dict` validate and serialize rules;
+  model files and the `rules=[...]`/`add_*_rule` inputs are unchanged, and
+  `add_rule` also accepts a `BarrierRule`.
+- `Configuration` forwards system/runtime fields (`config.temperature`, ...)
+  through one `__getattr__` instead of 23 hand-written properties, and the
+  routing sets `SYSTEM_FIELD_NAMES`/`RUNTIME_FIELD_NAMES` are derived from the
+  `SystemConfig`/`RuntimeConfig` dataclass fields (now `frozenset`s). A new
+  config field only needs to be added to its dataclass.
+- `SiteEnergyModel`'s mapping onto an external code's sites and occupation
+  values is the new `kmcpy.models.ExternalSiteMapping`, held as
+  `model.external_mapping`. Constructor arguments and model files are
+  unchanged; the mapping fields (`site_mapping`, `state_mapping`,
+  `state_mapping_by_site`, `initial_occupation`, `external_size`,
+  `external_fill_value`, `external_dtype`) are now read from
+  `model.external_mapping` instead of the model itself.
+- `LocalClusterExpansion` declares all of its fields in `__init__` (unset
+  fields are `None`; `has_parameters()` reports whether `keci` and
+  `empty_cluster` are set). `from_dict` decodes the known payload keys
+  explicitly instead of setting every key as an attribute: the old
+  `MigrationUnit_structure` key is renamed, the unused `clusters` and
+  `template_structure` keys are dropped, and other unknown keys are ignored
+  with a warning. `str()`/`repr()` no longer fail on a model without orbits.
+- `kmcpy.io.cif` uses pymatgen's public `CifParser` instead of a modified copy
+  of pymatgen's private parser code (removed with `cif_LICENSE.rst`). Site
+  properties `label`, `wyckoff_sequence`, and `local_index` are unchanged.
+- Model file I/O lives in `BaseModel`: one `to(fname, indent=2)`, one
+  `from_file`, and one envelope unwrapper driven by each class's `MODEL_TYPE`
+  and `PAYLOAD_KEY`. `LocalClusterExpansion.to` now writes with indent 2
+  (was 4), and `SiteEnergyModel.from_file` now rejects files with an unknown
+  `filetype` instead of reading them as a bare payload.
+- The model-type registry moved from `kmcpy.io.registry` to
+  `kmcpy.models.registry`, with `model_class_for_type` and
+  `model_class_for_payload`. `BaseModel.from_config` and `CompositeLCEModel`
+  site-model loading both use it, so composite files also fall back to the
+  registered class when a site model's module path has moved.
+- Local-environment enumeration is implemented by
+  `kmcpy.structure.LocalEnvironmentEnumerator`, which builds the active lattice
+  once per lattice structure. `LocalLatticeStructure` and the enumerator
+  share one local-site selection (`resolve_center_site` and
+  `LocalSiteOrder.order_local_env_sites`).
+- Numba kernels for LCE correlations and batched composite rates live in
+  `kmcpy.models.lce_kernels`; `LocalClusterExpansion.kernel_inputs()` exposes
+  a model's arrays to them.
+- Callable helpers (`module:function` references and keyword-support checks)
+  live in `kmcpy.callables` instead of being duplicated in `KMC`,
+  `CompositeLCEModel`, and `SiteEnergyModel`.
+- `site_mapping` parsing lives in one place, the new
+  `kmcpy.structure.SiteMapping`, used by `LatticeStructure`, `ActiveSiteOrder`,
+  and `EventGenerator`.
+
+### Removed
+
+- 0.3 APIs that moved or were replaced (there are no deprecation aliases):
+  - `kmcpy.api` and `kmcpy.simulation`: import from `kmcpy.simulator` and
+    `kmcpy.simulator.simulation` (`HopEvents` from `kmcpy.event`).
+  - Old names at the top level (`kmcpy.KMC`, `kmcpy.Configuration`,
+    `kmcpy.State`, `kmcpy.Event`, `kmcpy.UNIT_CONVENTIONS`, ...) and the names
+    no longer exported from `kmcpy.event`, `kmcpy.models` (`LCEFitter`), and
+    `kmcpy.structure`; import them from their subpackages (see Changed).
+    `kmcpy.structure.basis.Occupation` is `BasisOccupation`.
+  - `NEBDataLoader` and `NEBDataEntry` (`kmcpy.io.neb.data`): fit with
+    `model.fit(entries)` on `NEBEntry` objects (see NEB fitting details).
+  - `enumerate_local_environments`, `generate_neb_endpoint_pair`, and
+    `enumerate_neb_endpoint_pairs`: use the `LocalEnvironmentEnumerator`
+    methods of the same purpose.
+  - `HopEvents(labels=(start, target))`: use `HopEvents(site=start)`.
+  - `LocalClusterExpansion("name")`: pass the name as `name=`.
+  - The unused `angle_tol` parameter of
+    `LatticeStructure.get_occ_from_structure`,
+    `LocalClusterExpansion.get_occ_corr_from_structure`/`get_corr_from_structure`,
+    and `LocalEnvironmentEnumerator.enumerate`.
+  - `CompositeLCEModel` no longer checks whether a submodel's
+    `initialize_state` accepts `active_site_order`; it always passes it, as
+    `BaseModel.initialize_state` does.
+  - The GUI's KMC options are named after the configuration fields
+    (`model_file`, `structure_file`, `temperature`, `kmc_passes`, ...)
+    instead of `lce_fname`, `prim_fname`, `T`, `kmc_pass`, ...
+
+- The `exclude_species` parameters of `LocalLatticeStructure`,
+  `LocalClusterExpansion.get_occ_corr_from_structure`/`get_corr_from_structure`,
+  `NEBEntry`/`NEBDataLoader`, and the local-environment enumeration functions.
+  They only raised "no longer supported" since 0.3.0; encode fixed sites in
+  `site_mapping` with a single allowed species.
+- `kmcpy.tools` (`gather_kmc_data`, `gather_mc_data`, `get_data`). These
+  NASICON/CASM analysis scripts moved to `scripts/`, and `glob2` and `joblib`
+  are no longer direct runtime dependencies.
+- `kmcpy.structure.SupercellComparator`. It was unused and matched every pair
+  of species; use pymatgen's `FrameworkComparator` for species-agnostic
+  structure matching.
+- `Orbit.get_cluster_function` and `Cluster.get_cluster_function`. They
+  assumed the old binary occupation encoding and did not match the correlation
+  functions used by `LocalClusterExpansion`.
+- Stale example artifacts: `example/files/input/kmc_input.json` (pre-0.3
+  input format) and old generated files under `example/output/`, which is now
+  ignored.
+- `example/input_example.yaml` and `example/lce_only.yaml`. They used a
+  pre-0.3 configuration schema and missing input paths and could not be
+  loaded; use `kmcpy init` or `kmcpy sample` to generate current inputs.
+- Internal pass-through helpers and unreachable `exclude_species` filtering in
+  the structure code.
+
+### Fixed
+
+- A site-centered model and its events could list different local sites, so
+  the simulation stopped with "Event 0 has 16 local sites but the model
+  expects 14", or the model could not be built at all. Two rules differed:
+  - The model left out periodic images of the center site (in the unit cell
+    they have the center's index), but in the simulated supercell they are
+    other sites. The model now removes only the center itself. In LiCoO2,
+    where the six in-plane Li neighbours are images of the one Li site, a
+    site-centered model could not be built before ("You need at least 1 site
+    to make a Molecule").
+  - Events left out sites exactly at the cutoff, which the model and
+    hop-centered environments included. Every local environment now includes
+    them (`kmcpy.structure.neighbors.within_cutoff`, matching pymatgen's
+    sphere search).
+  NASICON events and models are unchanged. An empty local environment now
+  says "No active site within ... of the center; use a larger cutoff".
+
+- `LatticeStructure.make_supercell()` (in place) failed for a lattice without
+  variable sites, after it had already changed `supercell_shape`. It now
+  works like the constructor and `in_place=False` (no active-site order;
+  `n_active_sites` is 0), and a failure leaves the lattice unchanged.
+
+- Reading an NEB entry onto a model's local environment accepted the first
+  symmetry rotation that did not raise. When every local site may be vacant,
+  a rotation that does not fit the hop read empty positions as vacancies and
+  ignored the atoms actually there, without an error: in a P2_1/c Li test
+  crystal, 279 of 648 hops were read wrong. Cluster spaces now record the
+  fixed atoms near the environment (`fixed_species`, `fixed_offsets`, saved
+  in model files), and a rotation is used only if they are found at their
+  rotated positions. Model files without them are read as before.
+
+- `CompositeLCEModel.endpoint_pairs` for a site-centered model varied the two
+  hop sites along with the environment, although each pair then sets them
+  (ion at the start, vacancy at the end), so every environment was listed
+  once per hop-site combination (128 pairs, 32 distinct, for a cubic Li
+  cell). The hop sites are no longer varied, as for hop-centered models, and
+  `species_counts` counts the environment sites only.
+
+- `LatticeStructure` built from partial occupancies makes every site of a
+  partially occupied species variable, including sites that are fully
+  occupied in the structure, because `site_mapping` is per species. The
+  docstring said ordered sites keep their species; it now describes this,
+  and kMCpy warns with the fully occupied sites it made variable unless
+  `site_mapping` lists the species.
+
+- `Occupation.random` with several species on the same sites (e.g.
+  `{"Na": 0.5, "K": 0.25}` on Na/K/vacancy sites) let each entry overwrite
+  the sites of the earlier ones, giving 75% Na and no vacancies. Each entry
+  now takes its own sites, the remaining sites get the first unlisted species
+  (here the vacancy), and fractions that add up to more than 1 raise an
+  error. Seeded occupations that list one species per kind of site are
+  unchanged.
+
+- Hop-centered event generation and hop-centered cluster spaces found sites
+  by rounding their coordinates (to 1e-4 fractional or 1e-3 Angstrom), so a
+  site whose coordinate fell on a rounding boundary was not found: for
+  example, a cubic Li lattice with Li at 0.0001 in a 6x6x6 cell failed with
+  "No symmetry operation of the crystal maps the reference hop onto the hop".
+  Sites are now matched by minimum-image distance within 0.01 Angstrom
+  (`kmcpy.structure.sites.PeriodicSiteLocator`). Generated events and models
+  are otherwise unchanged.
+
+- A model whose local environment did not match the events (for example a
+  different cutoff, or the center site counted as a local site) crashed the
+  kMC run with a segmentation fault. The simulation now checks this when it
+  starts and stops with an error naming the mismatch.
+
+- Event generation silently produced wrong events when the supercell was
+  shorter than the local-environment cutoff along some axis: periodic images
+  of one site folded onto the same supercell site, giving self-hops such as
+  `(0, 0)`, duplicate events, and local environments that counted a site more
+  than once. It now raises an error asking for a larger `supercell_shape` (or
+  a smaller cutoff).
+- `kmcpy run --input` reported every loading error as "Legacy InputSet format
+  is no longer supported"; the original error is now shown.
+- `example/NASICON.ipynb` used the pre-0.3 API (`cluster_expansion_file`,
+  `immutable_sites`, ...) and could not run. It is rewritten around
+  `LatticeStructure`/`Simulation` (events, LCE building and in-memory fitting, model
+  assembly, swapping models, input files) and its code is run by the test
+  suite.
+- `example/minimal_example.py` (the Quickstart's first command) and
+  `example/tutorial_nasicon.py` failed with "Unknown configuration fields:
+  ['immutable_sites']". Both are rewritten with `LatticeStructure`/`Simulation` and
+  are now run by the test suite.
+- Configuration YAML files written by `Configuration.to`/`kmcpy init`/`kmcpy
+  sample` could not be read back with monty 2026.x, which decodes their
+  `@module`/`@class` entries into objects; they are now always loaded as plain
+  data.
+- kMCpy works with pymatgen 2026.x. pymatgen 2026 picks different (equivalent)
+  primitive lattice vectors, which changed supercell site indices and made
+  existing event, initial-state, and model files silently describe other sites
+  (e.g. 2x the NASICON conductivity). Primitive cells loaded from CIF are now
+  expressed in a kMCpy-defined lattice basis
+  (`kmcpy.structure.lattice_basis.standardize_lattice_basis`), which reproduces
+  the files generated with earlier versions under both pymatgen 2025 and 2026.
+- `SiteEnergyModel` with a string `initial_occupation` (fixed-width NumPy
+  string dtype) silently truncated longer mapped values, e.g. `"Va"` became
+  `"V"`. The external occupation dtype is now widened to fit every mapped
+  state value.
+- The GUI's (`start_kmcpy_gui`) "LocalClusterExpansion" command always failed
+  with `UnboundLocalError`: a later function-local import made
+  `LocalClusterExpansion` a local name for the whole function.
+- Vacancy labels are recognized consistently everywhere. `EventGenerator`
+  previously accepted only `X`/`Vacancy` when inferring the mobile species, so
+  a `site_mapping` using `Va` failed with "Could not infer mobile species".
+  Vacancy labels (`X`, `Va`, `Vacancy`) are now case-insensitive.
+- `str(orbit)` returned `None` (and raised `TypeError`) instead of the cluster
+  summary.
+
+### Release checks
+
+Run on the release commit:
+
+- Full test suite: `478 passed`.
+- Documentation builds with Zensical without warnings, and every link in the
+  built site resolves; the Read the Docs build steps were run in a clean
+  Python 3.12 environment.
+- Wheel and source distribution pass `twine check`.
+- The built wheel installs with `pip` (Python 3.13, with the `atommatch`
+  extra) and `uv pip` (Python 3.11) in fresh environments, and runs a NASICON
+  simulation with a `LocalBarrierModel` and with a fitted LCE (compiled steps)
+  with the same results on both.
+- A 0.3.0 `events.json` loads (with a warning about missing site positions)
+  and gives the same NASICON results as the current file.
+- With `rate_sum: sequential`, a seeded 300-pass NASICON run gives the same
+  rates, final state, time, and result files as kMCpy 0.3.0, byte for byte,
+  on the same machine.
+
 ## 0.3.0 - 2026-05-27
 
 This release is a breaking cleanup release focused on making kMCpy easier to

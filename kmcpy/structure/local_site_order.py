@@ -13,6 +13,7 @@ import hashlib
 import json
 from typing import Any, Iterable, Sequence
 
+import numpy as np
 from monty.json import MSONable
 
 
@@ -27,6 +28,11 @@ BUILTIN_LOCAL_SITE_ORDERS = {
     },
 }
 
+# The order the event generator gives each event's local sites (species, then
+# x coordinate, center excluded); models evaluated on generated events use it.
+EVENT_SITE_ORDER = "nasicon_nat_commun_2022"
+
+
 @dataclass(frozen=True)
 class LocalSiteOrder(MSONable):
     """Rules that define a local occupation-vector sequence.
@@ -39,8 +45,10 @@ class LocalSiteOrder(MSONable):
     - whether a site matching the supplied center is removed from the vector.
 
     If the center is an active-site index, ``exclude_center_site=True`` removes
-    that exact site. If the center is a fractional coordinate, it removes a real
-    site only when one lies within ``center_match_tolerance`` of that coordinate.
+    that exact site, but not its periodic images: an image one cell away is
+    another site of the simulated supercell. If the center is a fractional
+    coordinate, it removes a real site only when one lies within
+    ``center_match_tolerance`` of that coordinate.
     """
 
     name: str
@@ -131,6 +139,29 @@ class LocalSiteOrder(MSONable):
     def sort_local_env_sites(self, local_env_sites: list[Any]) -> list[Any]:
         """Sort ``get_sites_in_sphere`` results according to this order."""
         return sorted(local_env_sites, key=lambda item: self._sort_key(item[0]))
+
+    def order_local_env_sites(
+        self,
+        local_env_sites: list[Any],
+        center_site: Any,
+        center_index: int | None,
+    ) -> list[Any]:
+        """Apply the center-site policy, then sort ``get_sites_in_sphere`` results.
+
+        ``center_index`` is the center's site index, or ``None`` for an
+        abstract fractional-coordinate center.
+        """
+        if self.exclude_center_site:
+            local_env_sites = [
+                site_info
+                for site_info in local_env_sites
+                if not self._is_center_site(site_info, center_site, center_index)
+            ]
+        return self.sort_local_env_sites(local_env_sites)
+
+    def _is_center_site(self, site_info, center_site, center_index) -> bool:
+        """Whether a site is the center itself (by position, so periodic images are kept)."""
+        return np.linalg.norm(site_info[0].coords - center_site.coords) <= self.center_match_tolerance
 
     def _sort_key(self, site: Any) -> tuple[Any, ...]:
         values: list[Any] = []

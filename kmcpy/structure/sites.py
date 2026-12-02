@@ -10,6 +10,11 @@ from pymatgen.core import Structure
 from pymatgen.core.lattice import Lattice
 from pymatgen.core.sites import PeriodicSite
 from pymatgen.util.coord import lattice_points_in_supercell
+from scipy.spatial import cKDTree
+
+#: Distance (Angstrom) within which two positions are the same site. It matches
+#: the default ``symprec`` of the symmetry analysis whose rotations place sites.
+SITE_MATCH_TOL = 1e-2
 
 
 def structure_from_sites(
@@ -208,7 +213,61 @@ def build_site_index(
     return index_by_key
 
 
+class PeriodicSiteLocator:
+    """Find the sites of a periodic cell at a position, within ``tol`` Angstrom.
+
+    Positions are compared by their minimum-image Cartesian distance, so a
+    lookup does not depend on how coordinates round or wrap at the cell
+    boundary.
+    """
+
+    def __init__(self, lattice: Lattice, frac_coords, tol: float = SITE_MATCH_TOL) -> None:
+        self.lattice = lattice
+        self.tol = float(tol)
+        self.frac_coords = _wrap_frac(frac_coords)
+        self._tree = cKDTree(self.frac_coords, boxsize=1.0)
+        # A fractional-space ball of this radius holds every point within tol.
+        self._frac_radius = self.tol / np.linalg.svd(lattice.matrix, compute_uv=False).min()
+
+    def matches(self, frac_coords) -> list[int]:
+        """Indices of the sites within ``tol`` of ``frac_coords``, nearest first."""
+        point = _wrap_frac(frac_coords)
+        candidates = self._tree.query_ball_point(point, self._frac_radius)
+        if not candidates:
+            return []
+        delta = self.frac_coords[candidates] - point
+        delta -= np.round(delta)
+        distances = np.linalg.norm(delta @ self.lattice.matrix, axis=1)
+        order = np.argsort(distances, kind="stable")
+        return [int(candidates[i]) for i in order if distances[i] <= self.tol]
+
+    def find(self, frac_coords) -> int | None:
+        """Index of the nearest site within ``tol`` of ``frac_coords``, or ``None``."""
+        found = self.matches(frac_coords)
+        return found[0] if found else None
+
+    def representatives(self) -> np.ndarray:
+        """For each site, the lowest index of the sites within ``tol`` of it."""
+        representative = np.arange(len(self.frac_coords))
+        pairs = self._tree.query_pairs(self._frac_radius, output_type="ndarray")
+        if len(pairs):
+            delta = self.frac_coords[pairs[:, 0]] - self.frac_coords[pairs[:, 1]]
+            delta -= np.round(delta)
+            close = pairs[np.linalg.norm(delta @ self.lattice.matrix, axis=1) <= self.tol]
+            np.minimum.at(representative, close.max(axis=1), close.min(axis=1))
+        return representative
+
+
+def _wrap_frac(frac_coords) -> np.ndarray:
+    """Fractional coordinates wrapped into ``[0, 1)``."""
+    wrapped = np.mod(np.asarray(frac_coords, dtype=float), 1.0)
+    wrapped[wrapped >= 1.0] = 0.0  # np.mod(-1e-17, 1.0) == 1.0
+    return wrapped
+
+
 __all__ = [
+    "PeriodicSiteLocator",
+    "SITE_MATCH_TOL",
     "build_site_index",
     "find_site_by_wyckoff_sequence_and_label",
     "find_site_by_wyckoff_sequence_label_and_supercell",

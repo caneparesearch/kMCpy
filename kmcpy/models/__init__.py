@@ -1,30 +1,31 @@
-"""
-Model module for kMCpy.
+"""Rate models.
 
-This module provides the core modeling infrastructure including base classes,
-local cluster expansion models, and composite models for kinetic Monte Carlo simulations.
+``LocalBarrierModel`` (direct barrier rules), ``CompositeLCEModel`` (KRA and
+site-energy cluster expansions, built and fitted from NEB entries), its parts
+``LocalClusterExpansion`` (a ``LocalClusterSpace`` plus coefficients), and ``SiteEnergyModel``/``ExternalSiteMapping`` for
+site energies from external codes. Models that are fitted have a ``fit``
+method; ``register_model`` (``kmcpy.register_model``) adds your own model types.
 """
 
 from .base import BaseModel
+from .local_cluster_space import LocalClusterSpace
 from .local_cluster_expansion import LocalClusterExpansion
-from .local_barrier_model import LocalBarrierModel
+from .local_barrier_model import BarrierRule, LocalBarrierModel
+from .external_site_mapping import ExternalSiteMapping
 from .site_energy import (
     MappedOccupationChange,
     SiteEnergyModel,
 )
 from .composite_lce_model import CompositeLCEModel
-from .fitting.fitter import BaseFitter, LCEFitter
-from .fitting.registry import register_fitter, get_fitter_for_model
 
 __all__ = [
-    'BaseModel',
-    'LocalClusterExpansion',
-    'LocalBarrierModel',
-    'MappedOccupationChange',
-    'SiteEnergyModel',
-    'CompositeLCEModel',
-    'BaseFitter',
-    'LCEFitter',
-    'register_fitter',
-    'get_fitter_for_model',
+    "BaseModel",
+    "LocalClusterSpace",
+    "LocalClusterExpansion",
+    "LocalBarrierModel",
+    "BarrierRule",
+    "MappedOccupationChange",
+    "SiteEnergyModel",
+    "ExternalSiteMapping",
+    "CompositeLCEModel",
 ]

@@ -1,7 +1,8 @@
+import numpy as np
 import pytest
 from pymatgen.core import Lattice, Structure
 
-from kmcpy.structure.cluster import Cluster, ClusterMatcher
+from kmcpy.structure.cluster import Cluster, ClusterMatcher, Orbit
 
 
 def _sites(species, coords):
@@ -124,3 +125,35 @@ def test_cluster_equivalence_uses_cluster_matcher():
     permuted_cluster = Cluster([2, 0, 1], [sites[2], sites[0], sites[1]])
 
     assert cluster == permuted_cluster
+
+
+def test_orbit_str_returns_cluster_summary():
+    assert str(Orbit()) == "No cluster in this orbit!"
+
+    orbit = Orbit()
+    orbit.attach_cluster(
+        Cluster.from_sites(
+            _sites(["Na", "Cl"], [[0, 0, 0], [1, 0, 0]]),
+            site_indices=[3, 7],
+        )
+    )
+    summary = str(orbit)
+    assert summary.startswith("Cluster[0]:")
+    assert "(3, 7)" in summary
+
+
+def test_nearest_match_recovers_a_distorted_large_environment():
+    rng = np.random.default_rng(0)
+    species = ["Na"] * 7 + ["Si"] * 7
+    coords = rng.uniform(-4, 4, size=(14, 3))
+    reference = Cluster(species=species, coords=coords)
+    shuffle = np.concatenate([rng.permutation(7), 7 + rng.permutation(7)])
+    distorted = coords[shuffle] + rng.normal(0, 0.03, size=coords.shape)
+    candidate = Cluster(species=species, coords=distorted)
+
+    with pytest.raises(ValueError, match="No matching"):
+        ClusterMatcher(reference).match(candidate)
+    # Trying every permutation would take 7! * 7! (25 million) tries.
+    match = ClusterMatcher(reference).match(candidate, find_nearest_if_fail=True)
+    assert [int(shuffle[i]) for i in match.reference_to_candidate] == list(range(14))
+    assert match.score > 0

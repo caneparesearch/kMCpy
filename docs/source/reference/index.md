@@ -7,9 +7,18 @@ module-level documentation. For task-oriented workflows, start with the
 
 ## API Reference
 
-The API reference is generated from the Python source and docstrings:
+The API reference is generated from the Python source and docstrings, one
+page per module. Start from the [`kmcpy`][kmcpy] package or a subpackage:
 
-- [API reference](../modules/api.rst)
+- [`kmcpy.simulator`][kmcpy.simulator]: `Simulation`, `KMC`, `Configuration`,
+  `State`, `Tracker`, and rate sums.
+- [`kmcpy.models`][kmcpy.models]: `LocalBarrierModel`, `LocalClusterExpansion`,
+  `CompositeLCEModel`, site-energy models, and fitting.
+- [`kmcpy.structure`][kmcpy.structure]: `LatticeStructure`, `Occupation`, site
+  orders, local environments, clusters, and basis functions.
+- [`kmcpy.event`][kmcpy.event]: events, event generation, and hop direction.
+- [`kmcpy.io`][kmcpy.io]: CIF reading, model files, and `NEBEntry`.
+- [`kmcpy.units`][kmcpy.units]: unit conventions.
 
 ## Configuration Fields
 
@@ -21,10 +30,3 @@ uv run python -c "from kmcpy.simulator.config import Configuration; Configuratio
 
 This is often the fastest way to check whether a field belongs to the physical
 system configuration or runtime controls.
-
-```{toctree}
-:maxdepth: 1
-:hidden:
-
-../modules/api
-```

@@ -10,7 +10,7 @@ This test suite covers:
 
 import pytest
 import numpy as np
-from kmcpy.structure.basis import OccupationBasis, ChebyshevBasis, Occupation
+from kmcpy.structure.basis import OccupationBasis, ChebyshevBasis, BasisOccupation
 
 
 class TestOccupationBasis:
@@ -100,14 +100,14 @@ class TestOccupation:
     
     def test_init_chebyshev(self):
         """Test Occupation initialization with Chebyshev basis."""
-        occ = Occupation([0, 1, 0, 1], basis='chebyshev')
+        occ = BasisOccupation([0, 1, 0, 1], basis='chebyshev')
         assert occ.basis == 'chebyshev'
         assert occ.values == [0, 1, 0, 1]
         assert len(occ) == 4
     
     def test_init_occupation(self):
         """Test initialization with occupation basis."""
-        occ = Occupation([0, 1, 0, 1], basis='occupation')
+        occ = BasisOccupation([0, 1, 0, 1], basis='occupation')
         assert occ.basis == 'occupation'
         assert occ.values == [0, 1, 0, 1]
         assert len(occ) == 4
@@ -116,24 +116,24 @@ class TestOccupation:
         """Test validation with Chebyshev basis."""
         # Valid values
         # Test with chebyshev basis (should work)
-        Occupation([0, 1], basis='chebyshev')  # Should not raise
+        BasisOccupation([0, 1], basis='chebyshev')  # Should not raise
         
         # Invalid values
         with pytest.raises(ValueError, match="Invalid values"):
-            Occupation([-1, 1], basis='chebyshev')  # -1 not valid in Chebyshev
+            BasisOccupation([-1, 1], basis='chebyshev')  # -1 not valid in Chebyshev
     
     def test_init_validation_occupation(self):
         """Test validation with occupation basis."""
         # Valid values
-        Occupation([0, 1], basis='occupation')  # Should not raise
+        BasisOccupation([0, 1], basis='occupation')  # Should not raise
         
         # Invalid values
         with pytest.raises(ValueError, match="Invalid values"):
-            Occupation([-1, 1], basis='occupation')  # -1 not valid in occupation
+            BasisOccupation([-1, 1], basis='occupation')  # -1 not valid in occupation
         
     def test_properties(self):
         """Test basic properties."""
-        occ = Occupation([0, 1, 0], basis='chebyshev')
+        occ = BasisOccupation([0, 1, 0], basis='chebyshev')
         assert occ.basis == 'chebyshev'
         assert np.array_equal(occ.data, np.array([0, 1, 0]))
         assert occ.values == [0, 1, 0]
@@ -141,7 +141,7 @@ class TestOccupation:
     
     def test_indexing_and_slicing(self):
         """Test indexing and slicing operations."""
-        occ = Occupation([0, 1, 0, 1], basis='chebyshev')
+        occ = BasisOccupation([0, 1, 0, 1], basis='chebyshev')
         
         # Single index
         assert occ[0] == 0
@@ -149,13 +149,13 @@ class TestOccupation:
         
         # Slicing returns new Occupation
         sub_occ = occ[1:3]
-        assert isinstance(sub_occ, Occupation)
+        assert isinstance(sub_occ, BasisOccupation)
         assert sub_occ.values == [1, 0]
         assert sub_occ.basis == 'chebyshev'
     
     def test_setitem(self):
         """Test setting values."""
-        occ = Occupation([0, 0], basis='chebyshev')
+        occ = BasisOccupation([0, 0], basis='chebyshev')
         occ[0] = 1
         assert occ[0] == 1
         
@@ -165,16 +165,16 @@ class TestOccupation:
     
     def test_iteration(self):
         """Test iteration over occupation values."""
-        occ = Occupation([0, 1, 0], basis='chebyshev')
+        occ = BasisOccupation([0, 1, 0], basis='chebyshev')
         values = list(occ)
         assert values == [0, 1, 0]
     
     def test_equality(self):
         """Test equality comparison."""
-        occ1 = Occupation([0, 1], basis='chebyshev')
-        occ2 = Occupation([0, 1], basis='chebyshev')
-        occ3 = Occupation([0, 1], basis='occupation')
-        occ4 = Occupation([1, 0], basis='chebyshev')
+        occ1 = BasisOccupation([0, 1], basis='chebyshev')
+        occ2 = BasisOccupation([0, 1], basis='chebyshev')
+        occ3 = BasisOccupation([0, 1], basis='occupation')
+        occ4 = BasisOccupation([1, 0], basis='chebyshev')
         
         assert occ1 == occ2  # Same values and basis
         assert occ1 != occ3  # Different basis
@@ -183,37 +183,37 @@ class TestOccupation:
     
     def test_string_representations(self):
         """Test string representations."""
-        occ = Occupation([0, 1], basis='chebyshev')
-        assert "Occupation([0, 1], basis='chebyshev')" in repr(occ)
+        occ = BasisOccupation([0, 1], basis='chebyshev')
+        assert "BasisOccupation([0, 1], basis='chebyshev')" in repr(occ)
         assert "Chebyshev occupation: [0, 1]" in str(occ)
     
     def test_count_operations_chebyshev(self):
         """Test counting operations with Chebyshev basis."""
-        occ = Occupation([0, 1, 0, 1, 1], basis='chebyshev')
+        occ = BasisOccupation([0, 1, 0, 1, 1], basis='chebyshev')
         assert occ.count_occupied() == 2  # Two state-0 values
         assert occ.count_vacant() == 3    # Three state-1 values
     
     def test_count_operations_occupation(self):
         """Test counting operations with occupation basis."""
-        occ = Occupation([0, 1, 0, 1, 1], basis='occupation')
+        occ = BasisOccupation([0, 1, 0, 1, 1], basis='occupation')
         assert occ.count_occupied() == 3  # Three 1 values
         assert occ.count_vacant() == 2    # Two 0 values
     
     def test_get_indices_chebyshev(self):
         """Test getting indices with Chebyshev basis."""
-        occ = Occupation([0, 1, 0, 1], basis='chebyshev')
+        occ = BasisOccupation([0, 1, 0, 1], basis='chebyshev')
         assert occ.get_occupied_indices() == [0, 2]  # state 0 at indices 0, 2
         assert occ.get_vacant_indices() == [1, 3]    # state 1 at indices 1, 3
     
     def test_get_indices_occupation(self):
         """Test getting indices with occupation basis."""
-        occ = Occupation([0, 1, 0, 1], basis='occupation')
+        occ = BasisOccupation([0, 1, 0, 1], basis='occupation')
         assert occ.get_occupied_indices() == [1, 3]  # 1 at indices 1, 3
         assert occ.get_vacant_indices() == [0, 2]    # 0 at indices 0, 2
     
     def test_flip_operations(self):
         """Test flipping operations."""
-        occ = Occupation([0, 1, 0], basis='chebyshev')
+        occ = BasisOccupation([0, 1, 0], basis='chebyshev')
         
         # Flip single index - returns new object
         flipped = occ.flip(0)
@@ -231,13 +231,13 @@ class TestOccupation:
     def test_basis_conversion(self):
         """Test basis conversion."""
         # Chebyshev to occupation
-        cheb_occ = Occupation([0, 1, 0, 1], basis='chebyshev')
+        cheb_occ = BasisOccupation([0, 1, 0, 1], basis='chebyshev')
         occ_occ = cheb_occ.to_basis('occupation')
         assert occ_occ.basis == 'occupation'
         assert occ_occ.values == [1, 0, 1, 0]
         
         # Occupation to Chebyshev  
-        occ_occ = Occupation([0, 1, 0, 1], basis='occupation')
+        occ_occ = BasisOccupation([0, 1, 0, 1], basis='occupation')
         cheb_occ = occ_occ.to_basis('chebyshev')
         assert cheb_occ.basis == 'chebyshev'
         assert cheb_occ.values == [1, 0, 1, 0]
@@ -252,7 +252,7 @@ class TestOccupation:
     
     def test_copy(self):
         """Test copying."""
-        occ = Occupation([0, 1], basis='chebyshev')
+        occ = BasisOccupation([0, 1], basis='chebyshev')
         copied = occ.copy()
         
         assert copied == occ
@@ -266,61 +266,42 @@ class TestOccupation:
     def test_factory_methods_chebyshev(self):
         """Test factory methods with Chebyshev basis."""
         # zeros (all vacant = state 1)
-        occ = Occupation.zeros(3, basis='chebyshev')
+        occ = BasisOccupation.zeros(3, basis='chebyshev')
         assert occ.values == [1, 1, 1]
         assert occ.count_vacant() == 3
         
         # ones (all occupied/first species = state 0)
-        occ = Occupation.ones(3, basis='chebyshev')
+        occ = BasisOccupation.ones(3, basis='chebyshev')
         assert occ.values == [0, 0, 0]
         assert occ.count_occupied() == 3
     
     def test_factory_methods_occupation(self):
         """Test factory methods with occupation basis."""
         # zeros (all vacant = 0)
-        occ = Occupation.zeros(3, basis='occupation')
+        occ = BasisOccupation.zeros(3, basis='occupation')
         assert occ.values == [0, 0, 0]
         assert occ.count_vacant() == 3
         
         # ones (all occupied = 1)
-        occ = Occupation.ones(3, basis='occupation')
+        occ = BasisOccupation.ones(3, basis='occupation')
         assert occ.values == [1, 1, 1]
         assert occ.count_occupied() == 3
-    
-    def test_random_factory(self):
-        """Test random factory method."""
-        # Test with fixed seed for reproducibility
-        occ1 = Occupation.random(10, basis='chebyshev', fill_fraction=0.5, seed=42)
-        occ2 = Occupation.random(10, basis='chebyshev', fill_fraction=0.5, seed=42)
-        assert occ1 == occ2  # Same seed should give same result
-        
-        # Test different fill fractions
-        empty = Occupation.random(10, basis='chebyshev', fill_fraction=0.0, seed=42)
-        assert empty.count_occupied() == 0
-        
-        full = Occupation.random(10, basis='chebyshev', fill_fraction=1.0, seed=42)
-        assert full.count_occupied() == 10
-        
-        # Test with occupation basis
-        occ_basis = Occupation.random(5, basis='occupation', fill_fraction=0.5, seed=42)
-        assert occ_basis.basis == 'occupation'
-        assert all(v in [0, 1] for v in occ_basis.values)
     
     def test_numpy_array_input(self):
         """Test initialization with numpy arrays."""
         arr = np.array([0, 1, 0])
-        occ = Occupation(arr, basis='chebyshev')
+        occ = BasisOccupation(arr, basis='chebyshev')
         assert occ.values == [0, 1, 0]
     
     def test_tuple_input(self):
         """Test initialization with tuples."""
-        occ = Occupation((0, 1, 0), basis='chebyshev')
+        occ = BasisOccupation((0, 1, 0), basis='chebyshev')
         assert occ.values == [0, 1, 0]
     
     def test_edge_cases(self):
         """Test edge cases."""
         # Empty occupation
-        empty = Occupation([], basis='chebyshev')
+        empty = BasisOccupation([], basis='chebyshev')
         assert len(empty) == 0
         assert empty.count_occupied() == 0
         assert empty.count_vacant() == 0
@@ -328,28 +309,28 @@ class TestOccupation:
         assert empty.get_vacant_indices() == []
         
         # Single site
-        single = Occupation([0], basis='chebyshev')
+        single = BasisOccupation([0], basis='chebyshev')
         assert len(single) == 1
         assert single.count_occupied() == 1
         
         # Large array
-        large = Occupation.zeros(1000, basis='chebyshev')
+        large = BasisOccupation.zeros(1000, basis='chebyshev')
         assert len(large) == 1000
         assert large.count_vacant() == 1000
     
     def test_validation_disabled(self):
         """Test that validation can be disabled."""
         # This should not raise an error even with invalid values
-        occ = Occupation([0, 2, -5], basis='chebyshev', validate=False)
+        occ = BasisOccupation([0, 2, -5], basis='chebyshev', validate=False)
         assert occ.values == [0, 2, -5]
 
 
 class TestBasisIntegration:
-    """Test integration between basis classes and Occupation."""
+    """Test integration between basis classes and BasisOccupation."""
     
     def test_roundtrip_conversion(self):
         """Test roundtrip conversion between bases."""
-        original_cheb = Occupation([0, 1, 0, 1], basis='chebyshev')
+        original_cheb = BasisOccupation([0, 1, 0, 1], basis='chebyshev')
         
         # Convert to occupation and back
         occ_version = original_cheb.to_basis('occupation')
@@ -358,7 +339,7 @@ class TestBasisIntegration:
         assert back_to_cheb == original_cheb
         
         # Test the other direction
-        original_occ = Occupation([0, 1, 0, 1], basis='occupation')
+        original_occ = BasisOccupation([0, 1, 0, 1], basis='occupation')
         cheb_version = original_occ.to_basis('chebyshev')
         back_to_occ = cheb_version.to_basis('occupation')
         
@@ -367,7 +348,7 @@ class TestBasisIntegration:
     def test_consistent_operations_across_bases(self):
         """Test that operations give consistent results across bases."""
         # Create equivalent occupations in both bases
-        cheb_occ = Occupation([0, 1, 0, 1, 1], basis='chebyshev')
+        cheb_occ = BasisOccupation([0, 1, 0, 1, 1], basis='chebyshev')
         occ_occ = cheb_occ.to_basis('occupation')
         
         # Counts should be the same

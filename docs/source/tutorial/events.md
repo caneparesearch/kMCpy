@@ -33,7 +33,7 @@ generator.generate_events(
 `event_file` is a bundled event library. It contains both events and event
 dependencies, so a separate dependency CSV is not needed for new workflows.
 
-The important [`EventGenerator.generate_events(...)`](../modules/generators.rst)
+The important [`EventGenerator.generate_events(...)`][kmcpy.event.generators.EventGenerator.generate_events]
 arguments are:
 
 - `structure_file`: CIF or structure file containing all possible mobile-ion

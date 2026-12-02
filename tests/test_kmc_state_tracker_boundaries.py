@@ -8,7 +8,7 @@ import numpy as np
 import pytest
 
 from kmcpy.simulator.kmc import KMC, CallbackExecutionError
-from kmcpy.event import HopStateLookup
+from kmcpy.event.hop import HopStateLookup
 from kmcpy.simulator.property import PropertyPlan
 from kmcpy.simulator.state import State
 from kmcpy.simulator.tracker import Tracker
@@ -164,13 +164,16 @@ def test_kmc_run_routes_dt_to_kmc_update(monkeypatch):
         def show_current_info(self):
             return None
 
-        def write_results(self, label=None):
+        def write_results(self, label=None, output_dir=None):
             self.final_occupations = list(self.state.occupations)
             self.label = label
 
     monkeypatch.setattr(kmc_module, "Tracker", FakeTracker)
 
     kmc = KMC.__new__(KMC)
+    kmc.property_plan = PropertyPlan()
+    kmc._active_tracker = None
+    kmc.hop_state_lookup = None
     kmc.structure = _DummyStructure(["Li", "Li", "O"])
     kmc.event_lib = types.SimpleNamespace(events=[types.SimpleNamespace(mobile_ion_indices=(0, 1))])
     kmc.simulation_state = State(occupations=[0, 1, 1], time=0.0, step=0)
@@ -188,11 +191,11 @@ def test_kmc_run_routes_dt_to_kmc_update(monkeypatch):
     proposed_dts = iter([0.01, 0.02, 0.11, 0.12, 0.21, 0.22])
 
     def fake_propose(events):
-        return events[0], next(proposed_dts)
+        return events[0], next(proposed_dts), 0
 
     update_dt_calls = []
 
-    def fake_update(event, dt=0.0):
+    def fake_update(event, dt=0.0, event_index=None):
         update_dt_calls.append(dt)
         kmc.simulation_state.time += dt
         kmc.simulation_state.step += 1
@@ -350,7 +353,8 @@ def test_tracker_write_results_includes_custom_records(tmp_path):
 @pytest.mark.unit
 def test_kmc_attachment_management():
     kmc = KMC.__new__(KMC)
-    kmc._ensure_property_state()
+    kmc.property_plan = PropertyPlan()
+    kmc._active_tracker = None
 
     def custom_prop(state, step, sim_time):
         return step + sim_time
@@ -385,7 +389,8 @@ def test_kmc_attachment_management():
 @pytest.mark.unit
 def test_kmc_runtime_property_config_application():
     kmc = KMC.__new__(KMC)
-    kmc._ensure_property_state()
+    kmc.property_plan = PropertyPlan()
+    kmc._active_tracker = None
 
     runtime_config = types.SimpleNamespace(
         property_sampling_interval=7,
@@ -406,3 +411,21 @@ def test_kmc_runtime_property_config_application():
     assert kmc.property_plan.builtin_enabled["msd"] is False
     assert kmc.property_plan.builtin_enabled["conductivity"] is False
     assert kmc.list_attachments() == ["cfg_callback"]
+
+
+@pytest.mark.unit
+def test_tracker_follows_ion_locations_changed_outside():
+    tracker, state = _make_tracker()
+    event = types.SimpleNamespace(mobile_ion_indices=(0, 1))
+
+    tracker.update(event=event, dt=0.0)  # ion 0 hops from site 0 to site 1
+    state.apply_event(event, dt=0.0)
+    np.testing.assert_allclose(tracker.displacement[0], [0.5, 0.0, 0.0])
+
+    # Move the ion back by hand; the next hop starts from site 0 again.
+    tracker.mobile_ion_specie_locations[0] = 0
+    state.occupations = [0, 1, 1]
+    tracker.update(event=event, dt=0.0)
+    assert tracker.mobile_ion_specie_locations.tolist() == [1]
+    assert tracker.hop_counter.tolist() == [2]
+    np.testing.assert_allclose(tracker.displacement[0], [1.0, 0.0, 0.0])

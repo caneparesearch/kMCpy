@@ -5,7 +5,6 @@ from __future__ import annotations
 from dataclasses import dataclass
 from itertools import combinations
 import hashlib
-import itertools
 import json
 import logging
 from typing import Any, Sequence
@@ -85,27 +84,22 @@ class Orbit(MSONable):
         self.clusters.append(cluster)
         self.multiplicity += 1
 
-    def get_cluster_function(self, occupancy):
-        """Return the orbit-averaged cluster function."""
-        return (1 / self.multiplicity) * sum(
-            cluster.get_cluster_function(occupancy) for cluster in self.clusters
-        )
-
     def __str__(self):
-        try:
-            for i, cluster in enumerate(self.clusters):
-                logger.info(
-                    "Cluster[%d]: %5s\t%10s\t%8.3f\t%8.3f\t%5s\t%5d",
-                    i,
-                    cluster.type,
-                    str(cluster.site_indices),
-                    cluster.max_length,
-                    cluster.min_length,
-                    cluster.sym,
-                    self.multiplicity,
-                )
-        except TypeError:
-            logger.info("No cluster in this orbit!")
+        if not self.clusters:
+            return "No cluster in this orbit!"
+        return "\n".join(
+            "Cluster[%d]: %5s\t%10s\t%8.3f\t%8.3f\t%5s\t%5d"
+            % (
+                i,
+                cluster.type,
+                str(cluster.site_indices),
+                cluster.max_length,
+                cluster.min_length,
+                cluster.sym,
+                self.multiplicity,
+            )
+            for i, cluster in enumerate(self.clusters)
+        )
 
     def to_xyz(self, fname):
         self.clusters[0].to_xyz(fname)
@@ -254,13 +248,14 @@ class Cluster(MSONable):
         self.metadata = tuple(metadata)
         self.distance_matrix = distance_matrix_array
         self.type = _cluster_type(len(species))
-        self.structure = Molecule(species, coords_array)
+        self._structure = None  # pymatgen Molecule, built on first use (see ``structure``)
         self.max_length, self.min_length, self.bond_distances = (
             self.get_bond_distances()
         )
-        self.sym = sym if sym is not None else ""
+        # Point-group symbol (display only); computed on first use, see ``sym``.
+        self._sym = sym
         if analyze_symmetry:
-            self.sym = self.point_group_symbol
+            self._sym = self.point_group_symbol
 
     @classmethod
     def from_sites(
@@ -326,6 +321,24 @@ class Cluster(MSONable):
         return hashlib.sha256(encoded.encode("utf-8")).hexdigest()
 
     @property
+    def structure(self) -> Molecule:
+        """The cluster as a pymatgen ``Molecule``, built on first use."""
+        if self._structure is None:
+            self._structure = Molecule(list(self.species), np.asarray(self.coords, dtype=float))
+        return self._structure
+
+    @property
+    def sym(self) -> str:
+        """Point-group symbol of the cluster, computed on first use."""
+        if self._sym is None:
+            self._sym = self.point_group_symbol
+        return self._sym
+
+    @sym.setter
+    def sym(self, value: str | None) -> None:
+        self._sym = value
+
+    @property
     def point_group_symbol(self) -> str:
         """Return the cluster point-group symbol, computed on demand."""
         from pymatgen.symmetry.analyzer import PointGroupAnalyzer
@@ -334,12 +347,8 @@ class Cluster(MSONable):
 
     @staticmethod
     def _build_distance_matrix(coords: np.ndarray) -> np.ndarray:
-        n_sites = len(coords)
-        distance_matrix = np.zeros((n_sites, n_sites), dtype=float)
-        for i in range(n_sites):
-            for j in range(n_sites):
-                distance_matrix[i, j] = np.linalg.norm(coords[i] - coords[j])
-        return distance_matrix
+        coords = np.asarray(coords, dtype=float)
+        return np.linalg.norm(coords[:, None, :] - coords[None, :, :], axis=-1)
 
     @staticmethod
     def _build_distance_matrix_from_sites(sites: Sequence[Any]) -> np.ndarray:
@@ -361,10 +370,6 @@ class Cluster(MSONable):
         )
         bond_distances.sort()
         return max(bond_distances), min(bond_distances), bond_distances
-
-    def get_cluster_function(self, occupation):
-        """Return the occupation product for this cluster."""
-        return np.prod([occupation[i] for i in self.site_indices])
 
     def to_xyz(self, fname):
         """Write the cluster structure as XYZ."""
@@ -418,7 +423,7 @@ class Cluster(MSONable):
             sites=Molecule.from_dict(data.get("structure", {})),
             roles=data.get("roles"),
             metadata=data.get("metadata"),
-            sym=data.get("sym", ""),
+            sym=data.get("sym"),
         )
         cluster.max_length = data.get("max_length", cluster.max_length)
         cluster.min_length = data.get("min_length", cluster.min_length)
@@ -559,68 +564,51 @@ class ClusterMatcher:
         candidate_index: int,
         reference_to_candidate: Sequence[int | None],
     ) -> bool:
+        # Same test as np.isclose(reference, candidate, rtol, atol), on plain
+        # floats: this runs for every partial assignment of the search.
+        reference_row = self.reference.distance_matrix[ref_index].tolist()
+        candidate_row = candidate.distance_matrix[candidate_index].tolist()
+        rtol, atol = self.rtol, self.atol
         for other_ref_index, other_candidate_index in enumerate(reference_to_candidate):
             if other_candidate_index is None:
                 continue
-            if not np.isclose(
-                self.reference.distance_matrix[ref_index, other_ref_index],
-                candidate.distance_matrix[candidate_index, other_candidate_index],
-                rtol=self.rtol,
-                atol=self.atol,
-            ):
+            reference_distance = reference_row[other_ref_index]
+            candidate_distance = candidate_row[other_candidate_index]
+            if abs(reference_distance - candidate_distance) > atol + rtol * abs(candidate_distance):
                 return False
         return True
 
     def _nearest_permutation(
         self,
         candidate: Cluster,
+        *,
+        max_matches: int = 64,
     ) -> tuple[tuple[int, ...], float]:
-        candidate_by_label: dict[tuple[str, str], list[int]] = {}
-        for index, label in enumerate(candidate.labels):
-            candidate_by_label.setdefault(label, []).append(index)
+        """Closest assignment when no exact one exists (a distorted cluster).
 
-        label_groups = []
-        for label in sorted(candidate_by_label):
-            reference_indices = [
-                index
-                for index, ref_label in enumerate(self.reference.labels)
-                if ref_label == label
-            ]
-            candidate_permutations = itertools.permutations(candidate_by_label[label])
-            label_groups.append((reference_indices, candidate_permutations))
-
-        best_permutation: list[int] | None = None
-        best_score = float("inf")
-        for group_permutations in itertools.product(
-            *(group[1] for group in label_groups)
-        ):
-            reference_to_candidate = [0] * len(self.reference.species)
-            for (reference_indices, _), candidate_indices in zip(
-                label_groups,
-                group_permutations,
-            ):
-                for reference_index, candidate_index in zip(
-                    reference_indices,
-                    candidate_indices,
-                ):
-                    reference_to_candidate[reference_index] = candidate_index
-            score = float(
-                np.sum(
-                    np.abs(
-                        self.reference.distance_matrix
-                        - candidate.distance_matrix[
-                            np.ix_(reference_to_candidate, reference_to_candidate)
-                        ]
-                    )
-                )
-            )
-            if score < best_score:
-                best_score = score
-                best_permutation = reference_to_candidate
-
-        if best_permutation is None:
+        Repeats the exact search with the tolerance doubled each round, so
+        only assignments that keep every pairwise distance roughly right are
+        tried, and returns the one with the smallest total distance error.
+        """
+        largest = float(np.max(self.reference.distance_matrix, initial=0.0))
+        atol = max(self.atol, 1e-6)
+        while True:
+            atol *= 2.0
+            loose = ClusterMatcher(self.reference, rtol=self.rtol, atol=atol)
+            permutations = loose._matching_permutations(candidate, stop_after=max_matches)
+            if permutations or atol > 2.0 * largest + 1.0:
+                break
+        if not permutations:
             raise ValueError("Could not find a nearest cluster permutation")
-        return tuple(best_permutation), best_score
+        scored = [(self._distance_error(candidate, p), p) for p in permutations]
+        score, permutation = min(scored)
+        return permutation, score
+
+    def _distance_error(self, candidate: Cluster, reference_to_candidate: Sequence[int]) -> float:
+        order = list(reference_to_candidate)
+        return float(
+            np.sum(np.abs(self.reference.distance_matrix - candidate.distance_matrix[np.ix_(order, order)]))
+        )
 
     def _build_match(
         self,

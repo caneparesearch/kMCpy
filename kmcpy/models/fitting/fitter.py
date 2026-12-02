@@ -1,7 +1,6 @@
 #!/usr/bin/env python
 """Model fitting implementations."""
 
-from abc import ABC, abstractmethod
 import logging
 import os
 
@@ -12,29 +11,13 @@ from kmcpy.models.parameters import LCEModelParamHistory, LCEModelParameters
 logger = logging.getLogger(__name__)
 
 
-class BaseFitter(MSONable, ABC):
-    """Main class for model fitting"""
+class LCEFitter(MSONable):
+    """Lasso fitting of local cluster expansion coefficients.
 
-    def __init__(self) -> None:
-        pass
-
-    @abstractmethod
-    def as_dict(self):
-        """Convert the fitting object to a dictionary"""
-        raise NotImplementedError(
-            "This method should be implemented in the subclass to convert the fitting object to a dictionary."
-        )
-
-    @abstractmethod
-    def fit(self, *args, **kwargs):
-        """Fit the model to the data"""
-        raise NotImplementedError(
-            "This method should be implemented in the subclass to fit the model to the data."
-        )
-
-
-class LCEFitter(BaseFitter):
-    """Fitting class for Local Cluster Expansion (LCE) model"""
+    Used by ``LocalClusterExpansion.fit``/``fit_data`` and
+    ``CompositeLCEModel.fit``; ``LCEFitter.from_file`` reads a fitting-results
+    file (``fitting_results.json``) written by earlier fits.
+    """
 
     def __init__(self) -> None:
         """
@@ -178,14 +161,28 @@ class LCEFitter(BaseFitter):
         alpha,
         max_iter,
         normalize,
+        fit_intercept=True,
     ):
-        """Fit Lasso and return unscaled coefficients, intercept, and predictions."""
+        """Fit Lasso and return unscaled coefficients, intercept, and predictions.
+
+        With ``fit_intercept=False`` the constant term is fixed at 0 (features
+        are only scaled, not centered).
+        """
         from sklearn.linear_model import Lasso
         import numpy as np
 
         x = np.asarray(correlation_matrix, dtype=float)
         y = np.asarray(e_kra, dtype=float)
         sample_weight = None if weight is None else np.asarray(weight, dtype=float)
+
+        if not fit_intercept:
+            x_scale = np.sqrt(np.sum(x ** 2, axis=0)) if normalize else np.ones(x.shape[1])
+            x_scale[x_scale == 0.0] = 1.0
+            estimator = Lasso(alpha=alpha, max_iter=max_iter, fit_intercept=False)
+            fit_kwargs = {} if sample_weight is None else {"sample_weight": sample_weight}
+            estimator.fit(x / x_scale, y, **fit_kwargs)
+            keci = estimator.coef_ / x_scale
+            return keci, 0.0, x @ keci
 
         if not normalize:
             estimator = Lasso(alpha=alpha, max_iter=max_iter, fit_intercept=True)
@@ -224,13 +221,14 @@ class LCEFitter(BaseFitter):
         return keci, empty_cluster, y_pred
 
     @classmethod
-    def _leave_one_out_rmse(
+    def leave_one_out_rmse(
         cls,
         correlation_matrix,
         e_kra,
         alpha,
         max_iter,
         normalize,
+        fit_intercept=True,
     ) -> float:
         """Compute the historical unweighted leave-one-out RMSE."""
         import numpy as np
@@ -248,10 +246,120 @@ class LCEFitter(BaseFitter):
                 alpha=alpha,
                 max_iter=max_iter,
                 normalize=normalize,
+                fit_intercept=fit_intercept,
             )
             y_pred = float(x[excluded_index] @ keci + empty_cluster)
             squared_errors.append((float(y[excluded_index]) - y_pred) ** 2)
         return float(np.sqrt(np.mean(squared_errors)))
+
+    def fit_arrays(
+        self,
+        correlation_matrix,
+        targets,
+        weights=None,
+        *,
+        alpha,
+        max_iter=1000000,
+        normalize=True,
+        orbit_fingerprints=None,
+        local_environment_hash=None,
+        fit_intercept=True,
+        tie_matrix=None,
+    ) -> tuple[LCEModelParameters, object, object]:
+        """Fit ECIs in memory, without reading or writing files.
+
+        Args:
+            correlation_matrix: ``(n_samples, n_features)`` correlation vectors.
+            targets: ``n_samples`` target values in meV (e.g. E_KRA).
+            weights: Optional per-sample weights (default 1).
+            alpha: Lasso regularization strength.
+            fit_intercept: Fit a constant term (``False`` fixes it at 0).
+            tie_matrix: ``(n_features, n_free)`` matrix tying coefficients:
+                the fit finds ``n_free`` free coefficients ``c`` and the
+                model's coefficients are ``tie_matrix @ c``.
+
+        Returns:
+            Fitted parameters, predicted targets, and the targets.
+        """
+        from sklearn.metrics import root_mean_squared_error
+
+        from copy import copy
+        from datetime import datetime
+        import numpy as np
+
+        correlation_matrix = np.asarray(correlation_matrix, dtype=float)
+        tie = None if tie_matrix is None else np.asarray(tie_matrix, dtype=float)
+        free_matrix = correlation_matrix if tie is None else correlation_matrix @ tie
+        e_kra = np.asarray(targets, dtype=float)
+        weight = (
+            np.ones(len(e_kra)) if weights is None else np.asarray(weights, dtype=float)
+        )
+        weight_copy = copy(weight)
+
+        keci, empty_cluster, y_pred = self._fit_lasso_values(
+            correlation_matrix=free_matrix,
+            e_kra=e_kra,
+            weight=weight,
+            alpha=alpha,
+            max_iter=max_iter,
+            normalize=normalize,
+            fit_intercept=fit_intercept,
+        )
+        if tie is not None:
+            keci = tie @ keci
+        if orbit_fingerprints is not None and len(keci) != len(orbit_fingerprints):
+            raise ValueError(
+                "orbit_fingerprints length does not match fitted keci length: "
+                f"{len(orbit_fingerprints)} != {len(keci)}"
+            )
+        logger.info("Lasso Results:")
+        logger.info("KECI = \n%s", np.round(keci, 2))
+        logger.info(
+            "There are %s Non Zero KECI", np.count_nonzero(abs(keci) > 1e-2)
+        )
+        logger.info("Empty Cluster = %s", empty_cluster)
+
+        y_true = e_kra
+        logger.info("index\tNEB\tLCE\tNEB-LCE")
+        index = np.linspace(1, len(y_true), num=len(y_true), dtype="int")
+        logger.info(
+            "\n%s",
+            np.round(np.array([index, y_true, y_pred, y_true - y_pred]).T, decimals=2),
+        )
+
+        # cv = sqrt(mean(scores)) + N_nonzero_eci*penalty, penalty = 0 here
+        loocv = self.leave_one_out_rmse(
+            correlation_matrix=free_matrix,
+            e_kra=e_kra,
+            alpha=alpha,
+            max_iter=max_iter,
+            normalize=normalize,
+            fit_intercept=fit_intercept,
+        )
+        logger.info("LOOCV = %s meV", np.round(loocv, 2))
+        # compute RMS error
+        rmse = root_mean_squared_error(y_true, y_pred)
+        logger.info("RMSE = %s meV", np.round(rmse, 2))
+        now = datetime.now()
+        time_stamp = now.timestamp()
+        time = now.strftime("%m/%d/%Y, %H:%M:%S")
+        lce_model_params = LCEModelParameters(
+            keci=keci.tolist(),
+            empty_cluster=empty_cluster,
+            cluster_site_indices=[],
+            weight=weight_copy.tolist(),
+            alpha=alpha,
+            time_stamp=time_stamp,
+            time=time,
+            rmse=rmse,
+            loocv=loocv,
+            normalize=normalize,
+            orbit_fingerprints=orbit_fingerprints,
+            local_environment_hash=local_environment_hash,
+        )
+        self.model_parameters = lce_model_params
+
+        return lce_model_params, y_pred, y_true
 
     def fit(
         self,
@@ -301,77 +409,24 @@ class LCEFitter(BaseFitter):
         m is the number of E_KRA
         n is the number of clusers
         """
-        from sklearn.metrics import root_mean_squared_error
-
-        from copy import copy
-        from datetime import datetime
         import numpy as np
 
         logger.info("Loading E_KRA from %s ...", ekra_fname)
         e_kra = np.loadtxt(ekra_fname)
         weight = np.loadtxt(weight_fname)
-        weight_copy = copy(weight)
         correlation_matrix = np.loadtxt(corr_fname)
 
-        keci, empty_cluster, y_pred = self._fit_lasso_values(
-            correlation_matrix=correlation_matrix,
-            e_kra=e_kra,
-            weight=weight,
+        lce_model_params, y_pred, y_true = self.fit_arrays(
+            correlation_matrix,
+            e_kra,
+            weights=weight,
             alpha=alpha,
             max_iter=max_iter,
-            normalize=normalize,
-        )
-        if orbit_fingerprints is not None and len(keci) != len(orbit_fingerprints):
-            raise ValueError(
-                "orbit_fingerprints length does not match fitted keci length: "
-                f"{len(orbit_fingerprints)} != {len(keci)}"
-            )
-        logger.info("Lasso Results:")
-        logger.info("KECI = \n%s", np.round(keci, 2))
-        logger.info(
-            "There are %s Non Zero KECI", np.count_nonzero(abs(keci) > 1e-2)
-        )
-        logger.info("Empty Cluster = %s", empty_cluster)
-
-        y_true = e_kra
-        logger.info("index\tNEB\tLCE\tNEB-LCE")
-        index = np.linspace(1, len(y_true), num=len(y_true), dtype="int")
-        logger.info(
-            "\n%s",
-            np.round(np.array([index, y_true, y_pred, y_true - y_pred]).T, decimals=2),
-        )
-
-        # cv = sqrt(mean(scores)) + N_nonzero_eci*penalty, penalty = 0 here
-        loocv = self._leave_one_out_rmse(
-            correlation_matrix=correlation_matrix,
-            e_kra=e_kra,
-            alpha=alpha,
-            max_iter=max_iter,
-            normalize=normalize,
-        )
-        logger.info("LOOCV = %s meV", np.round(loocv, 2))
-        # compute RMS error
-        rmse = root_mean_squared_error(y_true, y_pred)
-        logger.info("RMSE = %s meV", np.round(rmse, 2))
-        np.savetxt(fname=keci_fname, X=keci, fmt="%.8f")
-        now = datetime.now()
-        time_stamp = now.timestamp()
-        time = now.strftime("%m/%d/%Y, %H:%M:%S")
-        lce_model_params = LCEModelParameters(
-            keci=keci.tolist(),
-            empty_cluster=empty_cluster,
-            cluster_site_indices=[],
-            weight=weight_copy.tolist(),
-            alpha=alpha,
-            time_stamp=time_stamp,
-            time=time,
-            rmse=rmse,
-            loocv=loocv,
             normalize=normalize,
             orbit_fingerprints=orbit_fingerprints,
             local_environment_hash=local_environment_hash,
         )
-        self.model_parameters = lce_model_params
+        np.savetxt(fname=keci_fname, X=lce_model_params.keci, fmt="%.8f")
 
         if fit_results_fname:
             self._save_fit_results_history(lce_model_params, fit_results_fname)

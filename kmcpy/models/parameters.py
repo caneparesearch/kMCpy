@@ -12,7 +12,7 @@ from monty.serialization import dumpfn, loadfn
 
 @dataclass
 class LCEModelParameters(MSONable):
-    """Fitted parameters for a :class:`LocalClusterExpansion` model."""
+    """Fitted parameters for a ``LocalClusterExpansion`` model."""
 
     keci: list[float]
     empty_cluster: float

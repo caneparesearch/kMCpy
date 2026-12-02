@@ -6,13 +6,14 @@ scientific quantity you need.
 
 ## What kMC Needs
 
-The simulator needs a rate model with:
+The simulator needs a subclass of `kmcpy.models.BaseModel` with:
 
 ```python
 compute_probability(event=event, runtime_config=runtime_config, simulation_state=state)
 ```
 
-The method should return an event rate in Hz. It can use the current
+`BaseModel` supplies default versions of the optional hooks below, which kMC
+calls on every model. The method should return an event rate in Hz. It can use the current
 occupations from `simulation_state.occupations` and the event endpoints from
 `event.mobile_ion_indices`.
 
@@ -67,6 +68,32 @@ apply_event(event=event, simulation_state=state)
 Use these hooks to build caches once and update them after accepted events. Do
 not rebuild full external occupations inside every `compute_probability(...)`
 call.
+
+After each accepted event, KMC refreshes the rates of all dependent events
+through:
+
+```python
+compute_probabilities(
+    events=events,
+    event_indices=event_indices,
+    runtime_config=runtime_config,
+    simulation_state=state,
+)
+```
+
+`BaseModel` implements it by calling `compute_probability(...)` for each index,
+so most models do not need it. Override it only for a batched implementation,
+and return exactly the same rates in Hz as the per-event method.
+`CompositeLCEModel` does this for plain `LocalClusterExpansion` submodels.
+
+For the largest speedup, a model can also return its rates as a numba kernel
+from `compiled_rates(events=..., runtime_config=..., simulation_state=...)`
+(see `kmcpy.models.base.CompiledRates`). KMC then runs whole stretches of
+steps in compiled code and only returns to Python at the end of a pass or
+when a property is due; `apply_event` is not called for those steps.
+`CompositeLCEModel` provides one, which makes its steps about 30x faster. Models
+without a kernel, including `LocalBarrierModel`, run step by step in Python
+with the same results.
 
 ## Serialization
 

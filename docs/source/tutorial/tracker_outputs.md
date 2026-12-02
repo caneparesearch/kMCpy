@@ -1,8 +1,8 @@
 # Tracker And Output Files
 
-[`KMC`](../modules/kmc.rst) runs the algorithm.
-[`State`](../modules/state.rst) owns the mutable occupations.
-[`Tracker`](../modules/tracker.rst) observes the trajectory and writes output.
+[`KMC`][kmcpy.simulator.kmc.KMC] runs the algorithm.
+[`State`][kmcpy.simulator.state.State] owns the mutable occupations.
+[`Tracker`][kmcpy.simulator.tracker.Tracker] observes the trajectory and writes output.
 
 ## Built-In Outputs
 
@@ -36,7 +36,7 @@ print(tracker.return_current_info())
 Use custom properties when you need to sample a quantity during the simulation:
 
 ```python
-from kmcpy import KMC
+from kmcpy.simulator import KMC
 
 
 def vacancy_count(state, step, sim_time):

@@ -68,5 +68,8 @@ uv pip install -e . # this makes the installation using the editable mode
 You can access the documentation at [https://kmcpy.readthedocs.io/](https://kmcpy.readthedocs.io/). However, if you want to build the documentation locally, you can do so by following these steps:
 ```shell
 uv sync --extra doc
-python scripts/build_doc.py
+uv run zensical serve   # live preview at http://localhost:8000
+uv run zensical build   # static site in site/
 ```
+
+The API reference is generated from the docstrings on every build.
