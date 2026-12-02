@@ -6,7 +6,7 @@ before preparing the final simulation input.
 
 | Model | Use When | Data Needed |
 |---|---|---|
-| [`RuleBarrierModel`][kmcpy.models.rule_barrier_model.RuleBarrierModel] | Barriers can be written as explicit local rules. | Constants, count rules, wildcard rules, or exact local environments. |
+| [`RuleBarrierModel`][kmcpy.models.rule_barrier_model.RuleBarrierModel] | Barriers can be written as explicit local rules. | Constants, count rules, or exact local environments. |
 | [`LocalClusterExpansion`][kmcpy.models.local_cluster_expansion.LocalClusterExpansion] | A local scalar should be fitted from local-environment data. | A reference local lattice, cluster cutoffs, and fitted coefficients from NEB or other target data. |
 | [`LCEBarrierModel`][kmcpy.models.lce_barrier_model.LCEBarrierModel] | You have one model for `E_KRA` and optionally another for the energy change ΔE of a hop. | A fitted KRA model and an optional ΔE model. |
 | [`ExternalDeltaEModel`][kmcpy.models.external.delta_e.ExternalDeltaEModel] | A callable or external code supplies ΔE. | A runtime object or callable plus site/state mappings. |
@@ -28,45 +28,31 @@ model.to("rule_barrier_model.json")
 - `barrier`: activation barrier in meV, used for every valid event.
 
 Rules are evaluated in order. The first matching rule provides the barrier; if
-no rule matches, `default_barrier` is used. For species-count rules, provide
-`site_species` so kMCpy can translate each active-site occupation state into a
-chemical label:
+no rule matches, `default_barrier` is used. A count rule counts the sites
+around the hop that carry a species; species are named as in the lattice
+structure (`"X"` is a vacancy):
 
 ```python
 from kmcpy.models import RuleBarrierModel
 
-model = RuleBarrierModel(
-    default_barrier=350.0,
-    site_species={
-        5: {0: "P", 1: "Si"},
-        6: {0: "Si", 1: "P"},
-        7: {0: "Al", 1: "Si"},
-        8: {0: "Si", 1: "P"},
-    },
-)
-model.add_species_count_rule(
-    name="si_rich",
-    sites="local_env",
-    species="Si",
-    min_count=3,
-    barrier=420.0,
-)
+model = RuleBarrierModel(default_barrier=350.0)
+model.add_count_rule(name="si_rich", species="Si", min_count=3, barrier=420.0)
 model.to("rule_barrier_model.json")
 ```
 
 The important arguments are:
 
 - `default_barrier`: fallback barrier in meV.
-- `site_species`: mapping `{active_site_index: {state_index: species_label}}`
-  used by species-count rules.
-- `sites`: which sites the rule counts. `"local_env"` counts the event local
-  environment. `"canonical"` counts the two mobile-ion endpoints followed by
-  the local-environment sites with duplicates removed.
+- `species`: a species name, or a list of names (any of them counts).
+- `sites`: which sites of the event are counted: `"local"` (default, the
+  event's local sites), `"mobile"` (its two end sites) or `"all"`.
 - `min_count`, `max_count`, or `count`: the count condition.
 - `barrier`: barrier in meV returned when the rule matches.
 
-For exact-match tables, wildcard patterns, and more rule examples, see
-[Use advanced local barrier rules](../howto/rule_barrier_model.md).
+Rules never refer to "the k-th local site": an environment with a symmetry
+axis has several equally valid site orders. For tables of exact local
+environments (matched in every symmetry-equivalent order) and more examples,
+see [Use local barrier rules](../howto/local_barrier_model.md).
 
 ## LCE Branch
 

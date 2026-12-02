@@ -96,26 +96,3 @@ def test_external_delta_e_model_mapped_type_is_inferred_from_model_file(tmp_path
     assert "filetype" not in payload
     model = RateModel.load(model_file)
     assert isinstance(model, ExternalDeltaEModel)
-
-
-@pytest.mark.unit
-def test_local_barrier_exact_rules_reject_duplicate_entries():
-    entries = [
-        {
-            "mobile_site_indices": [0, 1],
-            "local_site_indices": [1, 2, 3],
-            "occupations": [1, 0, 1, 0],
-            "properties": {"barrier": 100.0},
-        },
-        {
-            "mobile_site_indices": [0, 1],
-            "local_site_indices": [1, 2, 3],
-            "occupations": [1, 0, 1, 0],
-            "properties": {"barrier": 110.0},
-        },
-    ]
-
-    with pytest.raises(
-        ValueError, match="Duplicate exact local-barrier rule"
-    ):
-        RuleBarrierModel.from_exact_entries(entries=entries)

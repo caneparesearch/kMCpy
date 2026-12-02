@@ -211,8 +211,9 @@ kmcpy run --help
 
 ## Build local barrier models
 For direct barrier logic, use `RuleBarrierModel`. It supports constant barriers,
-count rules, species-count rules, wildcard patterns, and exact catalog-style
-matches. Barrier values are in meV.
+count rules ("how many sites around the hop carry a species") and tables of
+exact local environments, matched in every symmetry-equivalent order. Barrier
+values are in meV.
 
 Constant barrier:
 ```python
@@ -222,46 +223,23 @@ model = RuleBarrierModel.constant_barrier(300.0)
 model.to("model.json")
 ```
 
-Species-count rule, for example "more than 3 Si in the local environment":
+Count rule, for example "more than 3 Si in the local environment":
 ```python
-model = RuleBarrierModel(
-    default_barrier=300.0,
-    site_species={
-        1: {-1: "P", 1: "Si"},
-        2: {-1: "Si", 1: "P"},
-        3: {-1: "Si", 1: "P"},
-        4: {-1: "Al", 1: "Si"},
-    },
-)
-model.add_species_count_rule(
-    name="si_rich",
-    sites="local_env",
-    species="Si",
-    min_count=4,
-    barrier=420.0,
-)
+model = RuleBarrierModel(default_barrier=300.0)
+model.add_count_rule(name="si_rich", species="Si", min_count=4, barrier=420.0)
 model.to("model.json")
 ```
 
-Exact catalog-style match:
+Exact local environment, taken from an event in a simulation state:
 ```python
-model = RuleBarrierModel.from_exact_entries([
-    {
-        "mobile_site_indices": [0, 1],
-        "local_site_indices": [1, 2, 3],
-        "occupations": [1, -1, 1, -1],
-        "properties": {"barrier": 250.0},
-    }
-])
+entry = RuleBarrierModel.entry_from_event_state(event, state, {"barrier": 250.0})
+model = RuleBarrierModel.from_exact_entries([entry], default_barrier=300.0)
 ```
 
 Use the generated model file in a simulation input by pointing to it:
 ```yaml
 model: model.json
 ```
-
-Exact catalog-style data should be represented as `RuleBarrierModel` exact
-rules rather than a separate catalog model.
 
 ## Citation
 If you use kMCpy in your research, please cite it as follows:

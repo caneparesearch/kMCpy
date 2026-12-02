@@ -11,7 +11,7 @@ from kmcpy.models.base import MODEL_FILETYPE
 
 def _barrier_model() -> RuleBarrierModel:
     model = RuleBarrierModel(default_barrier=300.0, name="barrier")
-    model.add_state_count_rule("vacant", barrier=250.0, min_count=1)
+    model.add_count_rule("X", barrier=250.0, min_count=1)
     return model
 
 

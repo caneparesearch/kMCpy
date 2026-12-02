@@ -174,6 +174,27 @@ one HDF5 file during the run. Runs can record their trajectory.
   `kmcpy.event.register_event_generator`. `EventGenerator` is no longer
   exported from `kmcpy.event` (it is the internal engine of `HopEvents`; use
   `kmcpy.event.generators.EventGenerator` if you need it).
+- `RuleBarrierModel` rules only use quantities that do not depend on the
+  order of the local sites (an environment with a rotation axis or a mirror
+  has several equally valid orders):
+  - `state_count` and `species_count` are one `count` rule
+    (`add_count_rule(species=, sites=, count= / min_count= / max_count=)`).
+    Species are named as in the lattice structure (`"X"` is a vacancy) or
+    given as species indices; `site_species` is removed. `sites` is
+    `"local"` (default), `"mobile"` or `"all"` (the event's sites; before,
+    `"all"` meant every site of the configuration).
+  - `exact` rules store the hop's local environment (positions, allowed
+    species, roles, species) instead of absolute site indices, and match
+    every event whose environment is the same in any distance-preserving
+    order. Make them with `entry_from_event_state`. `add_exact_rule` is
+    removed.
+  - `pattern` rules, the `canonical` / `from` / `to` selectors, explicit site
+    lists, per-rule event filters (`mobile_site_indices` /
+    `local_site_indices` on non-exact rules) and the `occupied` / `vacant`
+    aliases are removed.
+  - Rule files from before: count rules are converted on load; pattern rules
+    and absolute-index rules (including old exact entries) raise an error
+    that says why.
 
 ### New features
 

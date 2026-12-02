@@ -1,216 +1,113 @@
-"""Characterization tests for RuleBarrierModel rule parsing, matching, and I/O."""
+"""RuleBarrierModel rules: parsing, matching, symmetry-invariant exact rules, files from before 0.5."""
 
 import re
 from itertools import product
+from pathlib import Path
 
+import numpy as np
 import pytest
+from pymatgen.symmetry.analyzer import SpacegroupAnalyzer
 
+import kmcpy
 from kmcpy.event import HopEvent
 from kmcpy.models import BarrierRule, RuleBarrierModel
+from kmcpy.structure import Occupation
+from kmcpy.structure.state import SimulationState
 from tests.helpers import make_state
 
-STATE_ALIAS_MESSAGE = (
-    "must be a nonnegative integer state index or one of "
-    "['match', 'mismatch', 'occupied', 'other', 'template', 'vacancy', 'vacant']"
-)
+FILES = Path(__file__).parent / "files"
 
-ALL_RULE_TYPES = [
-    {"name": "gate", "barrier": 100, "mobile_site_indices": [0, 1], "local_site_indices": [2, 3]},
-    {
-        "type": "exact",
-        "mobile_site_indices": [0, 1],
-        "local_site_indices": [1, 2, 3],
-        "occupations": [0, "vacant", 1, "occupied"],
-        "properties": {"barrier": 250, "prefactor": 2},
-    },
-    {"pattern": ["*", 1, "occupied", "2"], "barrier": 260.5},
-    {"occupation": "vacant", "sites": [2, 3], "min_count": 1, "max_count": 2, "barrier": 270},
-    {"type": "state_count", "state": 2, "count": 0, "properties": {"barrier": 280}},
-    {"species": "Si", "min_count": 2, "barrier": 290},
-    {"name": "mixed", "species": ["Si", "Al"], "sites": "all", "count": 3, "barrier": 295},
+RULES = [
     {"type": "constant", "barrier": 999},
+    {"species": "Li", "min_count": 2, "barrier": 290},
+    {"name": "mixed", "species": ["Li", 2], "sites": "all", "count": 3, "properties": {"barrier": 295, "prefactor": 2}},
 ]
 
 EXPECTED_RULE_PAYLOADS = [
-    {
-        "name": "gate",
-        "type": "constant",
-        "properties": {"barrier": 100.0},
-        "mobile_site_indices": [0, 1],
-        "local_site_indices": [2, 3],
-    },
-    {
-        "name": "rule_1",
-        "type": "exact",
-        "properties": {"barrier": 250.0, "prefactor": 2.0},
-        "mobile_site_indices": [0, 1],
-        "local_site_indices": [1, 2, 3],
-        "occupations": [0, 1, 1, 0],
-    },
-    {
-        "name": "rule_2",
-        "type": "pattern",
-        "properties": {"barrier": 260.5},
-        "pattern": ["*", 1, 0, 2],
-        "sites": "canonical",
-    },
-    {
-        "name": "rule_3",
-        "type": "state_count",
-        "properties": {"barrier": 270.0},
-        "sites": [2, 3],
-        "state": 1,
-        "min_count": 1,
-        "max_count": 2,
-    },
-    {
-        "name": "rule_4",
-        "type": "state_count",
-        "properties": {"barrier": 280.0},
-        "sites": "local_env",
-        "state": 2,
-        "count": 0,
-    },
-    {
-        "name": "rule_5",
-        "type": "species_count",
-        "properties": {"barrier": 290.0},
-        "sites": "local_env",
-        "species": "Si",
-        "min_count": 2,
-    },
-    {
-        "name": "mixed",
-        "type": "species_count",
-        "properties": {"barrier": 295.0},
-        "sites": "all",
-        "species": ["Si", "Al"],
-        "count": 3,
-    },
-    {"name": "rule_7", "type": "constant", "properties": {"barrier": 999.0}},
+    {"name": "rule_0", "type": "constant", "properties": {"barrier": 999.0}},
+    {"name": "rule_1", "type": "count", "properties": {"barrier": 290.0}, "species": "Li", "sites": "local", "min_count": 2},
+    {"name": "mixed", "type": "count", "properties": {"barrier": 295.0, "prefactor": 2.0},
+     "species": ["Li", 2], "sites": "all", "count": 3},
 ]
-
-SITE_SPECIES = {
-    1: {0: "P", 1: "Si", 2: "Al"},
-    2: {0: "Si", 1: "Al", 2: "P"},
-    3: {0: "Si", 1: "P", 2: "Al"},
-    0: {0: "Na", 1: "X", 2: "Si"},
-}
 
 
 @pytest.mark.unit
 def test_rule_payloads_are_normalized_and_round_trip():
-    model = RuleBarrierModel(
-        rules=ALL_RULE_TYPES,
-        default_barrier=300,
-        site_species={1: {0: "P", "vacant": "Si"}, "2": {0: "Si", 1: "Al"}},
-    )
+    model = RuleBarrierModel(rules=RULES, default_barrier=300)
     payload = model.as_dict()
 
     assert payload["rules"] == EXPECTED_RULE_PAYLOADS
-    assert list(payload["rules"][3]) == [
-        "name", "type", "properties", "sites", "state", "min_count", "max_count"
-    ]
-    assert payload["site_species"] == {"1": {"0": "P", "1": "Si"}, "2": {"0": "Si", "1": "Al"}}
     assert payload["default_properties"] == {"barrier": 300.0}
     assert RuleBarrierModel.from_dict(payload).as_dict() == payload
 
 
-MATCH_RULES = {
-    "gate": {"barrier": 100, "mobile_site_indices": [0, 1], "local_site_indices": [2, 3]},
-    "exact": {
-        "type": "exact",
-        "mobile_site_indices": [0, 1],
-        "local_site_indices": [1, 2, 3],
-        "occupations": [0, "vacant", 1, "occupied"],
-        "barrier": 250,
-    },
-    "pattern": {"pattern": ["*", 1, "occupied", "2"], "barrier": 260.5},
-    "pattern_mobile": {"pattern": [0, "*"], "sites": "mobile_ion", "barrier": 1},
-    "state_from": {"state": 0, "sites": "from", "count": 1, "barrier": 1},
-    "state_to": {"state": 2, "sites": "to", "count": 1, "barrier": 1},
-    "state_range": {"occupation": "vacant", "sites": [2, 3], "min_count": 1, "max_count": 2, "barrier": 270},
-    "state_zero": {"type": "state_count", "state": 2, "count": 0, "barrier": 280},
-    "species_si": {"species": "Si", "min_count": 2, "barrier": 290},
-    "species_mixed": {"species": ["Si", "Al"], "sites": "all", "count": 3, "barrier": 295},
-    "species_canon": {"species": ["P"], "sites": "canonical", "max_count": 1, "barrier": 295},
+# Sites 0..3 allow Li, Na, X (state 0, 1, 2) on a line lattice.
+COUNT_RULES = {
+    "li_local": {"species": "Li", "min_count": 2, "barrier": 1},
+    "vacancy_mobile": {"species": "X", "sites": "mobile", "count": 1, "barrier": 1},
+    "mixed_all": {"species": ["Li", "Na"], "sites": "all", "max_count": 2, "barrier": 1},
+    "index_local": {"species": 1, "count": 0, "barrier": 1},
 }
-MATCH_EVENTS = {
+COUNT_EVENTS = {
     "e01": HopEvent(mobile_site_indices=(0, 1), local_site_indices=(1, 2, 3)),
     "e32": HopEvent(mobile_site_indices=(3, 2), local_site_indices=(0, 1)),
-    "gate": HopEvent(mobile_site_indices=(0, 1), local_site_indices=(2, 3)),
 }
 # Number of the 81 three-state occupations of 4 sites that each rule matches.
 EXPECTED_MATCH_COUNTS = {
-    ("gate", "e01"): 0, ("gate", "e32"): 0, ("gate", "gate"): 81,
-    ("exact", "e01"): 1, ("exact", "e32"): 0,
-    ("pattern", "e01"): 3, ("pattern", "e32"): 3,
-    ("pattern_mobile", "e01"): 27, ("pattern_mobile", "e32"): 27,
-    ("state_from", "e01"): 27, ("state_from", "e32"): 27,
-    ("state_to", "e01"): 27, ("state_to", "e32"): 27,
-    ("state_range", "e01"): 45, ("state_range", "e32"): 45,
-    ("state_zero", "e01"): 24, ("state_zero", "e32"): 36,
-    ("species_si", "e01"): 21, ("species_si", "e32"): 9,
-    ("species_mixed", "e01"): 28, ("species_mixed", "e32"): 28,
-    ("species_canon", "e01"): 60, ("species_canon", "e32"): 60,
+    ("li_local", "e01"): 21, ("li_local", "e32"): 9,
+    ("vacancy_mobile", "e01"): 36, ("vacancy_mobile", "e32"): 36,
+    ("mixed_all", "e01"): 33, ("mixed_all", "e32"): 33,
+    ("index_local", "e01"): 24, ("index_local", "e32"): 36,
 }
 
 
 @pytest.mark.unit
 @pytest.mark.parametrize("rule_name,event_name", sorted(EXPECTED_MATCH_COUNTS))
-def test_rule_match_counts(rule_name, event_name):
-    model = RuleBarrierModel(
-        rules=[MATCH_RULES[rule_name]],
-        default_barrier=-1,
-        site_species=SITE_SPECIES,
-    )
-    event = MATCH_EVENTS[event_name]
-    matches = sum(
-        model.rule_value(state=make_state(list(occupation)), event=event) != -1
-        for occupation in product(range(3), repeat=4)
-    )
+def test_count_rule_match_counts(rule_name, event_name):
+    model = RuleBarrierModel(rules=[COUNT_RULES[rule_name]], default_barrier=-1)
+    event = COUNT_EVENTS[event_name]
+    states = [make_state([*occupation, 2]) for occupation in product(range(3), repeat=4)]
+    matches = sum(model.rule_value(state=state, event=event) != -1 for state in states)
     assert matches == EXPECTED_MATCH_COUNTS[(rule_name, event_name)]
 
 
+@pytest.mark.unit
+def test_count_rules_count_what_their_description_says():
+    """Brute-force reference for the match counts above."""
+    event = COUNT_EVENTS["e01"]
+    species = ("Li", "Na", "X")
+    for occupation in product(range(3), repeat=4):
+        state = make_state([*occupation, 2])
+        local = [species[occupation[site]] for site in event.local_site_indices]
+        model = RuleBarrierModel(rules=[COUNT_RULES["li_local"]], default_barrier=-1)
+        assert (model.rule_value(state=state, event=event) == 1) == (local.count("Li") >= 2)
+
+
 INVALID_RULES = [
-    ("not a dict", TypeError, "Each local barrier rule must be a dictionary"),
+    ("not a dict", TypeError, "Each barrier rule must be a dictionary"),
     ({"type": "bogus", "barrier": 1}, ValueError,
-     "Unsupported local barrier rule type 'bogus'. Supported types: "
-     "['constant', 'exact', 'pattern', 'species_count', 'state_count']"),
-    ({"type": "", "barrier": 1}, ValueError, "Rule 'type' must be a non-empty string"),
+     "Unsupported barrier rule type 'bogus'. Supported types: ['constant', 'count', 'exact']"),
     ({"barrier": True}, TypeError, "'barrier' must be numeric"),
     ({"properties": {}}, ValueError, "'properties' must be a non-empty object"),
     ({"properties": {"barrier": "x"}}, TypeError, "Property 'barrier' must be a numeric value"),
-    ({"properties": {"": 1.0}}, ValueError, "Property names must be non-empty strings"),
-    ({"type": "exact", "mobile_site_indices": [0, 1], "local_site_indices": [2], "occupations": [0, 1], "barrier": 1},
-     ValueError, "Exact rule occupation length must match canonical site count (3), got 2"),
-    ({"type": "exact", "mobile_site_indices": "01", "local_site_indices": [], "occupations": [0, 1], "barrier": 1},
-     TypeError, "'mobile_site_indices' must be a list or tuple of integers"),
-    ({"type": "exact", "mobile_site_indices": [], "local_site_indices": [], "occupations": [0], "barrier": 1},
-     ValueError, "'mobile_site_indices' must be non-empty"),
-    ({"type": "exact", "mobile_site_indices": [0, 1.5], "local_site_indices": [], "occupations": [0, 1], "barrier": 1},
-     TypeError, "'mobile_site_indices' must contain integers only"),
-    ({"type": "exact", "mobile_site_indices": [0, 1], "local_site_indices": [], "occupations": [], "barrier": 1},
-     ValueError, "'occupations' must be non-empty"),
-    ({"pattern": [], "barrier": 1}, ValueError, "'pattern' must be non-empty"),
-    ({"pattern": "01", "barrier": 1}, TypeError, "'pattern' must be a list or tuple"),
-    ({"pattern": ["?"], "barrier": 1}, ValueError, "'pattern' " + STATE_ALIAS_MESSAGE),
-    ({"pattern": [-1], "barrier": 1}, ValueError, "'pattern' " + STATE_ALIAS_MESSAGE),
-    ({"pattern": [0], "sites": "nowhere", "barrier": 1}, ValueError,
-     "Unsupported sites selector 'nowhere'. Supported selectors: "
-     "['all', 'canonical', 'from', 'local_env', 'mobile_ion', 'to']"),
-    ({"pattern": [0], "sites": [0.5], "barrier": 1}, TypeError, "'sites' must contain integers only"),
-    ({"state": "occupied", "barrier": 1}, ValueError,
-     "Count rules must provide at least one of 'count', 'min_count', or 'max_count'"),
-    ({"state": "occupied", "count": 1, "min_count": 0, "barrier": 1}, ValueError,
+    ({"species": "Na", "barrier": 1}, ValueError, "Count rules need 'count', 'min_count' or 'max_count'"),
+    ({"species": "Na", "count": 1, "min_count": 0, "barrier": 1}, ValueError,
      "'count' cannot be combined with min_count or max_count"),
-    ({"state": "occupied", "count": -1, "barrier": 1}, ValueError, "'count' must be non-negative"),
-    ({"state": "occupied", "count": 1.0, "barrier": 1}, TypeError, "'count' must be an integer"),
-    ({"state": True, "count": 1, "barrier": 1}, TypeError, "'state' " + STATE_ALIAS_MESSAGE),
-    ({"type": "state_count", "count": 1, "barrier": 1}, ValueError, "'state' " + STATE_ALIAS_MESSAGE),
-    ({"species": [], "count": 1, "barrier": 1}, ValueError, "'species' must be a string or non-empty list"),
-    ({"species": [""], "count": 1, "barrier": 1}, ValueError, "'species' entries must be non-empty strings"),
-    ({"species": 3, "count": 1, "barrier": 1}, ValueError, "'species' must be a string or non-empty list"),
+    ({"species": "Na", "count": -1, "barrier": 1}, ValueError, "'count' must be non-negative"),
+    ({"species": "Na", "count": 1.0, "barrier": 1}, TypeError, "'count' must be an integer"),
+    ({"species": [], "count": 1, "barrier": 1}, ValueError,
+     "'species' must be a species name, a species index or a non-empty list of them"),
+    ({"species": [-1], "count": 1, "barrier": 1}, ValueError,
+     "'species' entries must be species names or nonnegative species indices"),
+    ({"species": "Na", "sites": "canonical", "count": 1, "barrier": 1}, ValueError,
+     "Unsupported sites selector 'canonical'. Supported selectors: ['local', 'mobile', 'all']"),
+    ({"type": "exact", "environment": [], "barrier": 1}, ValueError, "Exact rules need a non-empty 'environment' list"),
+    ({"type": "exact", "barrier": 1, "environment": [
+        {"coords": [0, 0, 0], "allowed_species": ["Na", "X"], "role": "mobile", "species": "K"},
+    ]}, ValueError, "Environment site species 'K' is not one of its allowed species ['Na', 'X']"),
+    ({"type": "exact", "barrier": 1, "environment": [
+        {"coords": [0, 0, 0], "allowed_species": ["Na", "X"], "role": "mobile", "species": "Na"},
+    ]}, ValueError, "An exact rule's environment must have two 'mobile' sites (the hop ends)"),
 ]
 
 
@@ -222,112 +119,178 @@ def test_invalid_rules_are_rejected(rule, error, message):
 
 
 @pytest.mark.unit
-@pytest.mark.parametrize(
-    "kwargs,error,message",
-    [
-        ({"site_species": [1]}, TypeError, "'site_species' must be a mapping"),
-        ({"site_species": {"a": {0: "Si"}}}, TypeError, "site_species keys must be site indices"),
-        ({"site_species": {1: [0]}}, TypeError,
-         "site_species values must map occupation states to species strings"),
-        ({"site_species": {1: {0: ""}}}, ValueError,
-         "site_species species values must be non-empty strings"),
-        ({"default_barrier": "x"}, TypeError, "'default_barrier' must be numeric"),
-        ({"default_properties": {}}, ValueError, "'properties' must be a non-empty object"),
-    ],
-)
-def test_invalid_model_options_are_rejected(kwargs, error, message):
-    with pytest.raises(error, match=f"^{re.escape(message)}$"):
-        RuleBarrierModel(**kwargs)
-
-
-@pytest.mark.unit
-def test_duplicate_exact_rules_are_rejected():
-    rule = {
-        "type": "exact",
-        "mobile_site_indices": [0, 1],
-        "local_site_indices": [2],
-        "occupations": [0, 1, 0],
-        "barrier": 1,
-    }
-    with pytest.raises(ValueError, match=re.escape(
-        "Duplicate exact local-barrier rule detected: mobile_site_indices=(0, 1), "
-        "canonical_sites=(0, 1, 2), occupations=(0, 1, 0)"
-    )):
-        RuleBarrierModel(rules=[rule, dict(rule)])
-
-
-@pytest.mark.unit
-def test_rule_evaluation_errors():
-    state = make_state([0, 1, 0])
-    event = HopEvent(mobile_site_indices=(0, 1), local_site_indices=(2,))
-
-    pattern_model = RuleBarrierModel(rules=[{"pattern": [0, 1], "sites": "canonical", "barrier": 1}])
-    with pytest.raises(ValueError, match=re.escape(
-        "Pattern rule 'rule_0' has length 2 but selected 3 sites"
-    )):
-        pattern_model.rule_value(state=state, event=event)
-
-    species_model = RuleBarrierModel(rules=[{"species": "Si", "count": 1, "barrier": 1}])
-    with pytest.raises(ValueError, match=re.escape(
-        "species_count rules require site_species for every counted site; missing site 2"
-    )):
-        species_model.rule_value(state=state, event=event)
-
-
-@pytest.mark.unit
-def test_add_rule_helpers_return_names_and_build_equivalent_rules():
+def test_add_count_rule_returns_names_and_builds_equivalent_rules():
     model = RuleBarrierModel(default_barrier=300.0)
     names = [
-        model.add_exact_rule([0, 1], [], [0, 1], barrier=250.0),
-        model.add_state_count_rule("vacant", barrier=270.0, sites=[2, 3], min_count=1, max_count=2),
-        model.add_species_count_rule(["Si", "Al"], properties={"barrier": 295.0}, name="mixed", count=3),
-        model.add_pattern_rule(["*", 1], barrier=260.0, sites="mobile_ion"),
+        model.add_count_rule("X", barrier=270.0, sites="mobile", min_count=1, max_count=2),
+        model.add_count_rule(["Li", "Na"], properties={"barrier": 295.0}, name="mixed", count=3),
+    ]
+    assert names == ["rule_0", "mixed"]
+    assert model.as_dict()["rules"] == [
+        {"name": "rule_0", "type": "count", "properties": {"barrier": 270.0},
+         "species": "X", "sites": "mobile", "min_count": 1, "max_count": 2},
+        {"name": "mixed", "type": "count", "properties": {"barrier": 295.0},
+         "species": ["Li", "Na"], "sites": "local", "count": 3},
     ]
 
-    assert names == ["rule_0", "rule_1", "mixed", "rule_3"]
-    assert model.as_dict()["rules"] == [
-        {"name": "rule_0", "type": "exact", "properties": {"barrier": 250.0},
-         "mobile_site_indices": [0, 1], "local_site_indices": [], "occupations": [0, 1]},
-        {"name": "rule_1", "type": "state_count", "properties": {"barrier": 270.0},
-         "sites": [2, 3], "state": 1, "min_count": 1, "max_count": 2},
-        {"name": "mixed", "type": "species_count", "properties": {"barrier": 295.0},
-         "sites": "local_env", "species": ["Si", "Al"], "count": 3},
-        {"name": "rule_3", "type": "pattern", "properties": {"barrier": 260.0},
-         "pattern": ["*", 1], "sites": "mobile_ion"},
+    rule = BarrierRule.from_dict({"species": "Li", "min_count": 1, "barrier": 270}, default_name="crowded")
+    assert rule == BarrierRule(name="crowded", type="count", properties={"barrier": 270.0},
+                               species=("Li",), sites="local", min_count=1)
+    assert BarrierRule.from_dict(rule.as_dict()) == rule
+
+
+@pytest.mark.unit
+def test_count_rules_from_before_0_5_are_converted():
+    model = RuleBarrierModel.from_dict({
+        "@module": "kmcpy.models.local_barrier_model", "@class": "LocalBarrierModel",
+        "default_properties": {"barrier": 300.0},
+        "site_species": {"1": {"0": "P", "1": "Si"}},
+        "rules": [
+            {"type": "state_count", "state": "vacant", "sites": "local_env", "min_count": 1, "barrier": 250.0},
+            {"occupation": 2, "sites": "mobile_ion", "count": 1, "barrier": 260.0},
+            {"type": "species_count", "species": "Si", "max_count": 0, "barrier": 270.0},
+        ],
+    })
+    assert [rule.as_dict() for rule in model.rules] == [
+        {"name": "rule_0", "type": "count", "properties": {"barrier": 250.0}, "species": 1, "sites": "local", "min_count": 1},
+        {"name": "rule_1", "type": "count", "properties": {"barrier": 260.0}, "species": 2, "sites": "mobile", "count": 1},
+        {"name": "rule_2", "type": "count", "properties": {"barrier": 270.0}, "species": "Si", "sites": "local", "max_count": 0},
     ]
 
 
 @pytest.mark.unit
-def test_barrier_rule_objects_can_be_built_and_added_directly():
-    rule = BarrierRule.from_dict(
-        {"state": "vacant", "sites": [2, 3], "min_count": 1, "barrier": 270},
-        default_name="crowded",
+@pytest.mark.parametrize(
+    "rule,message",
+    [
+        ({"pattern": ["*", 1], "barrier": 1}, "pattern rules were removed in 0.5"),
+        ({"type": "pattern", "pattern": [0], "barrier": 1}, "pattern rules were removed in 0.5"),
+        ({"type": "exact", "mobile_ion_indices": [0, 1], "local_env_indices": [2], "occupations": [0, 1, 1], "barrier": 1},
+         "rules keyed by absolute site indices"),
+        ({"barrier": 1, "mobile_site_indices": [0, 1], "local_site_indices": [2]}, "rules keyed by absolute site indices"),
+        ({"state": 0, "sites": "canonical", "count": 1, "barrier": 1}, "the sites selector 'canonical'"),
+        ({"state": 0, "sites": [2, 3], "count": 1, "barrier": 1}, "the sites selector [2, 3]"),
+    ],
+)
+def test_rules_from_before_0_5_that_depend_on_site_order_raise(rule, message):
+    with pytest.raises(ValueError, match=re.escape(message)):
+        BarrierRule.from_dict(rule)
+
+
+# --- exact rules -------------------------------------------------------------
+
+
+@pytest.fixture(scope="module")
+def nasicon():
+    """NASICON 2x2x2 with 15 % Na vacancies (seed 1) and its Na1-Na2 hops: the setup of the fixture file."""
+    lattice = kmcpy.LatticeStructure.from_cif(
+        FILES / "EntryWithCollCode15546_Na4Zr2Si3O12_573K.cif",
+        {"Na": ["Na", "X"], "Si": ["Si", "P"]}, primitive=True,
     )
+    supercell = lattice.make_supercell((2, 2, 2), in_place=False)
+    state = SimulationState(Occupation.random(supercell, {"Na": 0.85}, seed=1))
+    events = kmcpy.HopEvents(cutoff=4.0, hop=("Na1", "Na2")).generate(supercell)
+    rotations = [
+        op.rotation_matrix
+        for op in SpacegroupAnalyzer(lattice.template_structure).get_point_group_operations(cartesian=True)
+    ]
+    return supercell, state, events.events, rotations
 
-    assert rule == BarrierRule(
-        name="crowded",
-        type="state_count",
-        properties={"barrier": 270.0},
-        sites=(2, 3),
-        state=1,
-        min_count=1,
+
+def _environment(entry):
+    """Positions (relative to the hop midpoint), site kinds and species of an exact entry."""
+    sites = entry["environment"]
+    coords = np.array([site["coords"] for site in sites], dtype=float)
+    mobile = [index for index, site in enumerate(sites) if site["role"] == "mobile"]
+    coords -= coords[mobile].mean(axis=0)
+    labels = [(tuple(site["allowed_species"]), site["role"], site["species"]) for site in sites]
+    return coords, labels
+
+
+def _related_by_rotation(first, second, rotations):
+    """Independent check: a crystal point-group rotation about the hop midpoint maps one environment onto the other."""
+    (coords_a, labels_a), (coords_b, labels_b) = first, second
+    if len(coords_a) != len(coords_b):
+        return False
+    for rotation in rotations:
+        distances = np.linalg.norm((coords_a @ rotation.T)[:, None] - coords_b[None], axis=-1)
+        image = distances.argmin(axis=1)
+        if (
+            np.all(distances[np.arange(len(image)), image] < 1e-2)
+            and len(set(image)) == len(image)
+            and all(labels_a[i] == labels_b[j] for i, j in enumerate(image))
+        ):
+            return True
+    return False
+
+
+@pytest.mark.unit
+def test_an_exact_rule_matches_exactly_the_symmetry_equivalent_environments(nasicon):
+    _, state, events, rotations = nasicon
+    entries = [RuleBarrierModel.entry_from_event_state(event, state, {"barrier": 1.0}) for event in events]
+    environments = [_environment(entry) for entry in entries]
+    total = 0
+    for index in range(0, len(events), 3):
+        model = RuleBarrierModel.from_exact_entries([entries[index]], default_barrier=0.0)
+        matched = [model.rule_value(event=event, state=state) == 1.0 for event in events]
+        expected = [_related_by_rotation(environments[index], other, rotations) for other in environments]
+        assert matched == expected
+        total += sum(matched)
+    assert total > 2 * len(range(0, len(events), 3))  # most entries cover several events
+
+
+@pytest.mark.unit
+def test_an_exact_rule_does_not_depend_on_how_its_environment_is_written(nasicon):
+    _, state, events, _ = nasicon
+    entry = RuleBarrierModel.entry_from_event_state(events[4], state, {"barrier": 1.0})
+    reference = RuleBarrierModel.from_exact_entries([entry], default_barrier=0.0)
+    expected = [reference.rule_value(event=event, state=state) for event in events]
+    rng = np.random.default_rng(0)
+    for angle in (0.0, 0.7, 2.1):
+        rotation = np.array([[np.cos(angle), -np.sin(angle), 0], [np.sin(angle), np.cos(angle), 0], [0, 0, 1]])
+        order = rng.permutation(len(entry["environment"]))
+        environment = [
+            dict(entry["environment"][index], coords=list(rotation @ entry["environment"][index]["coords"] + 2.5))
+            for index in order
+        ]
+        model = RuleBarrierModel.from_exact_entries([dict(entry, environment=environment)], default_barrier=0.0)
+        assert [model.rule_value(event=event, state=state) for event in events] == expected
+
+
+@pytest.mark.unit
+def test_equivalent_exact_entries_are_rejected(nasicon):
+    _, state, events, _ = nasicon
+    entries = [RuleBarrierModel.entry_from_event_state(event, state, {"barrier": 1.0}) for event in events]
+    pairs = (
+        (first, second)
+        for first in range(len(events))
+        for second in range(first + 1, len(events))
+        if RuleBarrierModel.from_exact_entries([entries[first]], default_barrier=0.0).rule_value(
+            event=events[second], state=state
+        ) == 1.0
     )
-    assert BarrierRule.from_dict(rule.as_dict()) == rule
-
-    model = RuleBarrierModel(default_barrier=300.0)
-    model.add_rule(rule)
-    assert model.rules == [rule]
-    state = make_state([0, 1, 1, 0])
-    event = HopEvent(mobile_site_indices=(0, 1), local_site_indices=(2, 3))
-    assert model.rule_value(state=state, event=event) == 270.0
+    first, second = next(pairs)
+    with pytest.raises(ValueError, match=re.escape("has the same environment as 'exact_0' (up to symmetry)")):
+        RuleBarrierModel.from_exact_entries([entries[first], entries[second]])
 
 
+@pytest.mark.unit
+def test_exact_rule_fixture_file_gives_the_tabulated_barriers(nasicon):
+    """``files/input/rule_barrier_exact.json``: entries from the first 8 hops of the ``nasicon`` setup.
 
-def test_rule_files_from_before_0_5_load():
-    from kmcpy.models.rule_barrier_model import BarrierRule
+    Entry ``event_<i>`` (barrier 300 + 10 k) was made from event ``i``; events
+    with none of these environments get the default 500 meV.
+    """
+    _, state, events, rotations = nasicon
+    model = RuleBarrierModel.from_file(FILES / "input" / "rule_barrier_exact.json")
+    assert [rule.name for rule in model.rules] == [f"event_{index}" for index in range(8)]
+    model.initialize_state(state=state, event_library=None)
+    barriers = [model.rule_value(event=event, state=state) for event in events]
+    assert barriers[:8] == [300.0 + 10 * index for index in range(8)]
 
-    rule = BarrierRule.from_dict(
-        {"type": "exact", "mobile_ion_indices": [0, 1], "local_env_indices": [2], "occupations": [0, 1, 1], "barrier": 300.0}
-    )
-    assert rule.mobile_site_indices == (0, 1) and rule.local_site_indices == (2,)
-    assert "mobile_site_indices" in rule.as_dict()
+    tabulated = [_environment(rule_payload) for rule_payload in model.as_dict()["rules"]]
+    for event, barrier in zip(events, barriers):
+        environment = _environment(RuleBarrierModel.entry_from_event_state(event, state, {"barrier": 0.0}))
+        related = [_related_by_rotation(entry, environment, rotations) for entry in tabulated]
+        expected = 300.0 + 10 * related.index(True) if any(related) else 500.0
+        assert barrier == expected
+    assert sum(barrier != 500.0 for barrier in barriers) > 8

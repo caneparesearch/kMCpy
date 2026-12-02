@@ -55,162 +55,48 @@ def test_local_barrier_probability_uses_precomputed_hop_state_codes(event):
 
 
 @pytest.mark.unit
-def test_local_barrier_state_count_rule_matches_local_environment():
+def test_count_rule_counts_a_species_on_the_local_sites():
     model = RuleBarrierModel(default_barrier=300.0)
-    model.add_state_count_rule(
-        name="crowded",
-        sites="local_env",
-        state="occupied",
-        min_count=3,
-        barrier=450.0,
-    )
-    state = make_state([0, 1, 0, 0, 0])
+    model.add_count_rule(name="crowded", species="Li", min_count=3, barrier=450.0)
     event = HopEvent(mobile_site_indices=(0, 1), local_site_indices=(2, 3, 4))
 
-    assert model.rule_value(state=state, event=event) == 450.0
+    assert model.rule_value(state=make_state([0, 1, 0, 0, 0]), event=event) == 450.0
+    assert model.rule_value(state=make_state([0, 1, 0, 1, 0]), event=event) == 300.0
 
 
 @pytest.mark.unit
-def test_local_barrier_state_count_rule_accepts_multicomponent_state_indices():
-    model = RuleBarrierModel(default_barrier=300.0)
-    model.add_state_count_rule(
-        name="state_two_rich",
-        sites="local_env",
-        state=2,
-        min_count=2,
-        barrier=510.0,
-    )
+def test_count_rule_accepts_multicomponent_species_and_indices():
+    # make_state([0, 1, 2, 2, 3]): sites allow Li, Na, K, X (states 0..3).
     state = make_state([0, 1, 2, 2, 3])
     event = HopEvent(mobile_site_indices=(0, 1), local_site_indices=(2, 3, 4))
+    by_name = RuleBarrierModel(default_barrier=300.0)
+    by_name.add_count_rule(species="K", min_count=2, barrier=510.0)
+    by_index = RuleBarrierModel(default_barrier=300.0)
+    by_index.add_count_rule(species=2, min_count=2, barrier=510.0)
 
-    assert model.rule_value(state=state, event=event) == 510.0
-
-
-@pytest.mark.unit
-def test_local_barrier_species_count_rule_matches_species_threshold():
-    model = RuleBarrierModel(
-        default_barrier=300.0,
-        site_species={
-            1: {0: "P", 1: "Si"},
-            2: {0: "Si", 1: "P"},
-            3: {0: "Si", 1: "P"},
-            4: {0: "Al", 1: "Si"},
-        },
-    )
-    model.add_species_count_rule(
-        name="si_rich",
-        sites="local_env",
-        species="Si",
-        min_count=4,
-        barrier=420.0,
-    )
-    state = make_state([0, 1, 0, 0, 1])
-    event = HopEvent(mobile_site_indices=(0, 1), local_site_indices=(1, 2, 3, 4))
-
-    assert model.rule_value(state=state, event=event) == 420.0
+    assert by_name.rule_value(state=state, event=event) == 510.0
+    assert by_index.rule_value(state=state, event=event) == 510.0
 
 
 @pytest.mark.unit
-def test_local_barrier_species_count_rule_accepts_multicomponent_state_indices():
-    model = RuleBarrierModel(
-        default_barrier=300.0,
-        site_species={
-            1: {1: "Vacancy"},
-            2: {"2": "Si"},
-            3: {3: "Si"},
-        },
-    )
-    model.add_species_count_rule(
-        name="si_multistate",
-        sites="local_env",
-        species="Si",
-        min_count=2,
-        barrier=430.0,
-    )
-    state = make_state([0, 1, 2, 3])
-    event = HopEvent(mobile_site_indices=(0, 1), local_site_indices=(1, 2, 3))
-
-    assert model.rule_value(state=state, event=event) == 430.0
-
-
-@pytest.mark.unit
-def test_local_barrier_pattern_rule_supports_wildcards(event):
-    model = RuleBarrierModel(default_barrier=300.0)
-    model.add_pattern_rule(
-        name="pattern",
-        sites="canonical",
-        pattern=["occupied", "vacant", "*", "occupied"],
-        barrier=250.0,
-    )
+def test_exact_rule_from_event_state(event):
     state = make_state([0, 1, 1, 0])
-
-    assert model.rule_value(state=state, event=event) == 250.0
-
-
-@pytest.mark.unit
-def test_local_barrier_pattern_rule_accepts_multicomponent_state_indices(event):
-    model = RuleBarrierModel(default_barrier=300.0)
-    model.add_pattern_rule(
-        name="multistate_pattern",
-        sites="canonical",
-        pattern=[2, "1", "*", "3"],
-        barrier=255.0,
-    )
-    state = make_state([2, 1, 0, 3])
-
-    assert model.rule_value(state=state, event=event) == 255.0
-
-
-@pytest.mark.unit
-def test_local_barrier_exact_rule_from_event_state(event):
-    state = make_state([0, 1, 1, 0])
-    exact_rule = RuleBarrierModel.entry_from_event_state(
-        event=event,
-        state=state,
-        properties={"barrier": 260.0},
-    )
+    exact_rule = RuleBarrierModel.entry_from_event_state(event=event, state=state, properties={"barrier": 260.0})
     model = RuleBarrierModel(rules=[exact_rule])
 
     assert model.rule_value(state=state, event=event) == 260.0
-
-    with pytest.raises(KeyError, match="No local barrier rule matched"):
-        model.rule_value(
-            state=make_state([1, 0, 1, 0]),
-            event=event,
-        )
+    with pytest.raises(KeyError, match="No barrier rule matched"):
+        model.rule_value(state=make_state([1, 1, 1, 0]), event=event)
 
 
 @pytest.mark.unit
-def test_local_barrier_exact_rule_accepts_multicomponent_state_indices(event):
-    entries = [
-        {
-            "mobile_site_indices": [0, 1],
-            "local_site_indices": [1, 2, 3],
-            "occupations": [2, 1, 3, 0],
-            "properties": {"barrier": 265.0},
-        }
-    ]
-    model = RuleBarrierModel.from_exact_entries(entries)
+def test_exact_rule_accepts_multicomponent_species(event):
     state = make_state([2, 1, 3, 0])
+    entry = RuleBarrierModel.entry_from_event_state(event=event, state=state, properties={"barrier": 265.0})
+    assert [site["species"] for site in entry["environment"]] == ["K", "Na", "X", "Li"]
+    model = RuleBarrierModel.from_exact_entries([entry])
 
     assert model.rule_value(state=state, event=event) == 265.0
-
-
-@pytest.mark.unit
-def test_local_barrier_from_exact_entries_matches_payload():
-    entries = [
-        {
-            "mobile_site_indices": [0, 1],
-            "local_site_indices": [1, 2, 3],
-            "occupations": [1, 0, 1, 0],
-            "properties": {"barrier": 250.0},
-        }
-    ]
-    model = RuleBarrierModel.from_exact_entries(entries)
-    state = make_state([1, 0, 1, 0])
-    event = HopEvent(mobile_site_indices=(0, 1), local_site_indices=(1, 2, 3))
-
-    assert model.rule_value(state=state, event=event) == 250.0
 
 
 @pytest.mark.unit
@@ -229,9 +115,7 @@ def test_local_barrier_model_file_roundtrip_and_dispatch(tmp_path: Path):
 @pytest.mark.unit
 def test_local_barrier_rules_see_reassigned_event_indices():
     model = RuleBarrierModel(default_barrier=300.0)
-    model.add_state_count_rule(
-        name="crowded", sites="local_env", state="occupied", min_count=2, barrier=450.0
-    )
+    model.add_count_rule(name="crowded", species="Li", min_count=2, barrier=450.0)
     state = make_state([0, 1, 0, 0, 1])
     event = HopEvent(mobile_site_indices=(0, 1), local_site_indices=(2, 3))
 

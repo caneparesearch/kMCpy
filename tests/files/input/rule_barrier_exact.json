@@ -1,0 +1,1749 @@
+{
+  "@module": "kmcpy.models.rule_barrier_model",
+  "@class": "RuleBarrierModel",
+  "name": "nasicon_exact",
+  "default_property": "barrier",
+  "probability_mode": "barrier_arrhenius",
+  "probability_property": "barrier",
+  "default_properties": {
+    "barrier": 500.0
+  },
+  "rules": [
+    {
+      "name": "event_0",
+      "type": "exact",
+      "properties": {
+        "barrier": 300.0
+      },
+      "environment": [
+        {
+          "coords": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "allowed_species": [
+            "Na",
+            "X"
+          ],
+          "role": "mobile",
+          "species": "Na"
+        },
+        {
+          "coords": [
+            1.283051,
+            2.651856,
+            1.848417
+          ],
+          "allowed_species": [
+            "Na",
+            "X"
+          ],
+          "role": "mobile",
+          "species": "Na"
+        },
+        {
+          "coords": [
+            0.0,
+            5.303713,
+            3.696833
+          ],
+          "allowed_species": [
+            "Na",
+            "X"
+          ],
+          "role": "local",
+          "species": "X"
+        },
+        {
+          "coords": [
+            2.9381,
+            0.214774,
+            -1.848417
+          ],
+          "allowed_species": [
+            "Na",
+            "X"
+          ],
+          "role": "local",
+          "species": "Na"
+        },
+        {
+          "coords": [
+            -1.65505,
+            2.437083,
+            -1.848417
+          ],
+          "allowed_species": [
+            "Na",
+            "X"
+          ],
+          "role": "local",
+          "species": "Na"
+        },
+        {
+          "coords": [
+            1.65505,
+            -2.437083,
+            1.848417
+          ],
+          "allowed_species": [
+            "Na",
+            "X"
+          ],
+          "role": "local",
+          "species": "Na"
+        },
+        {
+          "coords": [
+            -2.9381,
+            -0.214774,
+            1.848417
+          ],
+          "allowed_species": [
+            "Na",
+            "X"
+          ],
+          "role": "local",
+          "species": "X"
+        },
+        {
+          "coords": [
+            -1.283051,
+            -2.651856,
+            -1.848417
+          ],
+          "allowed_species": [
+            "Na",
+            "X"
+          ],
+          "role": "local",
+          "species": "Na"
+        },
+        {
+          "coords": [
+            3.23615,
+            5.00225,
+            1.848417
+          ],
+          "allowed_species": [
+            "Si",
+            "P"
+          ],
+          "role": "local",
+          "species": "Si"
+        },
+        {
+          "coords": [
+            1.357,
+            2.953319,
+            -1.848417
+          ],
+          "allowed_species": [
+            "Si",
+            "P"
+          ],
+          "role": "local",
+          "species": "Si"
+        },
+        {
+          "coords": [
+            1.357,
+            2.350393,
+            5.54525
+          ],
+          "allowed_species": [
+            "Si",
+            "P"
+          ],
+          "role": "local",
+          "species": "Si"
+        },
+        {
+          "coords": [
+            3.23615,
+            0.301463,
+            1.848417
+          ],
+          "allowed_species": [
+            "Si",
+            "P"
+          ],
+          "role": "local",
+          "species": "Si"
+        },
+        {
+          "coords": [
+            -1.87915,
+            2.651856,
+            1.848417
+          ],
+          "allowed_species": [
+            "Si",
+            "P"
+          ],
+          "role": "local",
+          "species": "Si"
+        },
+        {
+          "coords": [
+            1.87915,
+            -2.651856,
+            -1.848417
+          ],
+          "allowed_species": [
+            "Si",
+            "P"
+          ],
+          "role": "local",
+          "species": "Si"
+        },
+        {
+          "coords": [
+            -3.23615,
+            -0.301463,
+            -1.848417
+          ],
+          "allowed_species": [
+            "Si",
+            "P"
+          ],
+          "role": "local",
+          "species": "Si"
+        },
+        {
+          "coords": [
+            -1.357,
+            -2.953319,
+            1.848417
+          ],
+          "allowed_species": [
+            "Si",
+            "P"
+          ],
+          "role": "local",
+          "species": "Si"
+        }
+      ]
+    },
+    {
+      "name": "event_1",
+      "type": "exact",
+      "properties": {
+        "barrier": 310.0
+      },
+      "environment": [
+        {
+          "coords": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "allowed_species": [
+            "Na",
+            "X"
+          ],
+          "role": "mobile",
+          "species": "Na"
+        },
+        {
+          "coords": [
+            1.65505,
+            -2.437083,
+            1.848417
+          ],
+          "allowed_species": [
+            "Na",
+            "X"
+          ],
+          "role": "mobile",
+          "species": "Na"
+        },
+        {
+          "coords": [
+            4.59315,
+            -2.651856,
+            3.696833
+          ],
+          "allowed_species": [
+            "Na",
+            "X"
+          ],
+          "role": "local",
+          "species": "Na"
+        },
+        {
+          "coords": [
+            -1.283051,
+            -2.651856,
+            -1.848417
+          ],
+          "allowed_species": [
+            "Na",
+            "X"
+          ],
+          "role": "local",
+          "species": "Na"
+        },
+        {
+          "coords": [
+            2.9381,
+            0.214774,
+            -1.848417
+          ],
+          "allowed_species": [
+            "Na",
+            "X"
+          ],
+          "role": "local",
+          "species": "Na"
+        },
+        {
+          "coords": [
+            -2.9381,
+            -0.214774,
+            1.848417
+          ],
+          "allowed_species": [
+            "Na",
+            "X"
+          ],
+          "role": "local",
+          "species": "X"
+        },
+        {
+          "coords": [
+            1.283051,
+            2.651856,
+            1.848417
+          ],
+          "allowed_species": [
+            "Na",
+            "X"
+          ],
+          "role": "local",
+          "species": "Na"
+        },
+        {
+          "coords": [
+            -1.65505,
+            2.437083,
+            -1.848417
+          ],
+          "allowed_species": [
+            "Na",
+            "X"
+          ],
+          "role": "local",
+          "species": "Na"
+        },
+        {
+          "coords": [
+            2.714,
+            -5.303713,
+            1.848417
+          ],
+          "allowed_species": [
+            "Si",
+            "P"
+          ],
+          "role": "local",
+          "species": "Si"
+        },
+        {
+          "coords": [
+            1.87915,
+            -2.651856,
+            -1.848417
+          ],
+          "allowed_species": [
+            "Si",
+            "P"
+          ],
+          "role": "local",
+          "species": "Si"
+        },
+        {
+          "coords": [
+            1.357,
+            -2.350393,
+            5.54525
+          ],
+          "allowed_species": [
+            "Si",
+            "P"
+          ],
+          "role": "local",
+          "species": "Si"
+        },
+        {
+          "coords": [
+            -1.357,
+            -2.953319,
+            1.848417
+          ],
+          "allowed_species": [
+            "Si",
+            "P"
+          ],
+          "role": "local",
+          "species": "Si"
+        },
+        {
+          "coords": [
+            3.23615,
+            0.301463,
+            1.848417
+          ],
+          "allowed_species": [
+            "Si",
+            "P"
+          ],
+          "role": "local",
+          "species": "Si"
+        },
+        {
+          "coords": [
+            -3.23615,
+            -0.301463,
+            -1.848417
+          ],
+          "allowed_species": [
+            "Si",
+            "P"
+          ],
+          "role": "local",
+          "species": "Si"
+        },
+        {
+          "coords": [
+            1.357,
+            2.953319,
+            -1.848417
+          ],
+          "allowed_species": [
+            "Si",
+            "P"
+          ],
+          "role": "local",
+          "species": "Si"
+        },
+        {
+          "coords": [
+            -1.87915,
+            2.651856,
+            1.848417
+          ],
+          "allowed_species": [
+            "Si",
+            "P"
+          ],
+          "role": "local",
+          "species": "Si"
+        }
+      ]
+    },
+    {
+      "name": "event_2",
+      "type": "exact",
+      "properties": {
+        "barrier": 320.0
+      },
+      "environment": [
+        {
+          "coords": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "allowed_species": [
+            "Na",
+            "X"
+          ],
+          "role": "mobile",
+          "species": "Na"
+        },
+        {
+          "coords": [
+            -2.9381,
+            -0.214774,
+            1.848417
+          ],
+          "allowed_species": [
+            "Na",
+            "X"
+          ],
+          "role": "mobile",
+          "species": "X"
+        },
+        {
+          "coords": [
+            -4.59315,
+            -2.651856,
+            3.696833
+          ],
+          "allowed_species": [
+            "Na",
+            "X"
+          ],
+          "role": "local",
+          "species": "Na"
+        },
+        {
+          "coords": [
+            -1.65505,
+            2.437083,
+            -1.848417
+          ],
+          "allowed_species": [
+            "Na",
+            "X"
+          ],
+          "role": "local",
+          "species": "Na"
+        },
+        {
+          "coords": [
+            -1.283051,
+            -2.651856,
+            -1.848417
+          ],
+          "allowed_species": [
+            "Na",
+            "X"
+          ],
+          "role": "local",
+          "species": "Na"
+        },
+        {
+          "coords": [
+            1.283051,
+            2.651856,
+            1.848417
+          ],
+          "allowed_species": [
+            "Na",
+            "X"
+          ],
+          "role": "local",
+          "species": "Na"
+        },
+        {
+          "coords": [
+            1.65505,
+            -2.437083,
+            1.848417
+          ],
+          "allowed_species": [
+            "Na",
+            "X"
+          ],
+          "role": "local",
+          "species": "Na"
+        },
+        {
+          "coords": [
+            2.9381,
+            0.214774,
+            -1.848417
+          ],
+          "allowed_species": [
+            "Na",
+            "X"
+          ],
+          "role": "local",
+          "species": "Na"
+        },
+        {
+          "coords": [
+            -5.95015,
+            0.301463,
+            1.848417
+          ],
+          "allowed_species": [
+            "Si",
+            "P"
+          ],
+          "role": "local",
+          "species": "Si"
+        },
+        {
+          "coords": [
+            -3.23615,
+            -0.301463,
+            -1.848417
+          ],
+          "allowed_species": [
+            "Si",
+            "P"
+          ],
+          "role": "local",
+          "species": "Si"
+        },
+        {
+          "coords": [
+            -2.714,
+            0.0,
+            5.54525
+          ],
+          "allowed_species": [
+            "Si",
+            "P"
+          ],
+          "role": "local",
+          "species": "Si"
+        },
+        {
+          "coords": [
+            -1.87915,
+            2.651856,
+            1.848417
+          ],
+          "allowed_species": [
+            "Si",
+            "P"
+          ],
+          "role": "local",
+          "species": "Si"
+        },
+        {
+          "coords": [
+            -1.357,
+            -2.953319,
+            1.848417
+          ],
+          "allowed_species": [
+            "Si",
+            "P"
+          ],
+          "role": "local",
+          "species": "Si"
+        },
+        {
+          "coords": [
+            1.357,
+            2.953319,
+            -1.848417
+          ],
+          "allowed_species": [
+            "Si",
+            "P"
+          ],
+          "role": "local",
+          "species": "Si"
+        },
+        {
+          "coords": [
+            1.87915,
+            -2.651856,
+            -1.848417
+          ],
+          "allowed_species": [
+            "Si",
+            "P"
+          ],
+          "role": "local",
+          "species": "Si"
+        },
+        {
+          "coords": [
+            3.23615,
+            0.301463,
+            1.848417
+          ],
+          "allowed_species": [
+            "Si",
+            "P"
+          ],
+          "role": "local",
+          "species": "Si"
+        }
+      ]
+    },
+    {
+      "name": "event_3",
+      "type": "exact",
+      "properties": {
+        "barrier": 330.0
+      },
+      "environment": [
+        {
+          "coords": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "allowed_species": [
+            "Na",
+            "X"
+          ],
+          "role": "mobile",
+          "species": "Na"
+        },
+        {
+          "coords": [
+            -1.65505,
+            2.437083,
+            -1.848417
+          ],
+          "allowed_species": [
+            "Na",
+            "X"
+          ],
+          "role": "mobile",
+          "species": "Na"
+        },
+        {
+          "coords": [
+            -4.59315,
+            2.651856,
+            -3.696833
+          ],
+          "allowed_species": [
+            "Na",
+            "X"
+          ],
+          "role": "local",
+          "species": "Na"
+        },
+        {
+          "coords": [
+            1.283051,
+            2.651856,
+            1.848417
+          ],
+          "allowed_species": [
+            "Na",
+            "X"
+          ],
+          "role": "local",
+          "species": "Na"
+        },
+        {
+          "coords": [
+            -2.9381,
+            -0.214774,
+            1.848417
+          ],
+          "allowed_species": [
+            "Na",
+            "X"
+          ],
+          "role": "local",
+          "species": "X"
+        },
+        {
+          "coords": [
+            2.9381,
+            0.214774,
+            -1.848417
+          ],
+          "allowed_species": [
+            "Na",
+            "X"
+          ],
+          "role": "local",
+          "species": "Na"
+        },
+        {
+          "coords": [
+            -1.283051,
+            -2.651856,
+            -1.848417
+          ],
+          "allowed_species": [
+            "Na",
+            "X"
+          ],
+          "role": "local",
+          "species": "Na"
+        },
+        {
+          "coords": [
+            1.65505,
+            -2.437083,
+            1.848417
+          ],
+          "allowed_species": [
+            "Na",
+            "X"
+          ],
+          "role": "local",
+          "species": "Na"
+        },
+        {
+          "coords": [
+            -2.714,
+            5.303713,
+            -1.848417
+          ],
+          "allowed_species": [
+            "Si",
+            "P"
+          ],
+          "role": "local",
+          "species": "Si"
+        },
+        {
+          "coords": [
+            -1.87915,
+            2.651856,
+            1.848417
+          ],
+          "allowed_species": [
+            "Si",
+            "P"
+          ],
+          "role": "local",
+          "species": "Si"
+        },
+        {
+          "coords": [
+            -1.357,
+            2.350393,
+            -5.54525
+          ],
+          "allowed_species": [
+            "Si",
+            "P"
+          ],
+          "role": "local",
+          "species": "Si"
+        },
+        {
+          "coords": [
+            1.357,
+            2.953319,
+            -1.848417
+          ],
+          "allowed_species": [
+            "Si",
+            "P"
+          ],
+          "role": "local",
+          "species": "Si"
+        },
+        {
+          "coords": [
+            -3.23615,
+            -0.301463,
+            -1.848417
+          ],
+          "allowed_species": [
+            "Si",
+            "P"
+          ],
+          "role": "local",
+          "species": "Si"
+        },
+        {
+          "coords": [
+            3.23615,
+            0.301463,
+            1.848417
+          ],
+          "allowed_species": [
+            "Si",
+            "P"
+          ],
+          "role": "local",
+          "species": "Si"
+        },
+        {
+          "coords": [
+            -1.357,
+            -2.953319,
+            1.848417
+          ],
+          "allowed_species": [
+            "Si",
+            "P"
+          ],
+          "role": "local",
+          "species": "Si"
+        },
+        {
+          "coords": [
+            1.87915,
+            -2.651856,
+            -1.848417
+          ],
+          "allowed_species": [
+            "Si",
+            "P"
+          ],
+          "role": "local",
+          "species": "Si"
+        }
+      ]
+    },
+    {
+      "name": "event_4",
+      "type": "exact",
+      "properties": {
+        "barrier": 340.0
+      },
+      "environment": [
+        {
+          "coords": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "allowed_species": [
+            "Na",
+            "X"
+          ],
+          "role": "mobile",
+          "species": "Na"
+        },
+        {
+          "coords": [
+            2.9381,
+            0.214774,
+            -1.848417
+          ],
+          "allowed_species": [
+            "Na",
+            "X"
+          ],
+          "role": "mobile",
+          "species": "Na"
+        },
+        {
+          "coords": [
+            4.59315,
+            2.651856,
+            -3.696833
+          ],
+          "allowed_species": [
+            "Na",
+            "X"
+          ],
+          "role": "local",
+          "species": "Na"
+        },
+        {
+          "coords": [
+            1.65505,
+            -2.437083,
+            1.848417
+          ],
+          "allowed_species": [
+            "Na",
+            "X"
+          ],
+          "role": "local",
+          "species": "Na"
+        },
+        {
+          "coords": [
+            1.283051,
+            2.651856,
+            1.848417
+          ],
+          "allowed_species": [
+            "Na",
+            "X"
+          ],
+          "role": "local",
+          "species": "Na"
+        },
+        {
+          "coords": [
+            -1.283051,
+            -2.651856,
+            -1.848417
+          ],
+          "allowed_species": [
+            "Na",
+            "X"
+          ],
+          "role": "local",
+          "species": "Na"
+        },
+        {
+          "coords": [
+            -1.65505,
+            2.437083,
+            -1.848417
+          ],
+          "allowed_species": [
+            "Na",
+            "X"
+          ],
+          "role": "local",
+          "species": "Na"
+        },
+        {
+          "coords": [
+            -2.9381,
+            -0.214774,
+            1.848417
+          ],
+          "allowed_species": [
+            "Na",
+            "X"
+          ],
+          "role": "local",
+          "species": "X"
+        },
+        {
+          "coords": [
+            5.95015,
+            -0.301463,
+            -1.848417
+          ],
+          "allowed_species": [
+            "Si",
+            "P"
+          ],
+          "role": "local",
+          "species": "Si"
+        },
+        {
+          "coords": [
+            3.23615,
+            0.301463,
+            1.848417
+          ],
+          "allowed_species": [
+            "Si",
+            "P"
+          ],
+          "role": "local",
+          "species": "Si"
+        },
+        {
+          "coords": [
+            2.714,
+            0.0,
+            -5.54525
+          ],
+          "allowed_species": [
+            "Si",
+            "P"
+          ],
+          "role": "local",
+          "species": "Si"
+        },
+        {
+          "coords": [
+            1.87915,
+            -2.651856,
+            -1.848417
+          ],
+          "allowed_species": [
+            "Si",
+            "P"
+          ],
+          "role": "local",
+          "species": "Si"
+        },
+        {
+          "coords": [
+            1.357,
+            2.953319,
+            -1.848417
+          ],
+          "allowed_species": [
+            "Si",
+            "P"
+          ],
+          "role": "local",
+          "species": "Si"
+        },
+        {
+          "coords": [
+            -1.357,
+            -2.953319,
+            1.848417
+          ],
+          "allowed_species": [
+            "Si",
+            "P"
+          ],
+          "role": "local",
+          "species": "Si"
+        },
+        {
+          "coords": [
+            -1.87915,
+            2.651856,
+            1.848417
+          ],
+          "allowed_species": [
+            "Si",
+            "P"
+          ],
+          "role": "local",
+          "species": "Si"
+        },
+        {
+          "coords": [
+            -3.23615,
+            -0.301463,
+            -1.848417
+          ],
+          "allowed_species": [
+            "Si",
+            "P"
+          ],
+          "role": "local",
+          "species": "Si"
+        }
+      ]
+    },
+    {
+      "name": "event_5",
+      "type": "exact",
+      "properties": {
+        "barrier": 350.0
+      },
+      "environment": [
+        {
+          "coords": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "allowed_species": [
+            "Na",
+            "X"
+          ],
+          "role": "mobile",
+          "species": "Na"
+        },
+        {
+          "coords": [
+            -1.283051,
+            -2.651856,
+            -1.848417
+          ],
+          "allowed_species": [
+            "Na",
+            "X"
+          ],
+          "role": "mobile",
+          "species": "Na"
+        },
+        {
+          "coords": [
+            -0.0,
+            -5.303713,
+            -3.696833
+          ],
+          "allowed_species": [
+            "Na",
+            "X"
+          ],
+          "role": "local",
+          "species": "Na"
+        },
+        {
+          "coords": [
+            -2.9381,
+            -0.214774,
+            1.848417
+          ],
+          "allowed_species": [
+            "Na",
+            "X"
+          ],
+          "role": "local",
+          "species": "X"
+        },
+        {
+          "coords": [
+            1.65505,
+            -2.437083,
+            1.848417
+          ],
+          "allowed_species": [
+            "Na",
+            "X"
+          ],
+          "role": "local",
+          "species": "Na"
+        },
+        {
+          "coords": [
+            -1.65505,
+            2.437083,
+            -1.848417
+          ],
+          "allowed_species": [
+            "Na",
+            "X"
+          ],
+          "role": "local",
+          "species": "Na"
+        },
+        {
+          "coords": [
+            2.9381,
+            0.214774,
+            -1.848417
+          ],
+          "allowed_species": [
+            "Na",
+            "X"
+          ],
+          "role": "local",
+          "species": "Na"
+        },
+        {
+          "coords": [
+            1.283051,
+            2.651856,
+            1.848417
+          ],
+          "allowed_species": [
+            "Na",
+            "X"
+          ],
+          "role": "local",
+          "species": "Na"
+        },
+        {
+          "coords": [
+            -3.23615,
+            -5.00225,
+            -1.848417
+          ],
+          "allowed_species": [
+            "Si",
+            "P"
+          ],
+          "role": "local",
+          "species": "Si"
+        },
+        {
+          "coords": [
+            -1.357,
+            -2.953319,
+            1.848417
+          ],
+          "allowed_species": [
+            "Si",
+            "P"
+          ],
+          "role": "local",
+          "species": "Si"
+        },
+        {
+          "coords": [
+            -1.357,
+            -2.350393,
+            -5.54525
+          ],
+          "allowed_species": [
+            "Si",
+            "P"
+          ],
+          "role": "local",
+          "species": "Si"
+        },
+        {
+          "coords": [
+            -3.23615,
+            -0.301463,
+            -1.848417
+          ],
+          "allowed_species": [
+            "Si",
+            "P"
+          ],
+          "role": "local",
+          "species": "Si"
+        },
+        {
+          "coords": [
+            1.87915,
+            -2.651856,
+            -1.848417
+          ],
+          "allowed_species": [
+            "Si",
+            "P"
+          ],
+          "role": "local",
+          "species": "Si"
+        },
+        {
+          "coords": [
+            -1.87915,
+            2.651856,
+            1.848417
+          ],
+          "allowed_species": [
+            "Si",
+            "P"
+          ],
+          "role": "local",
+          "species": "Si"
+        },
+        {
+          "coords": [
+            3.23615,
+            0.301463,
+            1.848417
+          ],
+          "allowed_species": [
+            "Si",
+            "P"
+          ],
+          "role": "local",
+          "species": "Si"
+        },
+        {
+          "coords": [
+            1.357,
+            2.953319,
+            -1.848417
+          ],
+          "allowed_species": [
+            "Si",
+            "P"
+          ],
+          "role": "local",
+          "species": "Si"
+        }
+      ]
+    },
+    {
+      "name": "event_6",
+      "type": "exact",
+      "properties": {
+        "barrier": 360.0
+      },
+      "environment": [
+        {
+          "coords": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "allowed_species": [
+            "Na",
+            "X"
+          ],
+          "role": "mobile",
+          "species": "X"
+        },
+        {
+          "coords": [
+            1.283051,
+            -2.651856,
+            -1.848417
+          ],
+          "allowed_species": [
+            "Na",
+            "X"
+          ],
+          "role": "mobile",
+          "species": "Na"
+        },
+        {
+          "coords": [
+            -0.0,
+            -5.303713,
+            -3.696833
+          ],
+          "allowed_species": [
+            "Na",
+            "X"
+          ],
+          "role": "local",
+          "species": "Na"
+        },
+        {
+          "coords": [
+            2.9381,
+            -0.214774,
+            1.848417
+          ],
+          "allowed_species": [
+            "Na",
+            "X"
+          ],
+          "role": "local",
+          "species": "Na"
+        },
+        {
+          "coords": [
+            -1.65505,
+            -2.437083,
+            1.848417
+          ],
+          "allowed_species": [
+            "Na",
+            "X"
+          ],
+          "role": "local",
+          "species": "X"
+        },
+        {
+          "coords": [
+            1.65505,
+            2.437083,
+            -1.848417
+          ],
+          "allowed_species": [
+            "Na",
+            "X"
+          ],
+          "role": "local",
+          "species": "X"
+        },
+        {
+          "coords": [
+            -2.9381,
+            0.214774,
+            -1.848417
+          ],
+          "allowed_species": [
+            "Na",
+            "X"
+          ],
+          "role": "local",
+          "species": "Na"
+        },
+        {
+          "coords": [
+            -1.283051,
+            2.651856,
+            1.848417
+          ],
+          "allowed_species": [
+            "Na",
+            "X"
+          ],
+          "role": "local",
+          "species": "Na"
+        },
+        {
+          "coords": [
+            3.23615,
+            -5.00225,
+            -1.848417
+          ],
+          "allowed_species": [
+            "Si",
+            "P"
+          ],
+          "role": "local",
+          "species": "Si"
+        },
+        {
+          "coords": [
+            1.357,
+            -2.953319,
+            1.848417
+          ],
+          "allowed_species": [
+            "Si",
+            "P"
+          ],
+          "role": "local",
+          "species": "Si"
+        },
+        {
+          "coords": [
+            1.357,
+            -2.350393,
+            -5.54525
+          ],
+          "allowed_species": [
+            "Si",
+            "P"
+          ],
+          "role": "local",
+          "species": "Si"
+        },
+        {
+          "coords": [
+            3.23615,
+            -0.301463,
+            -1.848417
+          ],
+          "allowed_species": [
+            "Si",
+            "P"
+          ],
+          "role": "local",
+          "species": "Si"
+        },
+        {
+          "coords": [
+            -1.87915,
+            -2.651856,
+            -1.848417
+          ],
+          "allowed_species": [
+            "Si",
+            "P"
+          ],
+          "role": "local",
+          "species": "Si"
+        },
+        {
+          "coords": [
+            1.87915,
+            2.651856,
+            1.848417
+          ],
+          "allowed_species": [
+            "Si",
+            "P"
+          ],
+          "role": "local",
+          "species": "Si"
+        },
+        {
+          "coords": [
+            -3.23615,
+            0.301463,
+            1.848417
+          ],
+          "allowed_species": [
+            "Si",
+            "P"
+          ],
+          "role": "local",
+          "species": "Si"
+        },
+        {
+          "coords": [
+            -1.357,
+            2.953319,
+            -1.848417
+          ],
+          "allowed_species": [
+            "Si",
+            "P"
+          ],
+          "role": "local",
+          "species": "Si"
+        }
+      ]
+    },
+    {
+      "name": "event_7",
+      "type": "exact",
+      "properties": {
+        "barrier": 370.0
+      },
+      "environment": [
+        {
+          "coords": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "allowed_species": [
+            "Na",
+            "X"
+          ],
+          "role": "mobile",
+          "species": "X"
+        },
+        {
+          "coords": [
+            -2.9381,
+            0.214774,
+            -1.848417
+          ],
+          "allowed_species": [
+            "Na",
+            "X"
+          ],
+          "role": "mobile",
+          "species": "Na"
+        },
+        {
+          "coords": [
+            -4.59315,
+            2.651856,
+            -3.696833
+          ],
+          "allowed_species": [
+            "Na",
+            "X"
+          ],
+          "role": "local",
+          "species": "Na"
+        },
+        {
+          "coords": [
+            -1.65505,
+            -2.437083,
+            1.848417
+          ],
+          "allowed_species": [
+            "Na",
+            "X"
+          ],
+          "role": "local",
+          "species": "X"
+        },
+        {
+          "coords": [
+            -1.283051,
+            2.651856,
+            1.848417
+          ],
+          "allowed_species": [
+            "Na",
+            "X"
+          ],
+          "role": "local",
+          "species": "Na"
+        },
+        {
+          "coords": [
+            1.283051,
+            -2.651856,
+            -1.848417
+          ],
+          "allowed_species": [
+            "Na",
+            "X"
+          ],
+          "role": "local",
+          "species": "Na"
+        },
+        {
+          "coords": [
+            1.65505,
+            2.437083,
+            -1.848417
+          ],
+          "allowed_species": [
+            "Na",
+            "X"
+          ],
+          "role": "local",
+          "species": "X"
+        },
+        {
+          "coords": [
+            2.9381,
+            -0.214774,
+            1.848417
+          ],
+          "allowed_species": [
+            "Na",
+            "X"
+          ],
+          "role": "local",
+          "species": "Na"
+        },
+        {
+          "coords": [
+            -5.95015,
+            -0.301463,
+            -1.848417
+          ],
+          "allowed_species": [
+            "Si",
+            "P"
+          ],
+          "role": "local",
+          "species": "Si"
+        },
+        {
+          "coords": [
+            -3.23615,
+            0.301463,
+            1.848417
+          ],
+          "allowed_species": [
+            "Si",
+            "P"
+          ],
+          "role": "local",
+          "species": "Si"
+        },
+        {
+          "coords": [
+            -2.714,
+            0.0,
+            -5.54525
+          ],
+          "allowed_species": [
+            "Si",
+            "P"
+          ],
+          "role": "local",
+          "species": "Si"
+        },
+        {
+          "coords": [
+            -1.87915,
+            -2.651856,
+            -1.848417
+          ],
+          "allowed_species": [
+            "Si",
+            "P"
+          ],
+          "role": "local",
+          "species": "Si"
+        },
+        {
+          "coords": [
+            -1.357,
+            2.953319,
+            -1.848417
+          ],
+          "allowed_species": [
+            "Si",
+            "P"
+          ],
+          "role": "local",
+          "species": "Si"
+        },
+        {
+          "coords": [
+            1.357,
+            -2.953319,
+            1.848417
+          ],
+          "allowed_species": [
+            "Si",
+            "P"
+          ],
+          "role": "local",
+          "species": "Si"
+        },
+        {
+          "coords": [
+            1.87915,
+            2.651856,
+            1.848417
+          ],
+          "allowed_species": [
+            "Si",
+            "P"
+          ],
+          "role": "local",
+          "species": "Si"
+        },
+        {
+          "coords": [
+            3.23615,
+            -0.301463,
+            -1.848417
+          ],
+          "allowed_species": [
+            "Si",
+            "P"
+          ],
+          "role": "local",
+          "species": "Si"
+        }
+      ]
+    }
+  ]
+}
