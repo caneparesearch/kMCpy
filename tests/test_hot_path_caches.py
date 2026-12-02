@@ -5,7 +5,7 @@ import math
 import numpy as np
 import pytest
 
-from kmcpy.event import EventLib, HopEvent
+from kmcpy.event import EventLibrary, HopEvent
 from kmcpy.models.lce_kernels import (
     correlation,
     decorated_correlation,
@@ -151,7 +151,7 @@ def test_lce_predict_revalidates_reassigned_keci_length():
 
 @pytest.mark.unit
 def test_event_lib_dependency_cache_follows_regenerated_matrix():
-    event_lib = EventLib()
+    event_lib = EventLibrary()
     event_lib.add_event(HopEvent(mobile_site_indices=(0, 1), local_site_indices=(2,)))
     event_lib.add_event(HopEvent(mobile_site_indices=(2, 3), local_site_indices=()))
     event_lib.add_event(HopEvent(mobile_site_indices=(4, 5), local_site_indices=()))

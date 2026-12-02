@@ -2,12 +2,13 @@
 
 ``HopEvents`` generates them for a lattice (``events=`` of a ``Simulation``);
 ``HopEvent`` is one hop (``Event`` its experimental base class) and
-``EventLib`` holds them; ``EventGenerator`` is the engine behind
-``HopEvents``; ``event_direction`` tells which way an event can go in a state.
+``EventLibrary`` holds them; ``register_event_generator`` makes a custom
+generator usable as ``events: {type: name}`` in input files;
+``event_direction`` tells which way an event can go in a state.
 """
 
-from .base import Event, EventLib, HopEvent
-from .generators import EventGenerator, HopEvents
+from .base import Event, EventLibrary, HopEvent
+from .generators import HopEvents, register_event_generator
 from .hop import event_direction
 
-__all__ = ["Event", "HopEvent", "EventLib", "EventGenerator", "HopEvents", "event_direction"]
+__all__ = ["Event", "HopEvent", "EventLibrary", "HopEvents", "register_event_generator", "event_direction"]

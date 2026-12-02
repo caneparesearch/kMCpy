@@ -7,8 +7,8 @@ component per slot; any component that fits the slot can be used:
 ==========  =======================================================  ==========================
 Slot        Accepts                                                  Built-in options
 ==========  =======================================================  ==========================
-events      ``EventLib``, an event-file path, or an object with      ``HopEvents``
-            ``generate(lattice_structure) -> EventLib``; may be
+events      ``EventLibrary``, an event-file path, or an object with      ``HopEvents``
+            ``generate(lattice_structure) -> EventLibrary``; may be
             omitted for a model that records its hop
             (``LCEBarrierModel.build``)
 model       a rate model object or a model-file path (any            ``RuleBarrierModel``,
@@ -63,7 +63,8 @@ from typing import TYPE_CHECKING, Any, Callable, Mapping, Sequence
 
 from pymatgen.core import Structure
 
-from kmcpy.event import EventLib, HopEvents
+from kmcpy.event import EventLibrary, HopEvents
+from kmcpy.event.generators import EVENT_GENERATORS
 from kmcpy.io.files import load_raw_data
 from kmcpy.models.base import Model, RateModel
 from kmcpy.models.registry import model_class_for_payload, model_class_for_type
@@ -95,33 +96,6 @@ _NOT_SETTINGS = {
     "elementary_hop_distance": "nothing: the hop length comes from the events",
 }
 
-# ``type`` names usable in input files for the events slot.
-EVENT_SOURCES: dict[str, type] = {}
-
-
-def register_event_source(name: str, *, replace: bool = False):
-    """Class decorator making an event source available as ``events: {type: name}``.
-
-    The class needs ``generate(lattice_structure) -> EventLib`` and a constructor (or
-    ``from_dict``) that accepts the remaining input-file keys. Registering a
-    different class under an existing name raises ``ValueError`` unless
-    ``replace=True``.
-    """
-
-    def decorator(component: type) -> type:
-        existing = EVENT_SOURCES.get(name)
-        if existing is not None and existing is not component and not replace:
-            raise ValueError(
-                f"Event source type '{name}' is already registered to {existing!r}; "
-                "pass replace=True to override it."
-            )
-        EVENT_SOURCES[name] = component
-        return component
-
-    return decorator
-
-
-register_event_source("hop")(HopEvents)
 
 
 class Simulation:
@@ -172,7 +146,7 @@ class Simulation:
         self.occupation = occupation
         self.output = Path(output) if output is not None else None
         self.settings = SimulationSettings(**settings)
-        self._event_lib: EventLib | None = None
+        self._event_lib: EventLibrary | None = None
         self._model = None
         self._attachments: list[tuple[Callable, dict[str, Any]]] = []
 
@@ -236,7 +210,7 @@ class Simulation:
 
     # ----- the parts, resolved once -----------------------------------------
 
-    def _resolved_events(self) -> EventLib:
+    def _resolved_events(self) -> EventLibrary:
         """The event library, generated or loaded once."""
         if self._event_lib is None:
             events = self.events
@@ -321,7 +295,7 @@ class Simulation:
         return cls(
             lattice_structure,
             events=(
-                _component_from_spec(data["events"], EVENT_SOURCES, base)
+                _component_from_spec(data["events"], EVENT_GENERATORS, base)
                 if data.get("events") is not None
                 else None
             ),
@@ -485,8 +459,8 @@ def validate_simulation_input(data: Mapping[str, Any]) -> None:
         raise ValueError(f"Unknown lattice_structure keys: {unknown}. Expected {sorted(_LATTICE_STRUCTURE_KEYS)}")
 
     events = data.get("events")
-    if isinstance(events, Mapping) and "type" in events and events["type"] not in EVENT_SOURCES:
-        raise ValueError(f"Unknown events type {events['type']!r}. Available: {sorted(EVENT_SOURCES)}")
+    if isinstance(events, Mapping) and "type" in events and events["type"] not in EVENT_GENERATORS:
+        raise ValueError(f"Unknown events type {events['type']!r}. Available: {sorted(EVENT_GENERATORS)}")
     occupation = data["occupation"]
     if isinstance(occupation, Mapping) and occupation.get("type", "random") != "random":
         raise ValueError(f"Unknown occupation type {occupation['type']!r}; the only type is 'random'")
@@ -546,9 +520,9 @@ def _events_spec(events: Any) -> Any:
         return None
     if isinstance(events, (str, Path)):
         return {"file": str(events)}
-    if isinstance(events, EventLib):
+    if isinstance(events, EventLibrary):
         return {"@module": type(events).__module__, "@class": type(events).__name__, **events.as_dict()}
-    name = _registered_name(events, EVENT_SOURCES)
+    name = _registered_name(events, EVENT_GENERATORS)
     if name is not None and callable(getattr(events, "as_dict", None)):
         return {"type": name, **events.as_dict()}
     return _not_reloadable(events)
@@ -597,8 +571,8 @@ def _component_from_spec(spec: Any, registry: Mapping[str, type], base: Path) ->
         return _resolve_path(spec, base)
     if isinstance(spec, Mapping) and set(spec) == {"file"}:
         return _resolve_path(spec["file"], base)
-    if isinstance(spec, Mapping) and "@class" in spec and spec["@class"] == "EventLib":
-        return EventLib.from_dict({key: value for key, value in spec.items() if not key.startswith("@")})
+    if isinstance(spec, Mapping) and "@class" in spec and spec["@class"] == "EventLibrary":
+        return EventLibrary.from_dict({key: value for key, value in spec.items() if not key.startswith("@")})
     if isinstance(spec, Mapping) and "type" in spec:
         options = {key: value for key, value in spec.items() if key != "type"}
         component = registry[spec["type"]]
@@ -631,15 +605,15 @@ def _occupation_from_spec(spec: Any, base: Path) -> Any:
     raise ValueError(f"Expected an initial-state file or an occupation entry; got {spec!r}")
 
 
-def _resolve_events(events: Any, lattice_structure: LatticeStructure) -> EventLib:
-    if isinstance(events, EventLib):
+def _resolve_events(events: Any, lattice_structure: LatticeStructure) -> EventLibrary:
+    if isinstance(events, EventLibrary):
         return events
     if isinstance(events, (str, Path)):
-        return EventLib.from_file(str(events))
+        return EventLibrary.from_file(str(events))
     if callable(getattr(events, "generate", None)):
         return events.generate(lattice_structure)
     raise TypeError(
-        "events must be an EventLib, an event-file path, or an object with generate(lattice_structure)"
+        "events must be an EventLibrary, an event-file path, or an object with generate(lattice_structure)"
     )
 
 
@@ -681,6 +655,5 @@ def _resolve_occupation(occupation: Any, lattice_structure: LatticeStructure) ->
 
 __all__ = [
     "Simulation",
-    "register_event_source",
     "upgrade_input",
 ]

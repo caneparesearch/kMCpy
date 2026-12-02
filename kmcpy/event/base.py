@@ -73,7 +73,7 @@ class HopEvent(Event):
         return cls(tuple(mobile), tuple(local))
 
 
-class EventLib:
+class EventLibrary:
     """
     A library of events, which can be used to store and manage multiple Event objects.
 
@@ -152,7 +152,7 @@ class EventLib:
         return self.get_event(index)
 
     def __str__(self):
-        return f"EventLib with {len(self.events)} events"
+        return f"EventLibrary with {len(self.events)} events"
 
     def generate_event_dependencies(self, rate_sites=None):
         """Find, for each event, the events whose rates change when it happens.
@@ -242,7 +242,7 @@ class EventLib:
         return offsets, indices
 
     def as_dict(self):
-        """Convert EventLib to dictionary for serialization."""
+        """Convert EventLibrary to dictionary for serialization."""
         # Convert numba Lists to regular Python lists for JSON serialization
         event_dependencies_serializable = None
         if self.event_dependencies is not None:
@@ -256,17 +256,17 @@ class EventLib:
         }
 
     def to(self, filename):
-        """Write EventLib to a serialized event file."""
+        """Write EventLibrary to a serialized event file."""
         if self.index_metadata is None:
             raise ValueError(
                 "Event library cannot be saved without active-site order metadata"
             )
-        logger.info("Saving EventLib to: %s", filename)
+        logger.info("Saving EventLibrary to: %s", filename)
         dumpfn(self.as_dict(), filename, indent=4)
 
     @classmethod
     def from_dict(cls, data):
-        """Create EventLib from dictionary."""
+        """Create EventLibrary from dictionary."""
         from kmcpy.structure.active_site_order import ActiveSiteOrder
 
         if data.get("index_metadata") is None:
@@ -298,8 +298,8 @@ class EventLib:
 
     @classmethod
     def from_file(cls, filename):
-        """Load EventLib from a serialized event file."""
-        logger.info("Loading EventLib from: %s", filename)
+        """Load EventLibrary from a serialized event file."""
+        logger.info("Loading EventLibrary from: %s", filename)
         data = loadfn(filename, cls=None)
 
         # Handle both old format (list of events) and new format (dict with events and deps)

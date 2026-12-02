@@ -166,6 +166,11 @@ one HDF5 file during the run. Runs can record their trajectory.
   `kmcpy.structure.cluster` (`enumerate_clusters`, `orbits_by_shape`,
   `orbits_by_symmetry`, `cluster_orientations`); the `build_clusters`,
   `build_orbits` and `build_symmetry_orbits` methods are removed.
+- `EventLib` is `EventLibrary` (event files unchanged), and
+  `kmcpy.simulator.simulation.register_event_source` is
+  `kmcpy.event.register_event_generator`. `EventGenerator` is no longer
+  exported from `kmcpy.event` (it is the internal engine of `HopEvents`; use
+  `kmcpy.event.generators.EventGenerator` if you need it).
 
 ### New features
 

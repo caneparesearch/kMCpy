@@ -99,7 +99,7 @@ class TestNASICONbulk(unittest.TestCase):
             f"{file_path}/EntryWithCollCode15546_Na4Zr2Si3O12_573K.cif"
         )
         local_env_cutoff_dict = {("Na+", "Na+"): 4, ("Na+", "Si4+"): 4}
-        from kmcpy.event import EventGenerator
+        from kmcpy.event.generators import EventGenerator
 
         generator = EventGenerator()
         generator.generate_events(

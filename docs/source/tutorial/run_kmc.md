@@ -78,7 +78,7 @@ Each slot accepts files or objects:
 
 | Slot | Accepts |
 |---|---|
-| `events` | an event-file path, an `EventLib`, or a generator such as `kmcpy.HopEvents(cutoff=4.0)`; leave it out for a model from `LCEBarrierModel.build`, which brings its own hop |
+| `events` | an event-file path, an `EventLibrary`, or a generator such as `kmcpy.HopEvents(cutoff=4.0)`; leave it out for a model from `LCEBarrierModel.build`, which brings its own hop |
 | `model` | a model-file path of any registered type, or a model object such as `RuleBarrierModel` or `LCEBarrierModel` |
 | `state` | an `Occupation` (e.g. `Occupation.random(lattice, {"Na": 0.75}, seed=1)`), an ordered pymatgen `Structure`, a list of active-site occupations, an initial-state file path, or a `State` |
 

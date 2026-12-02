@@ -9,7 +9,7 @@ active-site order as the simulation occupations. Build it after the
 ## Generate Events
 
 ```python
-from kmcpy.event import EventGenerator
+from kmcpy.event.generators import EventGenerator
 
 site_mapping = {
     "Na": ["Na", "X"],

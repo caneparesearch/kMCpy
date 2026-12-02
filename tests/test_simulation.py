@@ -9,7 +9,7 @@ import pytest
 from monty.serialization import dumpfn
 
 import kmcpy
-from kmcpy.event import EventLib, HopEvent
+from kmcpy.event import EventLibrary, HopEvent
 from kmcpy.structure import Occupation
 from kmcpy.cli.main import main as kmcpy_main
 from kmcpy.models.base import MODEL_FILETYPE, RateModel
@@ -58,7 +58,7 @@ def test_simulation_matches_a_kmcpy_0_4_input(supercell, tmp_path):
     assert (engine.mobile_species, engine.mobile_charge) == ("Na", 1.0)
     # Derived from the events; 3.47782 is the same length rounded.
     assert engine.hop_distance == pytest.approx(3.47782, abs=1e-5)
-    fixture_events = EventLib.from_file(str(FILES / "input" / "events.json")).events
+    fixture_events = EventLibrary.from_file(str(FILES / "input" / "events.json")).events
     assert [(e.mobile_site_indices, e.local_site_indices) for e in engine.event_lib.events] == [
         (e.mobile_site_indices, e.local_site_indices) for e in fixture_events
     ]
@@ -249,6 +249,43 @@ def test_input_file_matches_python_setup(nasicon_input, supercell):
 
 
 @pytest.mark.unit
+def test_a_registered_event_generator_is_usable_by_type(tmp_path):
+    from kmcpy.event import register_event_generator
+    from kmcpy.event.generators import EVENT_GENERATORS
+
+    @register_event_generator("nearest_hops")
+    class NearestHops:
+        def __init__(self, radius):
+            self.radius = radius
+
+        def generate(self, lattice_structure):
+            return kmcpy.HopEvents(cutoff=self.radius).generate(lattice_structure)
+
+        def as_dict(self):
+            return {"radius": self.radius}
+
+    try:
+        with pytest.raises(ValueError, match="already registered"):
+            register_event_generator("nearest_hops")(type("Other", (), {}))
+        shutil.copy(CIF, tmp_path / "nasicon.cif")
+        (tmp_path / "input.yaml").write_text(
+            """\
+lattice_structure: {structure: nasicon.cif, site_mapping: {Na: [Na, X], Si: [Si, P]},
+                    supercell_shape: [2, 1, 1], primitive: true}
+events: {type: nearest_hops, radius: 4.0}
+model: {type: rule_barrier, default_barrier: 300.0}
+occupation: {type: random, fractions: {Na: 0.5}, seed: 2}
+run: {temperature: 600, kmc_passes: 2, equilibration_passes: 0, random_seed: 1}
+"""
+        )
+        simulation = kmcpy.Simulation.from_file(tmp_path / "input.yaml")
+        assert isinstance(simulation.events, NearestHops)
+        assert simulation.run().time > 0
+    finally:
+        EVENT_GENERATORS.pop("nearest_hops", None)
+
+
+@pytest.mark.unit
 def test_inline_components_from_input(tmp_path):
     shutil.copy(CIF, tmp_path / "nasicon.cif")
     (tmp_path / "input.yaml").write_text(
@@ -344,7 +381,7 @@ def test_charge_and_hop_length_are_derived():
     # Hops of two different lengths: warn and use their root mean square.
     cell = Structure(Lattice.orthorhombic(3.0, 4.0, 10.0), ["Na"] * 3, [[0, 0, 0], [0.5, 0, 0], [0, 0.5, 0]])
     na_lattice = kmcpy.LatticeStructure(cell, {"Na": ["Na", "X"]})
-    events = EventLib()
+    events = EventLibrary()
     events.add_event(HopEvent(mobile_site_indices=(0, 1), local_site_indices=()))
     events.add_event(HopEvent(mobile_site_indices=(0, 2), local_site_indices=()))
     events.set_index_metadata(na_lattice.active_site_order)

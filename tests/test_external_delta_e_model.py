@@ -498,7 +498,7 @@ def test_string_initial_occupation_is_widened_for_mapped_labels(hop_event):
 
 def _chain_event_lib():
     """Ten Na sites 1 Angstrom apart along a periodic 10 Angstrom axis."""
-    from kmcpy.event import EventLib
+    from kmcpy.event import EventLibrary
 
     chain = Structure(
         Lattice.orthorhombic(10.0, 20.0, 20.0),
@@ -506,7 +506,7 @@ def _chain_event_lib():
         [[index / 10, 0.0, 0.0] for index in range(10)],
     )
     active_site_order = ActiveSiteOrder.from_structure_and_mapping(chain, {"Na": ["Na", "X"]})
-    event_lib = EventLib()
+    event_lib = EventLibrary()
     event_lib.add_event(HopEvent(mobile_site_indices=(0, 1), local_site_indices=()))
     event_lib.add_event(HopEvent(mobile_site_indices=(3, 4), local_site_indices=()))
     event_lib.set_index_metadata(active_site_order)

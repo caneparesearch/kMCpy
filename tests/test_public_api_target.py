@@ -49,9 +49,9 @@ SETTINGS_FIELDS = {
 
 
 # Modules whose required names are already exported guard the API now.
-REQUIRED_DONE = {"kmcpy", "kmcpy.structure", "kmcpy.simulator"}
+REQUIRED_DONE = {"kmcpy", "kmcpy.event", "kmcpy.structure", "kmcpy.simulator"}
 # Modules whose removed names are all gone.
-REMOVED_DONE = {"kmcpy", "kmcpy.models", "kmcpy.simulator"}
+REMOVED_DONE = {"kmcpy", "kmcpy.event", "kmcpy.models", "kmcpy.simulator"}
 
 
 def _params(modules, done):

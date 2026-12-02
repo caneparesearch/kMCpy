@@ -14,7 +14,7 @@ import numpy as np
 from pymatgen.util.coord import lattice_points_in_supercell
 from pymatgen.core import Lattice, Structure
 
-from kmcpy.event.base import EventLib, HopEvent
+from kmcpy.event.base import EventLibrary, HopEvent
 from kmcpy.io.cif import load_labeled_structure_from_cif
 from kmcpy.structure.active_site_order import ActiveSiteOrder
 from kmcpy.structure.species import SiteMapping, species_label
@@ -332,7 +332,7 @@ class EventGenerator:
         Generate migration events and save as bundled event library.
 
         Events are saved with embedded dependencies in a single JSON file.
-        The dependency matrix is computed and stored as an attribute of EventLib.
+        The dependency matrix is computed and stored as an attribute of EventLibrary.
 
         Event generation always follows the performant primitive-template -> supercell
         expansion workflow.
@@ -518,7 +518,7 @@ class EventGenerator:
                 "There is no event generated. This is probably caused by wrong input parameters."
             )
 
-        event_lib = EventLib()
+        event_lib = EventLibrary()
         for event in events:
             event_lib.add_event(event)
         event_lib.set_index_metadata(event_active_site_order)
@@ -627,6 +627,33 @@ def normalize_supercell_tuple(
     return tuple(supercell)
 
 
+# ``type`` names usable in input files for the events slot.
+EVENT_GENERATORS: dict[str, type] = {}
+
+
+def register_event_generator(name: str, *, replace: bool = False):
+    """Class decorator making an event generator available as ``events: {type: name}``.
+
+    The class needs ``generate(lattice_structure) -> EventLibrary`` and a
+    constructor (or ``from_dict``) that accepts the remaining input-file keys.
+    Registering a different class under an existing name raises
+    ``ValueError`` unless ``replace=True``.
+    """
+
+    def decorator(component: type) -> type:
+        existing = EVENT_GENERATORS.get(name)
+        if existing is not None and existing is not component and not replace:
+            raise ValueError(
+                f"Event generator type '{name}' is already registered to {existing!r}; "
+                "pass replace=True to override it."
+            )
+        EVENT_GENERATORS[name] = component
+        return component
+
+    return decorator
+
+
+@register_event_generator("hop")
 class HopEvents:
     """Event slot: hops of the mobile species to neighboring sites.
 
@@ -697,7 +724,7 @@ class HopEvents:
             cutoffs = {(str(a), str(b)): float(radius) for a, b, radius in cutoffs}
         return cls(cutoffs=cutoffs, **data)
 
-    def _hop_centered_events(self, lattice_structure: LatticeStructure) -> EventLib:
+    def _hop_centered_events(self, lattice_structure: LatticeStructure) -> EventLibrary:
         """One event per hop, with the sites around the hop in the reference-hop order.
 
         The hops are the ``start``-``end`` pairs as long as the reference hop
@@ -751,7 +778,7 @@ class HopEvents:
                 templates.append((unit_of[hop_sites], cells[hop_sites]))
 
         # ... and translate them to every other cell.
-        event_lib = EventLib()
+        event_lib = EventLibrary()
         for shift in np.ndindex(*shape):
             for units, offsets in templates:
                 moved = np.mod(offsets + np.asarray(shift), shape)
@@ -767,7 +794,7 @@ class HopEvents:
         logger.info("Generated %d hop-centered events for hop %s", len(event_lib), self.hop)
         return event_lib
 
-    def generate(self, lattice_structure: LatticeStructure) -> EventLib:
+    def generate(self, lattice_structure: LatticeStructure) -> EventLibrary:
         if self.hop is not None:
             return self._hop_centered_events(lattice_structure)
         identifiers = None

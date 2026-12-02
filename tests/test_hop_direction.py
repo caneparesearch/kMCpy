@@ -4,7 +4,7 @@ import types
 import numpy as np
 from pymatgen.core import Lattice, Structure
 
-from kmcpy.event import EventLib, HopEvent
+from kmcpy.event import EventLibrary, HopEvent
 from kmcpy.event.hop import (
     HopStateLookup,
     endpoint_direction_from_codes,
@@ -53,7 +53,7 @@ def test_hop_state_lookup_annotates_multistate_mobile_sites():
 
 
 def test_hop_state_lookup_annotates_event_libraries():
-    event_lib = EventLib()
+    event_lib = EventLibrary()
     event_lib.events = [
         HopEvent(mobile_site_indices=(0, 1), local_site_indices=()),
         HopEvent(mobile_site_indices=(1, 0), local_site_indices=()),

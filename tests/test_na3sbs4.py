@@ -16,7 +16,7 @@ class TestNa3SbS4(unittest.TestCase):
         self.tmp_path = tmp_path
 
     def test_generate_events_infers_identifier_kind(self):
-        from kmcpy.event import EventGenerator
+        from kmcpy.event.generators import EventGenerator
 
         generator = EventGenerator()
         self.assertEqual(
@@ -31,7 +31,7 @@ class TestNa3SbS4(unittest.TestCase):
     def test_generate_events(self):
         structure_file = f"{file_path}/Na3SbS4_cubic.cif"
         local_env_cutoff_dict = {("Na+", "Na+"): 5, ("Na+", "Sb5+"): 4}
-        from kmcpy.event import EventGenerator
+        from kmcpy.event.generators import EventGenerator
 
         reference_local_env_dict = EventGenerator().generate_events(
             structure_file=structure_file,
@@ -54,7 +54,7 @@ class TestNa3SbS4(unittest.TestCase):
     def test_generate_events_with_new_style_arguments(self):
         structure_file = f"{file_path}/Na3SbS4_cubic.cif"
 
-        from kmcpy.event import EventGenerator
+        from kmcpy.event.generators import EventGenerator
 
         reference_local_env_dict = EventGenerator().generate_events(
             structure_file=structure_file,

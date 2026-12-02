@@ -15,7 +15,7 @@ from typing import Any
 
 import numpy as np
 
-from kmcpy.event import Event, EventLib
+from kmcpy.event import Event, EventLibrary
 from monty.serialization import dumpfn
 from kmcpy.models.lce_barrier_model import LCEBarrierModel
 from kmcpy.models.parameters import LCEModelParameters
@@ -360,7 +360,7 @@ def convert_legacy_events(source_repo: Path, output_dir: Path) -> Path:
     artifacts_dir.mkdir(parents=True, exist_ok=True)
 
     legacy_events = _load_legacy_pickle(source_repo, "inputs/events_222_double.pkl")
-    event_lib = EventLib()
+    event_lib = EventLibrary()
     for legacy_event in legacy_events:
         event_lib.add_event(
             Event(

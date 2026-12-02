@@ -1,14 +1,14 @@
 #!/usr/bin/env python
-"""Integration tests for the EventLib API."""
+"""Integration tests for the EventLibrary API."""
 
 import pytest
 
 
 def test_eventlib_integration():
-    """Test that EventLib is properly integrated."""
-    from kmcpy.event import EventLib, HopEvent
+    """Test that EventLibrary is properly integrated."""
+    from kmcpy.event import EventLibrary, HopEvent
 
-    event_lib = EventLib()
+    event_lib = EventLibrary()
 
     event = HopEvent(
         mobile_site_indices=(0, 1),
@@ -22,13 +22,13 @@ def test_eventlib_integration():
 
 
 def test_eventlib_bundled_format():
-    """Test EventLib bundled format with embedded dependencies."""
+    """Test EventLibrary bundled format with embedded dependencies."""
     import tempfile
     import os
-    from kmcpy.event import EventLib, HopEvent
+    from kmcpy.event import EventLibrary, HopEvent
 
     # Create event library with multiple events
-    event_lib = EventLib()
+    event_lib = EventLibrary()
     event1 = HopEvent(mobile_site_indices=(0, 1), local_site_indices=[2, 3, 4])
     event2 = HopEvent(mobile_site_indices=(1, 2), local_site_indices=[0, 3, 5])
     event_lib.add_event(event1)
@@ -60,7 +60,7 @@ def test_eventlib_bundled_format():
         event_lib.to(bundled_file)
 
         # Load back and verify deps are preserved (not regenerated)
-        loaded = EventLib.from_file(bundled_file)
+        loaded = EventLibrary.from_file(bundled_file)
         assert len(loaded) == 2
         assert loaded.has_event_dependencies()
 
@@ -72,11 +72,11 @@ def test_eventlib_bundled_format():
 
 
 def test_eventlib_legacy_format():
-    """Test EventLib can still load legacy list-format event files."""
+    """Test EventLibrary can still load legacy list-format event files."""
     import tempfile
     import os
     import json
-    from kmcpy.event import EventLib
+    from kmcpy.event import EventLibrary
 
     # Create legacy format file (just a list of events)
     legacy_events = [
@@ -90,6 +90,6 @@ def test_eventlib_legacy_format():
 
     try:
         with pytest.raises(ValueError, match="Legacy list-format event files"):
-            EventLib.from_file(legacy_file)
+            EventLibrary.from_file(legacy_file)
     finally:
         os.unlink(legacy_file)
