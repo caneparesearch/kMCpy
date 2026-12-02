@@ -17,11 +17,20 @@ from typing import Any
 # Maps ``model_type`` names to model classes or fully-qualified class paths
 # (paths are imported on first use, which avoids import cycles).
 MODEL_CLASS_REGISTRY: dict[str, type | str] = {
-    "composite_lce": "kmcpy.models.composite_lce_model.CompositeLCEModel",
+    "lce_barrier": "kmcpy.models.lce_barrier_model.LCEBarrierModel",
     "lce": "kmcpy.models.local_cluster_expansion.LocalClusterExpansion",
     "local_cluster_expansion": "kmcpy.models.local_cluster_expansion.LocalClusterExpansion",
-    "local_barrier": "kmcpy.models.local_barrier_model.LocalBarrierModel",
+    "rule_barrier": "kmcpy.models.rule_barrier_model.RuleBarrierModel",
     "site_energy": "kmcpy.models.site_energy.SiteEnergyModel",
+    # Names before 0.5; files with them still load.
+    "composite_lce": "kmcpy.models.lce_barrier_model.LCEBarrierModel",
+    "local_barrier": "kmcpy.models.rule_barrier_model.RuleBarrierModel",
+}
+
+# Model classes renamed in 0.5: a payload's ``@class`` from before still loads.
+RENAMED_CLASSES = {
+    "CompositeLCEModel": "LCEBarrierModel",
+    "LocalBarrierModel": "RuleBarrierModel",
 }
 
 
@@ -75,7 +84,7 @@ def model_class_for_payload(payload: dict[str, Any]) -> type:
     versions), a registered model class with the same class name is used.
     """
     module_path = payload["@module"]
-    class_name = payload["@class"]
+    class_name = RENAMED_CLASSES.get(payload["@class"], payload["@class"])
     try:
         return getattr(importlib.import_module(module_path), class_name)
     except (ImportError, AttributeError) as exc:

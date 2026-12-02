@@ -44,7 +44,7 @@ This writes:
 - `kmcpy_sample/initial_state.json`.
 
 The generated model is a constant-barrier
-[`LocalBarrierModel`][kmcpy.models.local_barrier_model.LocalBarrierModel]. The generated state is a
+[`RuleBarrierModel`][kmcpy.models.rule_barrier_model.RuleBarrierModel]. The generated state is a
 small active-site occupation vector. These files are useful for learning the file
 format, but they are not a physical system until `lattice_structure.structure` and
 `events` point to real data.

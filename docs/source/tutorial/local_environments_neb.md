@@ -1,7 +1,7 @@
 # Local Environments And NEB Data
 
 This page is for the LCE branch of the workflow. If you use a
-[`LocalBarrierModel`][kmcpy.models.local_barrier_model.LocalBarrierModel] with hand-written
+[`RuleBarrierModel`][kmcpy.models.rule_barrier_model.RuleBarrierModel] with hand-written
 rules, you can skip this page and continue to [Prepare Input And Run kMC](run_kmc.md).
 
 You need the unfitted `model` from [Choose And Build A Model](models.md). This

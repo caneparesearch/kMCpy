@@ -34,7 +34,7 @@ lattice.make_supercell((2, 1, 1))  # in place, like pymatgen
 simulation = kmcpy.Simulation(
     lattice,
     events=kmcpy.HopEvents(cutoff=4.0),                     # or an events.json path
-    model=kmcpy.LocalBarrierModel.constant_barrier(300.0),  # or a model.json path
+    model=kmcpy.RuleBarrierModel.constant_barrier(300.0),  # or a model.json path
     state=Occupation.random(lattice, {"Na": 0.75}, seed=1),  # or an initial-state path
     temperature=298.0,     # K
     kmc_passes=1000,
@@ -64,7 +64,7 @@ lattice_structure:
   supercell_shape: [2, 1, 1]
   primitive: true
 events: {type: hop, cutoff: 4.0}                       # or: events.json
-model: {type: local_barrier, default_barrier: 300.0}   # or: model.json
+model: {type: rule_barrier, default_barrier: 300.0}   # or: model.json
 state: {type: random, fractions: {Na: 0.75}, seed: 1}  # or: initial_state.json
 run: {temperature: 298.0, kmc_passes: 1000, random_seed: 1, output_dir: results}
 ```
@@ -111,7 +111,7 @@ This writes:
 - `kmcpy_sample/model.json`,
 - `kmcpy_sample/initial_state.json`.
 
-The sample model is a constant-barrier `LocalBarrierModel`. You still need to
+The sample model is a constant-barrier `RuleBarrierModel`. You still need to
 provide a real structure file and event library (or `events: {type: hop, ...}`)
 before running a physical simulation.
 

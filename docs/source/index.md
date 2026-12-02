@@ -25,7 +25,7 @@ lattice.make_supercell((2, 1, 1))
 simulation = kmcpy.Simulation(
     lattice,
     events=kmcpy.HopEvents(cutoff=4.0),
-    model=kmcpy.LocalBarrierModel.constant_barrier(300.0),  # meV
+    model=kmcpy.RuleBarrierModel.constant_barrier(300.0),  # meV
     state=Occupation.random(lattice, {"Na": 0.75}, seed=1),
     temperature=298.0,
     kmc_passes=1000,

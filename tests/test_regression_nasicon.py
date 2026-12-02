@@ -55,7 +55,7 @@ def _run_case(lattice, model_name, rate_sum, compiled, output_dir, monkeypatch):
     model = (
         FILES / "input" / "model.json"
         if model_name == "lce"
-        else kmcpy.LocalBarrierModel.constant_barrier(300.0)
+        else kmcpy.RuleBarrierModel.constant_barrier(300.0)
     )
     simulation = kmcpy.Simulation(
         lattice,

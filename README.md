@@ -142,7 +142,7 @@ lattice = kmcpy.LatticeStructure.from_cif(
 simulation = kmcpy.Simulation(
     lattice,
     events=kmcpy.HopEvents(cutoff=4.0),
-    model=kmcpy.LocalBarrierModel.constant_barrier(300.0),
+    model=kmcpy.RuleBarrierModel.constant_barrier(300.0),
     occupation=Occupation.random(lattice, {"Na": 0.75}, seed=1),
     temperature=573.0,
     kmc_passes=1000,
@@ -181,7 +181,7 @@ kmcpy sample all --output-dir kmcpy_sample
 ```
 
 This writes `input.yaml`, `model.json`, and `initial_state.json` using a
-constant-barrier `LocalBarrierModel`.
+constant-barrier `RuleBarrierModel`.
 
 2. Edit the required file paths and simulation settings in `input.yaml`
    or `kmcpy_sample/input.yaml`. The sample input expects your `structure.cif`
@@ -210,21 +210,21 @@ kmcpy run --help
 ```
 
 ## Build local barrier models
-For direct barrier logic, use `LocalBarrierModel`. It supports constant barriers,
+For direct barrier logic, use `RuleBarrierModel`. It supports constant barriers,
 count rules, species-count rules, wildcard patterns, and exact catalog-style
 matches. Barrier values are in meV.
 
 Constant barrier:
 ```python
-from kmcpy.models import LocalBarrierModel
+from kmcpy.models import RuleBarrierModel
 
-model = LocalBarrierModel.constant_barrier(300.0)
+model = RuleBarrierModel.constant_barrier(300.0)
 model.to("model.json")
 ```
 
 Species-count rule, for example "more than 3 Si in the local environment":
 ```python
-model = LocalBarrierModel(
+model = RuleBarrierModel(
     default_barrier=300.0,
     site_species={
         1: {-1: "P", 1: "Si"},
@@ -245,7 +245,7 @@ model.to("model.json")
 
 Exact catalog-style match:
 ```python
-model = LocalBarrierModel.from_exact_entries([
+model = RuleBarrierModel.from_exact_entries([
     {
         "mobile_site_indices": [0, 1],
         "local_site_indices": [1, 2, 3],
@@ -260,7 +260,7 @@ Use the generated model file in a simulation input by pointing to it:
 model: model.json
 ```
 
-Exact catalog-style data should be represented as `LocalBarrierModel` exact
+Exact catalog-style data should be represented as `RuleBarrierModel` exact
 rules rather than a separate catalog model.
 
 ## Citation

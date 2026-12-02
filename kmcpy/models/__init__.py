@@ -1,6 +1,6 @@
 """Rate models.
 
-``LocalBarrierModel`` (direct barrier rules), ``CompositeLCEModel`` (KRA and
+``RuleBarrierModel`` (direct barrier rules), ``LCEBarrierModel`` (KRA and
 site-energy cluster expansions, built and fitted from NEB entries), its parts
 ``LocalClusterExpansion`` (a ``LocalClusterSpace`` plus coefficients), and ``SiteEnergyModel``/``ExternalSiteMapping`` for
 site energies from external codes. Models that are fitted have a ``fit``
@@ -20,13 +20,13 @@ from .basis import (
 )
 from .local_cluster_space import LocalClusterSpace
 from .local_cluster_expansion import LocalClusterExpansion
-from .local_barrier_model import BarrierRule, LocalBarrierModel
+from .rule_barrier_model import BarrierRule, RuleBarrierModel
 from .external_site_mapping import ExternalSiteMapping
 from .site_energy import (
     MappedOccupationChange,
     SiteEnergyModel,
 )
-from .composite_lce_model import CompositeLCEModel
+from .lce_barrier_model import LCEBarrierModel
 
 __all__ = [
     "Model",
@@ -35,12 +35,12 @@ __all__ = [
     "BarrierModel",
     "LocalClusterSpace",
     "LocalClusterExpansion",
-    "LocalBarrierModel",
+    "RuleBarrierModel",
     "BarrierRule",
     "MappedOccupationChange",
     "SiteEnergyModel",
     "ExternalSiteMapping",
-    "CompositeLCEModel",
+    "LCEBarrierModel",
     "BasisFunction",
     "BasisOccupation",
     "ChebyshevBasis",

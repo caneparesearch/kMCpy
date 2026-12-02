@@ -1,6 +1,6 @@
 # Write A Custom Model
 
-Most users should start with `LocalBarrierModel`, `LocalClusterExpansion`, or
+Most users should start with `RuleBarrierModel`, `LocalClusterExpansion`, or
 `SiteEnergyModel`. Write a custom model only when those do not represent the
 scientific quantity you need.
 
@@ -12,7 +12,7 @@ kMCpy models come in three kinds, all in `kmcpy.models`:
 |---|---|---|
 | [`BarrierModel`][kmcpy.models.base.BarrierModel] | `compute_barriers` (meV) | rates from the Arrhenius law, `nu exp(-E / kT)` |
 | [`RateModel`][kmcpy.models.base.RateModel] | `compute_rates` (Hz) | rates directly, for rates that do not come from a barrier |
-| [`PropertyModel`][kmcpy.models.base.PropertyModel] | `predict` (e.g. meV) | one number per event, e.g. a part of a `CompositeLCEModel` |
+| [`PropertyModel`][kmcpy.models.base.PropertyModel] | `predict` (e.g. meV) | one number per event, e.g. a part of a `LCEBarrierModel` |
 
 A simulation runs on a `RateModel`; a `BarrierModel` is one. All three share
 [`Model`][kmcpy.models.base.Model]: serialization, model files and the
@@ -106,8 +106,8 @@ a pass or when a property is due; `apply_event` is not called for those
 steps. A stretch that would be a single step (for example, when a property is
 sampled every step) runs in Python instead, where it is faster, so a model
 with a kernel must still give the same rates through `compute_rates` and
-`apply_event`. `CompositeLCEModel` provides one, which makes its steps about
-30x faster. Models without a kernel, including `LocalBarrierModel`, run step
+`apply_event`. `LCEBarrierModel` provides one, which makes its steps about
+30x faster. Models without a kernel, including `RuleBarrierModel`, run step
 by step in Python with the same results.
 
 ## Serialization

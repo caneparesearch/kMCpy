@@ -8,7 +8,7 @@ from typing import Sequence
 
 from monty.serialization import dumpfn
 
-from kmcpy.models import LocalBarrierModel
+from kmcpy.models import RuleBarrierModel
 
 
 DEFAULT_SAMPLE_CONFIG_FILENAME = "input.yaml"
@@ -84,9 +84,9 @@ def write_sample_model(
     force: bool = False,
     barrier: float = 300.0,
 ) -> Path:
-    """Write a constant-barrier LocalBarrierModel JSON file."""
+    """Write a constant-barrier RuleBarrierModel JSON file."""
     output_path = _prepare_output_path(output, force=force)
-    model = LocalBarrierModel.constant_barrier(float(barrier))
+    model = RuleBarrierModel.constant_barrier(float(barrier))
     model.to(str(output_path))
     return output_path
 
@@ -204,8 +204,8 @@ def configure_parser(parser: argparse.ArgumentParser) -> argparse.ArgumentParser
 
     model_parser = subparsers.add_parser(
         "model",
-        help="Write a constant-barrier LocalBarrierModel JSON file.",
-        description="Write a constant-barrier LocalBarrierModel JSON file.",
+        help="Write a constant-barrier RuleBarrierModel JSON file.",
+        description="Write a constant-barrier RuleBarrierModel JSON file.",
         epilog=(
             "Examples:\n"
             "  kmcpy sample model --output model.json\n"

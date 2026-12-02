@@ -31,11 +31,11 @@ print(tracker.result_units)
 
 ## Model Units
 
-[`LocalBarrierModel`][kmcpy.models.local_barrier_model.LocalBarrierModel] barriers are in meV.
+[`RuleBarrierModel`][kmcpy.models.rule_barrier_model.RuleBarrierModel] barriers are in meV.
 
 [`LocalClusterExpansion`][kmcpy.models.local_cluster_expansion.LocalClusterExpansion] fitted targets
 are in meV. If the LCE is used as a `kra_model`, the fitted target is `E_KRA`.
-If it is used as a `site_model`, the fitted target is the site-energy-difference
+If it is used as a `delta_e_model`, the fitted target is the site-energy-difference
 contribution expected by the composite model.
 
 [`SiteEnergyModel`][kmcpy.models.site_energy.SiteEnergyModel] can accept external values in

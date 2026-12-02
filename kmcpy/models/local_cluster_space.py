@@ -284,7 +284,7 @@ class LocalClusterSpace:
             raise ValueError(
                 "This model does not record the allowed species of its local "
                 "sites (built with an older kMCpy). Rebuild it with "
-                "CompositeLCEModel.build(...) to fit NEB entries."
+                "LCEBarrierModel.build(...) to fit NEB entries."
             )
         rotations = self.symmetry_rotations or [np.eye(3).tolist()]
         error = None
@@ -376,7 +376,7 @@ class LocalClusterSpace:
             raise ValueError(
                 "This model does not store the unit cell of its lattice (built before "
                 "kMCpy 0.5), which reading NEB entries needs. Rebuild it with "
-                "CompositeLCEModel.build(...)."
+                "LCEBarrierModel.build(...)."
             )
         try:
             alignment = CellAlignment.find(self.unit_cell, entry.initial)
@@ -1046,7 +1046,7 @@ class LocalClusterSpace:
                 "kMCpy 0.5, whose multicomponent correlation features change when the "
                 "local environment is turned by one of its own symmetry operations, so "
                 "simulations and NEB fitting can see different features. Rebuild the "
-                "model (CompositeLCEModel.build) and fit it again.",
+                "model (LCEBarrierModel.build) and fit it again.",
                 UserWarning,
                 stacklevel=2,
             )

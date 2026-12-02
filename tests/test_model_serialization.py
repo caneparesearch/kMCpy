@@ -5,8 +5,8 @@ import numpy as np
 import pytest
 
 import kmcpy.models as model_module
-from kmcpy.models.composite_lce_model import CompositeLCEModel
-from kmcpy.models.local_barrier_model import LocalBarrierModel
+from kmcpy.models.lce_barrier_model import LCEBarrierModel
+from kmcpy.models.rule_barrier_model import RuleBarrierModel
 from kmcpy.models.local_cluster_expansion import LocalClusterExpansion
 from kmcpy.models.site_energy import (
     SiteEnergyModel,
@@ -189,39 +189,40 @@ def test_lce_parameters_are_bound_to_orbit_fingerprints():
 
 def test_composite_lce_model_as_dict_uses_model_file_payload():
     root = Path(__file__).parent / "files" / "input"
-    model = CompositeLCEModel.from_file(str(root / "model.json"))
+    model = LCEBarrierModel.from_file(str(root / "model.json"))
 
     payload = model.as_dict()
 
     assert payload["filetype"] == "kmcpy.model_file"
-    assert payload["model_type"] == "composite_lce"
-    assert payload["site"]["lce"]["name"] == "LocalClusterExpansion"
+    assert payload["model_type"] == "lce_barrier"
+    assert payload["delta_e"]["lce"]["name"] == "LocalClusterExpansion"
+    assert payload["delta_e"]["lce"]["target"] == "delta_e"
     assert payload["kra"]["lce"]["name"] == "LocalClusterExpansion"
 
 
 def test_composite_lce_model_from_dict_reconstructs_submodels():
     root = Path(__file__).parent / "files" / "input"
-    model = CompositeLCEModel.from_file(str(root / "model.json"))
+    model = LCEBarrierModel.from_file(str(root / "model.json"))
 
-    reloaded = CompositeLCEModel.from_dict(model.as_dict())
+    reloaded = LCEBarrierModel.from_dict(model.as_dict())
 
     assert isinstance(reloaded.kra_model, LocalClusterExpansion)
-    assert isinstance(reloaded.site_model, LocalClusterExpansion)
+    assert isinstance(reloaded.delta_e_model, LocalClusterExpansion)
     assert reloaded.kra_model.name == "LocalClusterExpansion"
-    assert reloaded.site_model.name == "LocalClusterExpansion"
+    assert reloaded.delta_e_model.name == "LocalClusterExpansion"
 
 
 def test_composite_lce_model_from_file_is_repeatable():
     root = Path(__file__).parent / "files" / "input"
-    first_model = CompositeLCEModel.from_file(str(root / "model.json"))
-    second_model = CompositeLCEModel.from_file(str(root / "model.json"))
+    first_model = LCEBarrierModel.from_file(str(root / "model.json"))
+    second_model = LCEBarrierModel.from_file(str(root / "model.json"))
 
     assert first_model.kra_model is not None
     assert second_model.kra_model is not None
-    assert first_model.site_model is not None
-    assert second_model.site_model is not None
+    assert first_model.delta_e_model is not None
+    assert second_model.delta_e_model is not None
     assert first_model.kra_model.name == second_model.kra_model.name
-    assert first_model.site_model.name == second_model.site_model.name
+    assert first_model.delta_e_model.name == second_model.delta_e_model.name
 
 
 def test_composite_lce_model_from_model_file_without_site(tmp_path):
@@ -247,20 +248,20 @@ def test_composite_lce_model_from_model_file_without_site(tmp_path):
     model_data_file = tmp_path / "model_file_no_site.json"
     model_data_file.write_text(json.dumps(model_data), encoding="utf-8")
 
-    model = CompositeLCEModel.from_file(str(model_data_file))
+    model = LCEBarrierModel.from_file(str(model_data_file))
     assert model.kra_model is not None
-    assert model.site_model is None
+    assert model.delta_e_model is None
 
 
 def test_composite_lce_model_to_is_model_file_compatible(tmp_path):
     root = Path(__file__).parent / "files" / "input"
-    model = CompositeLCEModel.from_file(str(root / "model.json"))
+    model = LCEBarrierModel.from_file(str(root / "model.json"))
 
     output_model_file = tmp_path / "saved_model_file.json"
     model.to(str(output_model_file))
 
     loaded_model_data = json.loads(output_model_file.read_text(encoding="utf-8"))
-    reloaded = CompositeLCEModel.from_file(str(output_model_file))
+    reloaded = LCEBarrierModel.from_file(str(output_model_file))
 
     assert loaded_model_data["filetype"] == "kmcpy.model_file"
     assert "orbit_fingerprints" in loaded_model_data["kra"]["parameters"]
@@ -280,28 +281,28 @@ def test_composite_lce_model_to_is_model_file_compatible(tmp_path):
 
 def test_composite_lce_model_serializes_site_energy_model():
     root = Path(__file__).parent / "files" / "input"
-    model = CompositeLCEModel.from_file(str(root / "model.json"))
-    model.site_model = SiteEnergyModel(
+    model = LCEBarrierModel.from_file(str(root / "model.json"))
+    model.delta_e_model = SiteEnergyModel(
         compute_ref="kmcpy.models.site_energy:constant_site_energy_difference",
         units="eV",
         compute_kwargs={"value": 0.04},
     )
 
     payload = model.as_dict()
-    reloaded = CompositeLCEModel.from_dict(payload)
+    reloaded = LCEBarrierModel.from_dict(payload)
 
-    assert payload["site"]["model_type"] == "site_energy"
-    assert payload["site"]["delta_convention"] == "after_minus_before"
-    assert isinstance(reloaded.site_model, SiteEnergyModel)
-    assert reloaded.site_model.units == "eV"
-    assert reloaded.site_model.compute_kwargs == {"value": 0.04}
+    assert payload["delta_e"]["model_type"] == "site_energy"
+    assert payload["delta_e"]["delta_convention"] == "after_minus_before"
+    assert isinstance(reloaded.delta_e_model, SiteEnergyModel)
+    assert reloaded.delta_e_model.units == "eV"
+    assert reloaded.delta_e_model.compute_kwargs == {"value": 0.04}
 
 
 def test_local_barrier_model_from_file_is_repeatable(tmp_path):
     model_file = tmp_path / "local_barrier.json"
-    LocalBarrierModel.constant_barrier(300.0).to(str(model_file))
-    first_model = LocalBarrierModel.from_file(str(model_file))
-    second_model = LocalBarrierModel.from_file(str(model_file))
+    RuleBarrierModel.constant_barrier(300.0).to(str(model_file))
+    first_model = RuleBarrierModel.from_file(str(model_file))
+    second_model = RuleBarrierModel.from_file(str(model_file))
 
     assert first_model.as_dict() == second_model.as_dict()
     assert first_model.name == "ConstantBarrierModel"
@@ -310,8 +311,8 @@ def test_local_barrier_model_from_file_is_repeatable(tmp_path):
 def test_exported_concrete_models_expose_pymatgen_style_constructors():
     concrete_models = [
         model_module.LocalClusterExpansion,
-        model_module.CompositeLCEModel,
-        model_module.LocalBarrierModel,
+        model_module.LCEBarrierModel,
+        model_module.RuleBarrierModel,
         model_module.SiteEnergyModel,
     ]
     for model_cls in concrete_models:

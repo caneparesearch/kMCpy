@@ -3,9 +3,9 @@ from pathlib import Path
 
 import pytest
 
-from kmcpy.models.composite_lce_model import CompositeLCEModel
+from kmcpy.models.lce_barrier_model import LCEBarrierModel
 from kmcpy.models.fitting.fitter import LCEFitter
-from kmcpy.models.local_barrier_model import LocalBarrierModel
+from kmcpy.models.rule_barrier_model import RuleBarrierModel
 from kmcpy.models.local_cluster_expansion import LocalClusterExpansion
 from kmcpy.models.site_energy import SiteEnergyModel
 from kmcpy.models.base import RateModel
@@ -26,7 +26,7 @@ def test_composite_model_file_validation_error(tmp_path: Path):
     )
 
     with pytest.raises(ValueError, match="kmcpy.model_file"):
-        CompositeLCEModel.from_file(str(invalid))
+        LCEBarrierModel.from_file(str(invalid))
 
 
 @pytest.mark.unit
@@ -37,17 +37,18 @@ def test_composite_lce_model_joins_prepared_lce_models():
         root / "lce.json",
         root / "fitting_results.json",
     )
-    site_model = _load_lce_with_latest_fit(
+    delta_e_model = _load_lce_with_latest_fit(
         root / "lce_site.json",
         root / "fitting_results_site.json",
     )
-    model = CompositeLCEModel(site_model=site_model, kra_model=kra_model)
+    delta_e_model.target = "delta_e"
+    model = LCEBarrierModel(delta_e_model=delta_e_model, kra_model=kra_model)
     model_data = model.as_dict()
 
     assert model_data["filetype"] == "kmcpy.model_file"
-    assert model_data["model_type"] == "composite_lce"
+    assert model_data["model_type"] == "lce_barrier"
     assert model_data["kra"]["parameters"]["keci"]
-    assert model_data["site"]["parameters"]["empty_cluster"] is not None
+    assert model_data["delta_e"]["parameters"]["empty_cluster"] is not None
 
 
 @pytest.mark.unit
@@ -60,12 +61,12 @@ def test_lce_model_type_uses_model_file_directly():
 @pytest.mark.unit
 def test_local_barrier_model_type_is_inferred_from_model_file(tmp_path: Path):
     model_file = tmp_path / "local_barrier.json"
-    LocalBarrierModel.constant_barrier(300.0).to(str(model_file))
+    RuleBarrierModel.constant_barrier(300.0).to(str(model_file))
     payload = json.loads(model_file.read_text(encoding="utf-8"))
-    assert payload["@class"] == "LocalBarrierModel"
+    assert payload["@class"] == "RuleBarrierModel"
     assert "filetype" not in payload
     model = RateModel.load(model_file)
-    assert isinstance(model, LocalBarrierModel)
+    assert isinstance(model, RuleBarrierModel)
 
 
 @pytest.mark.unit
@@ -117,4 +118,4 @@ def test_local_barrier_exact_rules_reject_duplicate_entries():
     with pytest.raises(
         ValueError, match="Duplicate exact local-barrier rule"
     ):
-        LocalBarrierModel.from_exact_entries(entries=entries)
+        RuleBarrierModel.from_exact_entries(entries=entries)

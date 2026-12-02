@@ -189,7 +189,7 @@ def test_site_energy_rejects_unused_compute_kwargs_on_every_call():
 
 # --- Batched composite rate evaluation -------------------------------------
 
-from kmcpy.models.composite_lce_model import CompositeLCEModel
+from kmcpy.models.lce_barrier_model import LCEBarrierModel
 from kmcpy.simulator.settings import SimulationSettings
 from kmcpy.simulator.rate_sums import RateSums
 
@@ -203,8 +203,8 @@ BATCH_EVENTS = [
 ]
 
 
-def _lce(keci, empty_cluster):
-    model = LocalClusterExpansion()
+def _lce(keci, empty_cluster, target="kra"):
+    model = LocalClusterExpansion(target=target)
     model.cluster_site_indices = typed_nested_indices(
         [[[0]], [[1]], [[0, 1]]]
     )
@@ -235,10 +235,10 @@ def _batched_rates(model, events, state):
     )
 
 
-def _initialized_composite(site_model, state, events=BATCH_EVENTS):
-    model = CompositeLCEModel(
+def _initialized_composite(delta_e_model, state, events=BATCH_EVENTS):
+    model = LCEBarrierModel(
         kra_model=_lce([12.0, -7.5, 3.25], 250.0),
-        site_model=site_model,
+        delta_e_model=delta_e_model,
     )
     model.initialize_state(state=state, event_library=events)
     return model
@@ -248,8 +248,8 @@ def _initialized_composite(site_model, state, events=BATCH_EVENTS):
 @pytest.mark.parametrize("with_site_model", [True, False])
 def test_batched_composite_rates_match_scalar_rates_exactly(with_site_model):
     state = make_state([0, 1, 0, 1])
-    site_model = _lce([4.0, 9.0, -2.0], 1.5) if with_site_model else None
-    model = _initialized_composite(site_model, state)
+    delta_e_model = _lce([4.0, 9.0, -2.0], 1.5, target="delta_e") if with_site_model else None
+    model = _initialized_composite(delta_e_model, state)
 
     assert model._batch_evaluator is not None
     batched = _batched_rates(model, BATCH_EVENTS, state)
@@ -263,7 +263,7 @@ def test_batched_composite_rates_match_scalar_rates_exactly(with_site_model):
 @pytest.mark.unit
 def test_batched_composite_rates_follow_state_changes():
     state = make_state([0, 1, 0, 1])
-    model = _initialized_composite(_lce([4.0, 9.0, -2.0], 1.5), state)
+    model = _initialized_composite(_lce([4.0, 9.0, -2.0], 1.5, target="delta_e"), state)
 
     # Accepted event committed through the model hook.
     state.apply_event(BATCH_EVENTS[0], dt=0.0)
@@ -296,11 +296,11 @@ def test_batched_composite_rates_fall_back_for_custom_submodels():
             return super().predict(events=events, event_indices=event_indices, state=state) + 100.0
 
     state = make_state([0, 1, 0, 1])
-    site_model = OffsetLCE()
-    site_model.cluster_site_indices = typed_nested_indices([[[0]]])
-    site_model.keci = [1.0]
-    site_model.empty_cluster = 0.0
-    model = _initialized_composite(site_model, state)
+    delta_e_model = OffsetLCE(target="delta_e")
+    delta_e_model.cluster_site_indices = typed_nested_indices([[[0]]])
+    delta_e_model.keci = [1.0]
+    delta_e_model.empty_cluster = 0.0
+    model = _initialized_composite(delta_e_model, state)
 
     assert model._batch_evaluator is None
     np.testing.assert_array_equal(
@@ -426,9 +426,9 @@ def test_rate_sums_follow_updated_rates(mode):
 def test_per_event_and_batched_rates_overflow_to_inf_alike():
     state = make_state([0, 1, 0, 1])
     # A site model extrapolating a huge energy drop: -E/kT overflows exp at 5 K.
-    model = CompositeLCEModel(
+    model = LCEBarrierModel(
         kra_model=_lce([0.0, 0.0, 0.0], 50.0),
-        site_model=_lce([0.0, 0.0, 0.0], -1.0e6),
+        delta_e_model=_lce([0.0, 0.0, 0.0], -1.0e6, target="delta_e"),
     )
     model.initialize_state(state=state, event_library=BATCH_EVENTS)
     settings = SimulationSettings(temperature=5.0, attempt_frequency=1e13, kmc_passes=1)
@@ -450,7 +450,7 @@ def test_per_event_and_batched_rates_overflow_to_inf_alike():
 def test_stored_rates_reset_when_parameters_or_conditions_change():
 
     state = make_state([0, 1, 0, 1])
-    model = _initialized_composite(_lce([4.0, 9.0, -2.0], 1.5), state)
+    model = _initialized_composite(_lce([4.0, 9.0, -2.0], 1.5, target="delta_e"), state)
     events = list(range(len(BATCH_EVENTS)))
 
     def check(settings, state=state):
@@ -477,7 +477,7 @@ def test_stored_rates_reset_when_parameters_or_conditions_change():
     check(SimulationSettings(temperature=600.0, attempt_frequency=2e13, kmc_passes=1))
     model.kra_model.keci = [1.0, 2.0, 3.0]
     check(RUNTIME_CONFIG)
-    model.site_model.empty_cluster = -4.0
+    model.delta_e_model.empty_cluster = -4.0
     check(RUNTIME_CONFIG)
     # A wider range of occupation values needs a larger table.
     check(RUNTIME_CONFIG, make_state([0, 1, 2, 1]))
@@ -500,7 +500,7 @@ def test_cumulative_sum_from_matches_full_cumsum():
 @pytest.mark.unit
 def test_stored_rates_skip_occupations_outside_the_table_range():
     state = make_state([0, 1, 0, 1])
-    model = _initialized_composite(_lce([4.0, 9.0, -2.0], 1.5), state)
+    model = _initialized_composite(_lce([4.0, 9.0, -2.0], 1.5, target="delta_e"), state)
     _batched_rates(model, BATCH_EVENTS, state)
 
     # Values replaced in place without a step change: the evaluator's copy

@@ -24,7 +24,7 @@ local environment around the hop.
   its symmetry-equivalent configurations, which have the same features.
   Models built
   before kMCpy 0.5 do not store their unit cell; rebuild them with
-  `CompositeLCEModel.build(...)`.
+  `LCEBarrierModel.build(...)`.
 - **Hop**: the atom that moves most between `initial` and `final`. Both
   endpoints must have the same atom order; their cells may differ by up to
   5% (endpoints relaxed with a free cell). Paths through an intermediate
@@ -42,7 +42,7 @@ local environment around the hop.
   their rotated positions too, so a wrong orientation or a hop of another
   kind is rejected instead of being read as vacancies. Models saved before
   kMCpy recorded these atoms are read without this check; rebuild them with
-  `CompositeLCEModel.build(...)` to get it.
+  `LCEBarrierModel.build(...)` to get it.
 
 `model.kra_model.match_neb_entry(entry)` returns the local occupation and the
 direction for one entry, which helps when an entry is rejected.
@@ -60,7 +60,7 @@ model.fit(model.entries + new_entries)      # add NEB results and refit
 
 Models built before this version cannot read NEB entries (they do not store
 the allowed species of their local sites); rebuild them with
-`CompositeLCEModel.build(...)`.
+`LCEBarrierModel.build(...)`.
 
 ## Migrating From NEBDataLoader
 

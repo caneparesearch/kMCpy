@@ -6,21 +6,21 @@ before preparing the final simulation input.
 
 | Model | Use When | Data Needed |
 |---|---|---|
-| [`LocalBarrierModel`][kmcpy.models.local_barrier_model.LocalBarrierModel] | Barriers can be written as explicit local rules. | Constants, count rules, wildcard rules, or exact local environments. |
+| [`RuleBarrierModel`][kmcpy.models.rule_barrier_model.RuleBarrierModel] | Barriers can be written as explicit local rules. | Constants, count rules, wildcard rules, or exact local environments. |
 | [`LocalClusterExpansion`][kmcpy.models.local_cluster_expansion.LocalClusterExpansion] | A local scalar should be fitted from local-environment data. | A reference local lattice, cluster cutoffs, and fitted coefficients from NEB or other target data. |
-| [`CompositeLCEModel`][kmcpy.models.composite_lce_model.CompositeLCEModel] | You have one model for `E_KRA` and optionally another model for site-energy differences. | A fitted KRA model and optional site-energy-difference model. |
+| [`LCEBarrierModel`][kmcpy.models.lce_barrier_model.LCEBarrierModel] | You have one model for `E_KRA` and optionally another model for site-energy differences. | A fitted KRA model and optional site-energy-difference model. |
 | [`SiteEnergyModel`][kmcpy.models.site_energy.SiteEnergyModel] | A callable or external code supplies site-energy differences. | A runtime object or callable plus site/state mappings. |
 
 ## Local Barrier Branch
 
-Use `LocalBarrierModel` when the barrier rule is direct and readable. A constant
+Use `RuleBarrierModel` when the barrier rule is direct and readable. A constant
 barrier is the smallest valid model:
 
 ```python
-from kmcpy.models import LocalBarrierModel
+from kmcpy.models import RuleBarrierModel
 
-model = LocalBarrierModel.constant_barrier(300.0)  # meV
-model.to("local_barrier_model.json")
+model = RuleBarrierModel.constant_barrier(300.0)  # meV
+model.to("rule_barrier_model.json")
 ```
 
 `constant_barrier(barrier)` takes one required argument:
@@ -33,9 +33,9 @@ no rule matches, `default_barrier` is used. For species-count rules, provide
 chemical label:
 
 ```python
-from kmcpy.models import LocalBarrierModel
+from kmcpy.models import RuleBarrierModel
 
-model = LocalBarrierModel(
+model = RuleBarrierModel(
     default_barrier=350.0,
     site_species={
         5: {0: "P", 1: "Si"},
@@ -51,7 +51,7 @@ model.add_species_count_rule(
     min_count=3,
     barrier=420.0,
 )
-model.to("local_barrier_model.json")
+model.to("rule_barrier_model.json")
 ```
 
 The important arguments are:
@@ -66,12 +66,12 @@ The important arguments are:
 - `barrier`: barrier in meV returned when the rule matches.
 
 For exact-match tables, wildcard patterns, and more rule examples, see
-[Use advanced local barrier rules](../howto/local_barrier_model.md).
+[Use advanced local barrier rules](../howto/rule_barrier_model.md).
 
 ## LCE Branch
 
 Use a local cluster expansion (LCE) when barriers should be fitted to NEB
-calculations. A `CompositeLCEModel` holds two LCEs on the same local
+calculations. A `LCEBarrierModel` holds two LCEs on the same local
 environment: one for `E_KRA` and one for the site-energy change of a hop. The
 effective barrier of a hop is
 
@@ -87,7 +87,7 @@ then [fit](lce_fitting.md). Three objects are involved:
 - `LocalClusterSpace`: those sites plus the clusters and cluster functions on
   them, i.e. the basis set; it predicts nothing;
 - `LocalClusterExpansion`: a cluster space plus fitted coefficients, i.e. a
-  barrier model. `CompositeLCEModel` holds two of them (KRA and site energy),
+  barrier model. `LCEBarrierModel` holds two of them (KRA and site energy),
   sharing one cluster space.
 
 ```python
@@ -99,14 +99,14 @@ lattice = kmcpy.LatticeStructure.from_cif(
     primitive=True,
 )
 
-model = kmcpy.CompositeLCEModel.build(
+model = kmcpy.LCEBarrierModel.build(
     lattice,
     site="Na1",                         # hops start from Na1; environment centered on it
     cutoff=4.0,                         # local-environment radius, Angstrom
     cluster_cutoffs={2: 6.0, 3: 6.0},   # pairs and triplets up to 6 Angstrom
 )
 print(model)
-# CompositeLCEModel (0 NEB entries)
+# LCEBarrierModel (0 NEB entries)
 #   kra: 12 local sites, 19 cluster functions, not fitted
 #   site: 12 local sites, 19 cluster functions, not fitted
 ```
@@ -145,9 +145,9 @@ every hop, so the model can tell sites in front of the ion from sites behind
 it.
 
 ```python
-model = kmcpy.CompositeLCEModel.build(lattice, hop=("Na1", "Na2"), cutoff=4.0, cluster_cutoffs={2: 4.0})
+model = kmcpy.LCEBarrierModel.build(lattice, hop=("Na1", "Na2"), cutoff=4.0, cluster_cutoffs={2: 4.0})
 print(model)
-# CompositeLCEModel (0 NEB entries)
+# LCEBarrierModel (0 NEB entries)
 #   Na1-Na2 hops, local environment 4.0 Angstrom around either end
 #   kra: 14 local sites, 32 cluster functions, not fitted
 #   site: 14 local sites, 32 cluster functions, not fitted
@@ -179,9 +179,9 @@ cluster-orbit features, and `alpha_j` are fitted coefficients (ECIs).
 
 ### Assemble Parts Yourself
 
-`CompositeLCEModel(kra_model=..., site_model=...)` combines separately built
+`LCEBarrierModel(kra_model=..., delta_e_model=...)` combines separately built
 models, for example with your own cluster space or a non-LCE site-energy
-model. `site_model` may be omitted.
+model. `delta_e_model` may be omitted.
 
 ```python
 from kmcpy.models import LocalClusterExpansion, LocalClusterSpace
@@ -190,11 +190,16 @@ space = LocalClusterSpace.from_lattice_structure(
     lattice, site="Na1", cutoff=4.0, cluster_cutoffs={2: 6.0, 3: 6.0}
 )
 print(space)    # LocalClusterSpace: 12 local sites, 19 cluster functions, centered on Na1
-kra = LocalClusterExpansion(space)
-model = kmcpy.CompositeLCEModel(kra_model=kra, site_model=LocalClusterExpansion(space))
+kra = LocalClusterExpansion(space)                       # target="kra" (default)
+delta_e = LocalClusterExpansion(space, target="delta_e")
+model = kmcpy.LCEBarrierModel(kra_model=kra, delta_e_model=delta_e)
 ```
-As `site_model`, an LCE returns the site-energy change for the event's
-canonical orientation (from its first to its second site).
+An LCE with `target="delta_e"` returns the site-energy change for the event's
+current direction: its features describe the canonical orientation (from the
+first to the second site), and the prediction changes sign when the hop runs
+the other way. `LCEBarrierModel` checks that each part has the right target.
+A `delta_e` LCE saved before 0.5 loads with `target="kra"`; set
+`model.target = "delta_e"` before passing it in.
 
 ## External Site-Energy Models
 

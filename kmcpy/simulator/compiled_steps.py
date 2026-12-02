@@ -19,7 +19,7 @@ import numpy as np
 
 from kmcpy.event.hop import DEFAULT_HOP_STATE_CODES
 from kmcpy.models.base import CompiledRates
-from kmcpy.models.lce_kernels import composite_lce_rates
+from kmcpy.models.lce_kernels import lce_barrier_rates
 from kmcpy.simulator.property import schedule_due
 from kmcpy.simulator.rate_sums import cumulative_sum_from, select_from_rate_tree, update_rate_tree
 from kmcpy.simulator.tracker import Tracker, index_ions_by_site
@@ -43,7 +43,7 @@ def _sampling_due(step, time, intervals, time_intervals, last_times):
 
 # Not cached: numba's cache key would include the kernel object, which is new
 # in every process, so each run would compile again and add a cache file.
-# Inlined into run_composite_lce_steps, where the kernel is a direct call.
+# Inlined into run_lce_barrier_steps, where the kernel is a direct call.
 @nb.njit(inline="always")
 def run_steps(
     rate_kernel,
@@ -158,7 +158,7 @@ def run_steps(
 
 
 @nb.njit(cache=True)
-def run_composite_lce_steps(
+def run_lce_barrier_steps(
     rate_arguments,
     max_steps,
     track,
@@ -190,7 +190,7 @@ def run_composite_lce_steps(
 ):
     """``run_steps`` with the built-in LCE kernel, cached between processes."""
     return run_steps(
-        composite_lce_rates,
+        lce_barrier_rates,
         rate_arguments,
         max_steps,
         track,
@@ -223,7 +223,7 @@ def run_composite_lce_steps(
 
 
 # Kernels with a cached steps function; other kernels use run_steps.
-CACHED_STEPS = {composite_lce_rates: run_composite_lce_steps}
+CACHED_STEPS = {lce_barrier_rates: run_lce_barrier_steps}
 
 
 class CompiledSteps:

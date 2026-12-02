@@ -12,8 +12,8 @@ page per module. Start from the [`kmcpy`][kmcpy] package or a subpackage:
 
 - [`kmcpy.simulator`][kmcpy.simulator]: `Simulation`, `KMC`, `Configuration`,
   `State`, `Tracker`, and rate sums.
-- [`kmcpy.models`][kmcpy.models]: `LocalBarrierModel`, `LocalClusterExpansion`,
-  `CompositeLCEModel`, site-energy models, and fitting.
+- [`kmcpy.models`][kmcpy.models]: `RuleBarrierModel`, `LocalClusterExpansion`,
+  `LCEBarrierModel`, site-energy models, and fitting.
 - [`kmcpy.structure`][kmcpy.structure]: `LatticeStructure`, `Occupation`, site
   orders, local environments, clusters, and basis functions.
 - [`kmcpy.event`][kmcpy.event]: events, event generation, and hop direction.

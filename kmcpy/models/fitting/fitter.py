@@ -15,7 +15,7 @@ class LCEFitter(MSONable):
     """Lasso fitting of local cluster expansion coefficients.
 
     Used by ``LocalClusterExpansion.fit``/``fit_data`` and
-    ``CompositeLCEModel.fit``; ``LCEFitter.from_file`` reads a fitting-results
+    ``LCEBarrierModel.fit``; ``LCEFitter.from_file`` reads a fitting-results
     file (``fitting_results.json``) written by earlier fits.
     """
 

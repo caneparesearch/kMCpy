@@ -10,9 +10,9 @@ Slot        Accepts                                                  Built-in op
 events      ``EventLib``, an event-file path, or an object with      ``HopEvents``
             ``generate(lattice_structure) -> EventLib``; may be
             omitted for a model that records its hop
-            (``CompositeLCEModel.build``)
-model       a rate model object or a model-file path (any            ``LocalBarrierModel``,
-            registered model type)                                   ``CompositeLCEModel``, ...
+            (``LCEBarrierModel.build``)
+model       a rate model object or a model-file path (any            ``RuleBarrierModel``,
+            registered model type)                                   ``LCEBarrierModel``, ...
 occupation  an ``Occupation``, an ordered pymatgen ``Structure``,    ``Occupation.random``
             an initial-state file path, a list of species
             indices, a ``{type: random, ...}`` entry
@@ -30,7 +30,7 @@ Example::
     sim = kmcpy.Simulation(
         lattice,
         events=kmcpy.HopEvents(cutoff=4.0),
-        model=kmcpy.LocalBarrierModel.constant_barrier(300.0),
+        model=kmcpy.RuleBarrierModel.constant_barrier(300.0),
         occupation=Occupation.random(lattice, {"Na": 0.75}, seed=1),
         temperature=298.0,
         kmc_passes=1000,
@@ -46,7 +46,7 @@ The same simulation as a YAML input file (``Simulation.from_file``,
       site_mapping: {Na: [Na, X], Si: [Si, P]}   # not needed if the CIF has partial occupancies
       supercell_shape: [2, 1, 1]
     events: {type: hop, cutoff: 4.0}          # or: events.json
-    model: {type: local_barrier, default_barrier: 300.0}   # or: model.json
+    model: {type: rule_barrier, default_barrier: 300.0}   # or: model.json
     occupation: {type: random, fractions: {Na: 0.75}, seed: 1}  # or: initial_state.json
     run: {temperature: 298.0, kmc_passes: 1000, random_seed: 1, output: nasicon.h5}
 
@@ -136,7 +136,7 @@ class Simulation:
         model: Rate-model slot.
         occupation: Initial-occupation slot.
         events: Event slot. ``None`` (the default) uses the events of the
-            model's own hop, for a model from ``CompositeLCEModel.build``.
+            model's own hop, for a model from ``LCEBarrierModel.build``.
         output: Default HDF5 result file of ``run``; ``None`` keeps the
             results in memory only.
         **settings: The run settings (``SimulationSettings``). Usually
@@ -247,7 +247,7 @@ class Simulation:
                     raise ValueError(
                         "events= is needed: this model does not record its hop. Pass "
                         "events=kmcpy.HopEvents(...) or an event file, or build the "
-                        "model with CompositeLCEModel.build(...)."
+                        "model with LCEBarrierModel.build(...)."
                     )
             self._event_lib = _resolve_events(events, self.lattice_structure)
         return self._event_lib

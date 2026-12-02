@@ -2,7 +2,7 @@ from monty.json import MSONable
 from monty.serialization import dumpfn, loadfn
 
 from kmcpy.models.fitting.fitter import LCEFitter
-from kmcpy.models.local_barrier_model import LocalBarrierModel
+from kmcpy.models.rule_barrier_model import RuleBarrierModel
 from kmcpy.models.parameters import LCEModelParamHistory, LCEModelParameters
 from kmcpy.models.basis import ChebyshevBasis
 from kmcpy.structure.local_site_order import LocalSiteOrder
@@ -21,7 +21,7 @@ def test_core_serializable_objects_are_msonable(tmp_path):
         loocv=0.0,
     )
     objects = [
-        LocalBarrierModel.constant_barrier(250.0),
+        RuleBarrierModel.constant_barrier(250.0),
         parameters,
         LCEModelParamHistory([parameters]),
         LCEFitter(),

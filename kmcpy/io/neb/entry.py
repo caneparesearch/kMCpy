@@ -26,7 +26,7 @@ class NEBEntry(MSONable):
     Like pymatgen's ``PDEntry``, an entry is pure data and knows nothing about
     models: which hop it is, and the occupations of a model's local
     environment, are read from ``initial``/``final`` when a model is fitted
-    (``CompositeLCEModel.fit``). One list of entries can therefore be reused
+    (``LCEBarrierModel.fit``). One list of entries can therefore be reused
     with different models.
 
     An entry is one hop between neighboring sites. An NEB through an

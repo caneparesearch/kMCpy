@@ -5,7 +5,7 @@ import numpy as np
 import pytest
 from pymatgen.core import Lattice, Structure
 
-from kmcpy.models.composite_lce_model import CompositeLCEModel
+from kmcpy.models.lce_barrier_model import LCEBarrierModel
 
 from kmcpy.models.local_cluster_expansion import LocalClusterExpansion
 from kmcpy.models.basis import ChebyshevBasis
@@ -165,7 +165,7 @@ def test_multicomponent_features_do_not_change_under_the_environment_symmetry(en
     """
     cubic = Structure(Lattice.cubic(3.0), ["Li"], [[0, 0, 0]], site_properties={"label": ["Li1"]})
     lattice = LatticeStructure(cubic, {"Li": ["Li", "Na", "X"]})
-    model = CompositeLCEModel.build(lattice, cluster_cutoffs={2: 4.3, 3: 4.3}, **environment).kra_model
+    model = LCEBarrierModel.build(lattice, cluster_cutoffs={2: 4.3, 3: 4.3}, **environment).kra_model
     space = model.cluster_space
     symmetries = _local_symmetries(space)
     assert len(symmetries) == (48 if "site" in environment else 8)
@@ -184,7 +184,7 @@ def test_multicomponent_features_do_not_change_under_the_environment_symmetry(en
 
 def test_multicomponent_models_built_before_0_5_warn_when_loaded():
     cubic = Structure(Lattice.cubic(3.0), ["Li"], [[0, 0, 0]], site_properties={"label": ["Li1"]})
-    model = CompositeLCEModel.build(
+    model = LCEBarrierModel.build(
         LatticeStructure(cubic, {"Li": ["Li", "Na", "X"]}), site="Li1", cutoff=3.1, cluster_cutoffs={2: 3.1}
     ).kra_model
     payload = model.as_dict()
@@ -216,7 +216,7 @@ def test_neb_fitting_and_simulation_see_the_same_features(environment):
 
     cubic = Structure(Lattice.cubic(3.0), ["Li"], [[0, 0, 0]], site_properties={"label": ["Li1"]})
     lattice = LatticeStructure(cubic, {"Li": ["Li", "Na", "X"]})
-    model = CompositeLCEModel.build(lattice, cluster_cutoffs={2: 4.3, 3: 4.3}, **environment)
+    model = LCEBarrierModel.build(lattice, cluster_cutoffs={2: 4.3, 3: 4.3}, **environment)
     space = model.kra_model.cluster_space
     cell = lattice.make_supercell((4, 4, 4), in_place=False)
     events = model.hop_events().generate(cell)

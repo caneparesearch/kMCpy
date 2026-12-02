@@ -1,8 +1,8 @@
-"""
-Composite Local Cluster Expansion Model
+"""Barriers from local cluster expansions: ``E_a = E_KRA + Delta E / 2`` (``LCEBarrierModel``).
 
-This module combines a KRA model with an optional site-energy-difference model
-for transition-rate calculations.
+The model combines a KRA model with an optional energy-change model, and is
+the entry of the LCE workflow (``build``, ``fit``, ``hop_events``,
+``endpoint_pairs``).
 
 Author: Zeyu Deng
 """
@@ -14,12 +14,12 @@ import numpy as np
 
 from kmcpy.models.base import BarrierModel, CompiledRates, Model, PropertyModel, MODEL_FILETYPE, require_model_type
 from kmcpy.models.registry import model_class_for_payload
-from kmcpy.models.lce_kernels import LCEKernelInputs, composite_lce_rates
+from kmcpy.models.lce_kernels import LCEKernelInputs, lce_barrier_rates
 from kmcpy.models.local_cluster_expansion import LocalClusterExpansion
 from kmcpy.models.local_cluster_space import LocalClusterSpace, center_site_index, cluster_cutoff_list
 from kmcpy.models.fitting.fitter import LCEFitter
 from kmcpy.models.fitting.report import FitReport, PartFit
-from kmcpy.event import Event, event_direction
+from kmcpy.event import Event
 from kmcpy.event.generators import hop_target_labels
 from kmcpy.event.hop import DEFAULT_HOP_STATE_CODES
 from kmcpy.structure.local_lattice_structure import LocalLatticeStructure
@@ -32,71 +32,80 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
-# Model parts fitted by CompositeLCEModel.fit and the NEBEntry value each is fitted to.
-PART_TARGETS = {"kra": "e_kra", "site": "delta_e"}
+# Model parts fitted by LCEBarrierModel.fit and the NEBEntry value each is fitted to.
+PART_TARGETS = {"kra": "e_kra", "delta_e": "delta_e"}
+# Payload key of the energy-change part ("site" before 0.5).
+DELTA_E_KEY = "delta_e"
 # Alphas tried when fit() chooses alpha by leave-one-out cross-validation.
 ALPHA_GRID = np.logspace(-3, 2, 26)
 
 
 
-class CompositeLCEModel(BarrierModel):
+class LCEBarrierModel(BarrierModel):
     """Barriers ``E_KRA + Delta E / 2`` from a KRA model and an optional energy-change model.
 
     Both parts are ``PropertyModel`` objects evaluated with ``predict``. The
     ``kra_model`` is a ``LocalClusterExpansion`` and gives ``E_KRA``. The
-    ``site_model`` gives ``Delta E = E_after_hop - E_before_hop`` in meV: a
-    ``LocalClusterExpansion`` gives it in the event's own orientation (this
-    model applies the hop direction), a ``SiteEnergyModel`` in the direction
-    the event would happen. Rates follow from ``BarrierModel``.
+    ``delta_e_model`` gives ``Delta E = E_after_hop - E_before_hop`` in meV,
+    for the direction each event would happen from the current occupation
+    (a ``LocalClusterExpansion`` with ``target="delta_e"``, or e.g. a
+    ``SiteEnergyModel``). Rates follow from ``BarrierModel``.
 
     Example::
 
-        model = CompositeLCEModel.build(lattice, site="Na1", cutoff=4.0)
+        model = LCEBarrierModel.build(lattice, site="Na1", cutoff=4.0)
         model.fit(entries)
         rates = model.compute_rates(events=events, event_indices=[0, 1], settings=settings, state=state)
     """
 
-    MODEL_TYPE = "composite_lce"
+    MODEL_TYPE = "lce_barrier"
+    LEGACY_MODEL_TYPES = ("composite_lce",)
 
     def __init__(
         self,
-        site_model: Optional[Any] = None,
+        *,
         kra_model: Optional[LocalClusterExpansion] = None,
+        delta_e_model: Optional[PropertyModel] = None,
         kra_fit_metadata: Optional[dict[str, Any]] = None,
-        site_fit_metadata: Optional[dict[str, Any]] = None,
-        *args,
+        delta_e_fit_metadata: Optional[dict[str, Any]] = None,
         **kwargs,
     ):
         """
-        Initialize a composite LCE model.
-        
         Args:
-            site_model: ``PropertyModel`` for the energy change of a hop. A
-                ``LocalClusterExpansion`` is read in the event's own
-                orientation; other models return ``E_after_hop -
-                E_before_hop`` in meV for the direction the event would happen.
-            kra_model: ``LocalClusterExpansion`` for E_KRA
+            kra_model: ``LocalClusterExpansion`` for E_KRA (``target="kra"``).
+            delta_e_model: ``PropertyModel`` for the energy change of a hop,
+                ``E_after_hop - E_before_hop`` in meV for the direction the
+                event would happen; ``None`` for no energy change. A
+                ``LocalClusterExpansion`` must have ``target="delta_e"``.
         """
         if kra_model is not None and not isinstance(kra_model, LocalClusterExpansion):
             raise TypeError(f"KRA model must be a LocalClusterExpansion instance, got {type(kra_model)}")
-        if site_model is not None and not isinstance(site_model, PropertyModel):
+        if delta_e_model is not None and not isinstance(delta_e_model, PropertyModel):
             raise TypeError(
-                f"Site model must be a PropertyModel (with predict(...)), got {type(site_model)}"
+                f"delta_e_model must be a PropertyModel (with predict(...)), got {type(delta_e_model)}"
             )
+        for part, model in (("kra", kra_model), ("delta_e", delta_e_model)):
+            target = getattr(model, "target", part) if isinstance(model, LocalClusterExpansion) else part
+            if target != part:
+                raise ValueError(
+                    f"The {part} LocalClusterExpansion has target={target!r}; it must be {part!r}, "
+                    f"which sets how its value depends on the hop direction. Set "
+                    f"model.target = {part!r} if it was fitted to {PART_TARGETS[part]}."
+                )
 
         models = []
-        if site_model:
-            models.append(site_model)
+        if delta_e_model:
+            models.append(delta_e_model)
         if kra_model:
             models.append(kra_model)
 
-        super().__init__(*args, **kwargs)
-        
+        super().__init__(**kwargs)
+
         self.models = models
-        self.site_model = site_model
+        self.delta_e_model = delta_e_model
         self.kra_model = kra_model
         self.kra_fit_metadata = kra_fit_metadata or {"time_stamp": None, "time": None}
-        self.site_fit_metadata = site_fit_metadata or {"time_stamp": None, "time": None}
+        self.delta_e_fit_metadata = delta_e_fit_metadata or {"time_stamp": None, "time": None}
         # NEB entries and report of the last fit(); saved with the model.
         self.entries: list = []
         self.fit_report: FitReport | None = None
@@ -104,14 +113,14 @@ class CompositeLCEModel(BarrierModel):
         self.environment: dict[str, Any] | None = None
 
     def __str__(self) -> str:
-        lines = [f"CompositeLCEModel ({len(self.entries)} NEB entries)"]
+        lines = [f"LCEBarrierModel ({len(self.entries)} NEB entries)"]
         if self.environment is not None:
             env = self.environment
             if "hop" in env:
                 lines.append(f"  {'-'.join(env['hop'])} hops, local environment {env['cutoff']} Angstrom around either end")
             else:
                 lines.append(f"  hops from {env['site']}, local environment {env['cutoff']} Angstrom around it")
-        for part, model in (("kra", self.kra_model), ("site", self.site_model)):
+        for part, model in (("kra", self.kra_model), ("delta_e", self.delta_e_model)):
             if isinstance(model, LocalClusterExpansion) and model.cluster_space is not None:
                 state = "fitted" if model.has_parameters() else "not fitted"
                 space = model.cluster_space
@@ -130,9 +139,9 @@ class CompositeLCEModel(BarrierModel):
         hop=None,
         cutoff: float = 4.0,
         cluster_cutoffs: Mapping | None = None,
-        site_energy: bool = True,
+        delta_e: bool = True,
         local_site_order=None,
-    ) -> "CompositeLCEModel":
+    ) -> "LCEBarrierModel":
         """Set up an unfitted model: the hops, their local environment, and its clusters.
 
         Args:
@@ -150,9 +159,9 @@ class CompositeLCEModel(BarrierModel):
             cluster_cutoffs: Largest cluster size per cluster type (Angstrom),
                 e.g. ``{2: 6.0, 3: 6.0}`` for pairs and triplets up to 6
                 Angstrom and no quadruplets (the default). Use
-                ``{"kra": {...}, "site": {...}}`` to give the two parts
+                ``{"kra": {...}, "delta_e": {...}}`` to give the two parts
                 different clusters.
-            site_energy: Also build a site-energy part (fitted to ``delta_e``).
+            delta_e: Also build an energy-change part (fitted to ``delta_e``).
             local_site_order: Ordering of the local sites. The default is
                 the order the event generator uses, so the model lines up
                 with events from ``kmcpy.HopEvents``.
@@ -168,7 +177,7 @@ class CompositeLCEModel(BarrierModel):
         # same sizes share it.
         spaces = {}
         parts = {}
-        for part in ("kra", "site") if site_energy else ("kra",):
+        for part in ("kra", "delta_e") if delta_e else ("kra",):
             sizes = tuple(cluster_cutoff_list(_per_part(cluster_cutoffs, part)))
             if sizes not in spaces:
                 spaces[sizes] = LocalClusterSpace.from_lattice_structure(
@@ -178,8 +187,8 @@ class CompositeLCEModel(BarrierModel):
                     cluster_cutoffs=dict(zip((2, 3, 4), sizes)),
                     local_site_order=local_site_order,
                 )
-            parts[part] = LocalClusterExpansion(spaces[sizes])
-        composite = cls(kra_model=parts["kra"], site_model=parts.get("site"))
+            parts[part] = LocalClusterExpansion(spaces[sizes], target=part)
+        composite = cls(kra_model=parts["kra"], delta_e_model=parts.get("delta_e"))
         if hop is not None:
             composite.environment = {"hop": list(hop), "cutoff": float(cutoff)}
         else:
@@ -226,7 +235,7 @@ class CompositeLCEModel(BarrierModel):
         from kmcpy.structure.local_environment_enumerator import LocalEnvironmentEnumerator
 
         if self.environment is None:
-            raise ValueError("This model does not record its hop; build it with CompositeLCEModel.build(...)")
+            raise ValueError("This model does not record its hop; build it with LCEBarrierModel.build(...)")
         env = self.environment
         enumerator = LocalEnvironmentEnumerator(lattice_structure)
         if "hop" in env:
@@ -278,10 +287,10 @@ class CompositeLCEModel(BarrierModel):
             entries: ``NEBEntry`` objects; each must be the model's kind of hop.
             alpha: Lasso regularization. ``None`` chooses it by leave-one-out
                 cross-validation; a number is used for both parts;
-                ``{"kra": ..., "site": ...}`` sets each part.
+                ``{"kra": ..., "delta_e": ...}`` sets each part.
             weights: Per-entry weights (default 1): ``{entry name: weight}``
                 (unlisted entries keep 1), a function ``entry -> weight``, or
-                ``{"kra": ..., "site": ...}`` with one of those per part.
+                ``{"kra": ..., "delta_e": ...}`` with one of those per part.
             exclude: Names of entries to leave out of this fit.
         """
         entries = list(entries)
@@ -296,14 +305,14 @@ class CompositeLCEModel(BarrierModel):
             raise ValueError(f"fit needs at least 3 NEB entries, got {len(used)}")
 
         parts = {"kra": self.kra_model}
-        if isinstance(self.site_model, LocalClusterExpansion):
-            parts["site"] = self.site_model
+        if isinstance(self.delta_e_model, LocalClusterExpansion):
+            parts["delta_e"] = self.delta_e_model
         results = {}
         for part, model in parts.items():
             matches = [model.match_neb_entry(entry) for _, entry in used]
             correlation_matrix = np.array([model.correlations(states) for states, _ in matches])
             targets = np.array([
-                getattr(entry, PART_TARGETS[part]) * (direction if part == "site" else 1)
+                getattr(entry, PART_TARGETS[part]) * (direction if part == "delta_e" else 1)
                 for (_, entry), (_, direction) in zip(used, matches)
             ])
             part_weights = _entry_weights(_per_part(weights, part), used, names)
@@ -355,7 +364,7 @@ class CompositeLCEModel(BarrierModel):
         """The sites the KRA and energy-change parts use (see ``Model.extra_sites``)."""
         extra = [
             sites
-            for model in (self.kra_model, self.site_model)
+            for model in (self.kra_model, self.delta_e_model)
             if model is not None
             for sites in [model.extra_sites(event_library)]
             if sites is not None
@@ -369,14 +378,14 @@ class CompositeLCEModel(BarrierModel):
 
     def initialize_state(self, *, state: SimulationState, event_library=None, settings=None) -> None:
         """Initialize both parts, and the batched evaluator when both are plain LCEs."""
-        for model in (self.kra_model, self.site_model):
+        for model in (self.kra_model, self.delta_e_model):
             if model is not None:
                 model.initialize_state(state=state, event_library=event_library, settings=settings)
         self._batch_evaluator = _LCEBatchRateEvaluator.build(self, event_library=event_library, state=state)
 
     def apply_event(self, *, event: Event, state: SimulationState) -> None:
         """Commit an accepted event to both parts and the batched evaluator."""
-        for model in (self.kra_model, self.site_model):
+        for model in (self.kra_model, self.delta_e_model):
             if model is not None:
                 model.apply_event(event=event, state=state)
         evaluator = getattr(self, "_batch_evaluator", None)
@@ -389,14 +398,10 @@ class CompositeLCEModel(BarrierModel):
         barriers = np.asarray(
             self.kra_model.predict(events=events, event_indices=event_indices, state=state), dtype=np.float64
         )
-        if self.site_model is not None:
+        if self.delta_e_model is not None:
             delta_e = np.asarray(
-                self.site_model.predict(events=events, event_indices=event_indices, state=state), dtype=np.float64
+                self.delta_e_model.predict(events=events, event_indices=event_indices, state=state), dtype=np.float64
             )
-            if isinstance(self.site_model, LocalClusterExpansion):
-                # A site LCE gives the energy change in the event's own orientation.
-                occupations = state.occupations
-                delta_e = delta_e * [event_direction(occupations, events[index]) for index in event_indices]
             barriers = barriers + delta_e / 2
         return barriers
 
@@ -419,11 +424,11 @@ class CompositeLCEModel(BarrierModel):
         if (
             evaluator is None
             or not evaluator.can_evaluate(self, events, state)
-            or type(self).compute_rates is not CompositeLCEModel.compute_rates
-            or type(self).apply_event is not CompositeLCEModel.apply_event
+            or type(self).compute_rates is not LCEBarrierModel.compute_rates
+            or type(self).apply_event is not LCEBarrierModel.apply_event
             or any(
                 type(model).apply_event is not Model.apply_event
-                for model in (self.kra_model, self.site_model)
+                for model in (self.kra_model, self.delta_e_model)
                 if model is not None
             )
         ):
@@ -431,12 +436,12 @@ class CompositeLCEModel(BarrierModel):
         return evaluator.compiled_rates(settings, state)
 
     def __repr__(self):
-        return f"CompositeLCEModel(site_model={self.site_model}, kra_model={self.kra_model})"
+        return f"LCEBarrierModel(delta_e_model={self.delta_e_model}, kra_model={self.kra_model})"
 
     def as_dict(self):
-        """Serialize this composite model to the standard model-file payload."""
+        """Serialize this model to the standard model-file payload."""
         if self.kra_model is None:
-            raise ValueError("Cannot serialize composite model: kra_model is missing")
+            raise ValueError("Cannot serialize LCEBarrierModel: kra_model is missing")
 
         data = {
             "@module": self.__class__.__module__,
@@ -449,11 +454,11 @@ class CompositeLCEModel(BarrierModel):
                 label="kra",
             ),
         }
-        if self.site_model is not None:
-            data["site"] = self._site_model_as_dict(
-                self.site_model,
-                fit_metadata=self.site_fit_metadata,
-                label="site",
+        if self.delta_e_model is not None:
+            data["delta_e"] = self._delta_e_model_as_dict(
+                self.delta_e_model,
+                fit_metadata=self.delta_e_fit_metadata,
+                label="delta_e",
             )
         if self.environment is not None:
             data["environment"] = dict(self.environment)
@@ -496,7 +501,7 @@ class CompositeLCEModel(BarrierModel):
         }
 
     @classmethod
-    def _site_model_as_dict(
+    def _delta_e_model_as_dict(
         cls,
         model: Any,
         fit_metadata: dict[str, Any],
@@ -523,72 +528,74 @@ class CompositeLCEModel(BarrierModel):
     @staticmethod
     def _validate_submodel_payload(name: str, data: dict[str, Any]) -> None:
         if not isinstance(data, dict):
-            raise ValueError(f"Composite LCE submodel '{name}' must be an object")
+            raise ValueError(f"LCE barrier submodel '{name}' must be an object")
         if "lce" not in data or not isinstance(data["lce"], dict):
             raise ValueError(
-                f"Composite LCE submodel '{name}' must contain object key 'lce'"
+                f"LCE barrier submodel '{name}' must contain object key 'lce'"
             )
 
         parameters = data.get("parameters")
         if not isinstance(parameters, dict):
             raise ValueError(
-                f"Composite LCE submodel '{name}' must contain object key "
+                f"LCE barrier submodel '{name}' must contain object key "
                 "'parameters'"
             )
         if "keci" not in parameters or "empty_cluster" not in parameters:
             raise ValueError(
-                f"Composite LCE submodel '{name}.parameters' must contain "
+                f"LCE barrier submodel '{name}.parameters' must contain "
                 "keys 'keci' and 'empty_cluster'"
             )
 
     @staticmethod
-    def _validate_site_model_payload(data: dict[str, Any]) -> None:
+    def _validate_delta_e_model_payload(data: dict[str, Any]) -> None:
         if not isinstance(data, dict):
-            raise ValueError("Composite LCE submodel 'site' must be an object")
+            raise ValueError("LCE barrier submodel 'delta_e' must be an object")
         if "lce" in data:
-            CompositeLCEModel._validate_submodel_payload("site", data)
+            LCEBarrierModel._validate_submodel_payload("delta_e", data)
             return
         if "model" not in data or not isinstance(data["model"], dict):
             raise ValueError(
-                "Composite LCE site model must contain object key 'model'"
+                "LCE barrier delta_e model must contain object key 'model'"
             )
 
     @classmethod
     def _validate_dict(cls, data: dict[str, Any]) -> None:
-        """Validate a composite LCE serialized payload."""
-        payload = require_model_type(data, "composite_lce")
+        """Validate a serialized LCEBarrierModel payload."""
+        payload = require_model_type(data, cls.MODEL_TYPE, cls.LEGACY_MODEL_TYPES)
         if "kra" not in payload:
-            raise ValueError("Composite LCE model must contain required key 'kra'")
+            raise ValueError("LCEBarrierModel payload must contain required key 'kra'")
 
         cls._validate_submodel_payload("kra", payload["kra"])
-        if "site" in payload and payload["site"] is not None:
-            cls._validate_site_model_payload(payload["site"])
+        delta_e_data = payload.get(DELTA_E_KEY, payload.get("site"))
+        if delta_e_data is not None:
+            cls._validate_delta_e_model_payload(delta_e_data)
 
     @classmethod
-    def from_dict(cls, data: dict[str, Any]) -> "CompositeLCEModel":
-        """Create a CompositeLCEModel from a serialized payload."""
+    def from_dict(cls, data: dict[str, Any]) -> "LCEBarrierModel":
+        """Create a LCEBarrierModel from a serialized payload."""
         cls._validate_dict(data)
 
         kra_data = data["kra"]
         kra_model = LocalClusterExpansion.from_dict(kra_data["lce"])
         kra_model.set_parameters(kra_data["parameters"])
 
-        site_model = None
-        site_fit_metadata = None
-        if data.get("site") is not None:
-            site_data = data["site"]
-            if "lce" in site_data:
-                site_model = LocalClusterExpansion.from_dict(site_data["lce"])
-                site_model.set_parameters(site_data["parameters"])
+        delta_e_model = None
+        delta_e_fit_metadata = None
+        delta_e_data = data.get(DELTA_E_KEY, data.get("site"))  # "site" before 0.5
+        if delta_e_data is not None:
+            if "lce" in delta_e_data:
+                delta_e_model = LocalClusterExpansion.from_dict(delta_e_data["lce"])
+                delta_e_model.set_parameters(delta_e_data["parameters"])
+                delta_e_model.target = "delta_e"
             else:
-                site_model = cls._site_model_from_dict(site_data)
-            site_fit_metadata = site_data.get("fit_metadata")
+                delta_e_model = cls._delta_e_model_from_dict(delta_e_data)
+            delta_e_fit_metadata = delta_e_data.get("fit_metadata")
 
         model = cls(
-            site_model=site_model,
+            delta_e_model=delta_e_model,
             kra_model=kra_model,
             kra_fit_metadata=kra_data.get("fit_metadata"),
-            site_fit_metadata=site_fit_metadata,
+            delta_e_fit_metadata=delta_e_fit_metadata,
         )
         if data.get("environment"):
             model.environment = dict(data["environment"])
@@ -601,23 +608,23 @@ class CompositeLCEModel(BarrierModel):
         return model
 
     @staticmethod
-    def _site_model_from_dict(site_data: dict[str, Any]):
-        payload = site_data["model"]
+    def _delta_e_model_from_dict(delta_e_data: dict[str, Any]):
+        payload = delta_e_data["model"]
         module_path = payload.get("@module")
         class_name = payload.get("@class")
         if not module_path or not class_name:
             raise ValueError(
-                "Site model payload must include '@module' and '@class'"
+                "delta_e model payload must include '@module' and '@class'"
             )
         model_cls = model_class_for_payload(payload)
         if not callable(getattr(model_cls, "from_dict", None)):
             raise ValueError(
-                f"Site model class '{module_path}.{class_name}' "
+                f"delta_e model class '{module_path}.{class_name}' "
                 "must provide from_dict()."
             )
         model = model_cls.from_dict(payload)
         if not isinstance(model, PropertyModel):
-            raise TypeError(f"Site model '{module_path}.{class_name}' must be a PropertyModel.")
+            raise TypeError(f"delta_e model '{module_path}.{class_name}' must be a PropertyModel.")
         return model
 
 def _uses_default_lce_evaluation(model) -> bool:
@@ -654,22 +661,22 @@ def _kernel_inputs_key(model) -> tuple:
 
 
 class _LCEBatchRateEvaluator:
-    """Batched rate evaluation for a composite of plain LCE submodels.
+    """Batched rate evaluation for an LCEBarrierModel of plain LCE parts.
 
     It keeps an ``int64`` copy of the active-site occupations, which is updated
     at the two hop endpoints in ``apply_event`` and fully resynchronized if
     the ``SimulationState`` object or its step counter changes unexpectedly.
 
     Rates are also stored per environment configuration and hop direction
-    (see ``composite_lce_rates``), because a rate depends on nothing else.
+    (see ``lce_barrier_rates``), because a rate depends on nothing else.
     The stored rates are dropped when the parameters (compared by identity,
     so assign new ``keci`` arrays rather than editing them in place), the
     temperature, or the attempt frequency change.
     """
 
-    def __init__(self, kra_model, site_model, events, state):
+    def __init__(self, kra_model, delta_e_model, events, state):
         self.kra_model = kra_model
-        self.site_model = site_model
+        self.delta_e_model = delta_e_model
         self.events = events
         self.event_count = len(events)
 
@@ -708,15 +715,15 @@ class _LCEBatchRateEvaluator:
             return None
         if not _uses_default_lce_evaluation(model.kra_model):
             return None
-        if model.site_model is not None and not _uses_default_lce_evaluation(
-            model.site_model
+        if model.delta_e_model is not None and not _uses_default_lce_evaluation(
+            model.delta_e_model
         ):
             return None
         events = getattr(event_library, "events", event_library)
         try:
             if any(len(event.mobile_site_indices) != 2 for event in events):
                 return None
-            return cls(model.kra_model, model.site_model, events, state)
+            return cls(model.kra_model, model.delta_e_model, events, state)
         except (TypeError, ValueError):
             return None
 
@@ -740,7 +747,7 @@ class _LCEBatchRateEvaluator:
             events is self.events
             and len(events) == self.event_count
             and model.kra_model is self.kra_model
-            and model.site_model is self.site_model
+            and model.delta_e_model is self.delta_e_model
             and state is not None
         )
 
@@ -754,11 +761,11 @@ class _LCEBatchRateEvaluator:
         self.state_step = state.step
 
     def _kernel_arguments(self, settings) -> tuple:
-        """Model and settings arguments of ``composite_lce_rates``, rebuilt when they change."""
+        """Model and settings arguments of ``lce_barrier_rates``, rebuilt when they change."""
         attempt_frequency = float(settings.attempt_frequency)
         temperature = settings.temperature
         objects = _kernel_inputs_key(self.kra_model) + (
-            () if self.site_model is None else _kernel_inputs_key(self.site_model)
+            () if self.delta_e_model is None else _kernel_inputs_key(self.delta_e_model)
         )
         runtime = (attempt_frequency, temperature)
         cached = self._inputs_key
@@ -771,8 +778,8 @@ class _LCEBatchRateEvaluator:
             return cached[2]
 
         site_inputs = (
-            self.site_model.kernel_inputs()
-            if self.site_model is not None
+            self.delta_e_model.kernel_inputs()
+            if self.delta_e_model is not None
             else LCEKernelInputs.empty()
         )
         code_min, code_base = self._code_range
@@ -782,7 +789,7 @@ class _LCEBatchRateEvaluator:
         rate_table = np.full((rows or 0, 2), np.nan)
         arguments = (
             *self.kra_model.kernel_inputs(),
-            self.site_model is not None,
+            self.delta_e_model is not None,
             *site_inputs,
             attempt_frequency,
             float(BOLTZMANN_CONSTANT_MEV_PER_K * temperature),
@@ -805,7 +812,7 @@ class _LCEBatchRateEvaluator:
             self.env_sites,
             *self._kernel_arguments(settings),
         )
-        return CompiledRates(composite_lce_rates, arguments, self.occupations, self._steps_applied)
+        return CompiledRates(lce_barrier_rates, arguments, self.occupations, self._steps_applied)
 
     def _steps_applied(self, state) -> None:
         """Compiled steps updated ``self.occupations`` along with ``state``."""
@@ -834,7 +841,7 @@ def _hop_active_sites(lattice_structure, center_label: str, target_labels) -> tu
 
 
 def _per_part(value, part: str):
-    """``value[part]`` if ``value`` is a ``{"kra": ..., "site": ...}`` mapping, else ``value``."""
+    """``value[part]`` if ``value`` is a ``{"kra": ..., "delta_e": ...}`` mapping, else ``value``."""
     if isinstance(value, Mapping) and value and set(value) <= set(PART_TARGETS):
         return value.get(part)
     return value

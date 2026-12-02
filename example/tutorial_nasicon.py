@@ -27,7 +27,7 @@ def build_model(name: str):
         return DATA / "input" / "model.json"
     if name == "constant":
         # Every Na hop has the same 300 meV barrier.
-        return kmcpy.LocalBarrierModel.constant_barrier(300.0)
+        return kmcpy.RuleBarrierModel.constant_barrier(300.0)
     raise ValueError(f"Unknown model {name!r}")
 
 

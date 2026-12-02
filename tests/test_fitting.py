@@ -74,5 +74,5 @@ def test_lce_fitter_default_normalization_matches_legacy_values(tmp_path):
 
 def test_models_without_parameters_have_no_fit():
     assert not hasattr(RateModel, "fit")
-    assert not hasattr(kmcpy.LocalBarrierModel, "fit")
-    assert callable(LocalClusterExpansion.fit) and callable(kmcpy.CompositeLCEModel.fit)
+    assert not hasattr(kmcpy.RuleBarrierModel, "fit")
+    assert callable(LocalClusterExpansion.fit) and callable(kmcpy.LCEBarrierModel.fit)

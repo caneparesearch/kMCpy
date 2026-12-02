@@ -92,7 +92,7 @@ def test_models_and_occupations_are_interchangeable(supercell, tmp_path):
     simulation = kmcpy.Simulation(
         supercell,
         events=kmcpy.HopEvents(**NASICON_EVENTS),
-        model=kmcpy.LocalBarrierModel.constant_barrier(300.0),
+        model=kmcpy.RuleBarrierModel.constant_barrier(300.0),
         occupation=Occupation.random(supercell, {"Na": 0.5}, seed=3),
         temperature=600,
         kmc_passes=5,
@@ -136,7 +136,7 @@ def test_random_occupation_shares_multicomponent_sites_between_species():
 
 @pytest.mark.unit
 def test_simulation_rejects_settings_owned_by_parts(supercell):
-    parts = dict(events=kmcpy.HopEvents(), model=kmcpy.LocalBarrierModel.constant_barrier(1.0), occupation=[0] * 28)
+    parts = dict(events=kmcpy.HopEvents(), model=kmcpy.RuleBarrierModel.constant_barrier(1.0), occupation=[0] * 28)
     with pytest.raises(ValueError, match="event_file -> use events="):
         kmcpy.Simulation(supercell, event_file="events.json", temperature=300, kmc_passes=1, **parts)
     with pytest.raises(ValueError, match="output_dir -> use output="):
@@ -256,14 +256,14 @@ def test_inline_components_from_input(tmp_path):
 lattice_structure: {structure: nasicon.cif, site_mapping: {Na: [Na, X], Si: [Si, P]},
                     supercell_shape: [2, 1, 1], primitive: true}
 events: {type: hop, cutoff: 4.0}
-model: {type: local_barrier, default_barrier: 300.0}
+model: {type: rule_barrier, default_barrier: 300.0}
 occupation: {type: random, fractions: {Na: 0.5}, seed: 2}
 run: {temperature: 600, kmc_passes: 3, equilibration_passes: 0, random_seed: 1}
 """
     )
     simulation = kmcpy.Simulation.from_file(tmp_path / "input.yaml")
 
-    assert isinstance(simulation.model, kmcpy.LocalBarrierModel)
+    assert isinstance(simulation.model, kmcpy.RuleBarrierModel)
     assert simulation.occupation == {"type": "random", "fractions": {"Na": 0.5}, "seed": 2}
     assert simulation.output is None
     assert simulation.run().time > 0
@@ -333,7 +333,7 @@ def test_charge_and_hop_length_are_derived():
     rock_salt = Structure.from_spacegroup("Fm-3m", Lattice.cubic(4.2), ["Mg", "O"], [[0, 0, 0], [0.5, 0.5, 0.5]])
     # 2x2x2: each of the 12 Mg neighbors within the cutoff is a distinct site.
     supercell = kmcpy.LatticeStructure(rock_salt, {"Mg": ["Mg", "X"]}).make_supercell(2)
-    parts = dict(model=kmcpy.LocalBarrierModel.constant_barrier(500.0), occupation=[0] * 31 + [1])
+    parts = dict(model=kmcpy.RuleBarrierModel.constant_barrier(500.0), occupation=[0] * 31 + [1])
 
     mg = KMCEngine(
         kmcpy.Simulation(supercell, events=kmcpy.HopEvents(cutoff=3.0), **parts, temperature=1000, kmc_passes=1)

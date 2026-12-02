@@ -7,7 +7,7 @@ import pytest
     "kmcpy.structure.neighbors",
     "kmcpy.structure.species",
     "kmcpy.event.hop",
-    "kmcpy.models.local_barrier_model",
+    "kmcpy.models.rule_barrier_model",
     "kmcpy.models.lce_kernels",
     "kmcpy.models.external_site_mapping",
     "kmcpy.callables",
@@ -36,8 +36,8 @@ def test_top_level_names():
     import kmcpy.simulator
 
     assert set(kmcpy.__all__) == {
-        "__version__", "LatticeStructure", "Simulation", "Results", "HopEvents", "LocalBarrierModel",
-        "CompositeLCEModel", "NEBEntry", "RateModel", "register_model",
+        "__version__", "LatticeStructure", "Simulation", "Results", "HopEvents", "RuleBarrierModel",
+        "LCEBarrierModel", "NEBEntry", "RateModel", "register_model",
     }
     assert all(hasattr(kmcpy, name) for name in kmcpy.__all__)
     assert set(kmcpy.simulator.__all__) == {"Simulation", "SimulationSettings", "Results", "Trajectory", "SimulationState"}

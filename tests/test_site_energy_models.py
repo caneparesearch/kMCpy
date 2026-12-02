@@ -4,7 +4,7 @@ from pymatgen.core import Lattice, Structure
 
 from kmcpy.event import HopEvent
 from kmcpy.models.base import PropertyModel, RateModel
-from kmcpy.models.composite_lce_model import CompositeLCEModel
+from kmcpy.models.lce_barrier_model import LCEBarrierModel
 from kmcpy.models.local_cluster_expansion import LocalClusterExpansion
 from kmcpy.models.site_energy import SiteEnergyModel
 from kmcpy.simulator.engine import KMCEngine
@@ -148,9 +148,9 @@ def _active_site_order():
 
 @pytest.mark.unit
 def test_composite_lce_accepts_external_site_difference_model(hop_event):
-    model = CompositeLCEModel(
+    model = LCEBarrierModel(
         kra_model=FixedLCE(200.0),
-        site_model=FixedSiteDifferenceModel(40.0),
+        delta_e_model=FixedSiteDifferenceModel(40.0),
     )
     settings = SimulationSettings(temperature=300.0, kmc_passes=1)
     state = make_state([0, 1])
@@ -169,40 +169,29 @@ def test_composite_lce_accepts_external_site_difference_model(hop_event):
 
 
 @pytest.mark.unit
-def test_composite_lce_applies_event_direction_to_site_lce_difference(hop_event):
-    model = CompositeLCEModel(
-        kra_model=FixedLCE(200.0),
-        site_model=FixedLCE(40.0),
-    )
+def test_a_delta_e_lce_gives_the_energy_change_for_the_events_direction():
+    from kmcpy.models.lce_kernels import typed_nested_indices
+
+    event = HopEvent(mobile_site_indices=(0, 1), local_site_indices=(0, 1))
+    delta_e = LocalClusterExpansion(target="delta_e")
+    delta_e.cluster_site_indices = typed_nested_indices([[[0]]])
+    delta_e.keci = [0.0]
+    delta_e.empty_cluster = 40.0
+    values = {
+        occupation: delta_e.predict(events=[event], event_indices=[0], state=make_state(list(occupation)))[0]
+        for occupation in ((0, 1), (1, 0), (0, 0))
+    }
+    assert values == {(0, 1): 40.0, (1, 0): -40.0, (0, 0): 0.0}
+
+    # The barrier model adds it as it is: E_KRA + Delta E / 2.
+    model = LCEBarrierModel(kra_model=FixedLCE(200.0), delta_e_model=delta_e)
     settings = SimulationSettings(temperature=300.0, kmc_passes=1)
-
-    forward = model.compute_rate(
-        event=hop_event,
-        settings=settings,
-        state=make_state([0, 1]),
-    )
-    backward = model.compute_rate(
-        event=hop_event,
-        settings=settings,
-        state=make_state([1, 0]),
-    )
-    inactive = model.compute_rate(
-        event=hop_event,
-        settings=settings,
-        state=make_state([0, 0]),
-    )
-
-    forward_barrier = 200.0 + 40.0 / 2.0
-    backward_barrier = 200.0 - 40.0 / 2.0
-    assert np.isclose(
-        forward,
-        1e13 * np.exp(-forward_barrier / (BOLTZMANN_CONSTANT_MEV_PER_K * 300.0)),
-    )
-    assert np.isclose(
-        backward,
-        1e13 * np.exp(-backward_barrier / (BOLTZMANN_CONSTANT_MEV_PER_K * 300.0)),
-    )
-    assert inactive == 0.0
+    for occupation, barrier in (((0, 1), 220.0), ((1, 0), 180.0)):
+        rate = model.compute_rate(event=event, settings=settings, state=make_state(list(occupation)))
+        assert np.isclose(rate, 1e13 * np.exp(-barrier / (BOLTZMANN_CONSTANT_MEV_PER_K * 300.0)))
+    assert model.compute_rate(event=event, settings=settings, state=make_state([0, 0])) == 0.0
+    with pytest.raises(ValueError, match="target='kra'"):
+        LCEBarrierModel(kra_model=FixedLCE(200.0), delta_e_model=FixedLCE(40.0))
 
 
 @pytest.mark.unit
@@ -234,16 +223,16 @@ def test_site_energy_model_roundtrip_keeps_callable(hop_event):
 
 @pytest.mark.unit
 def test_composite_lce_delegates_stateful_site_model_hooks(hop_event):
-    site_model = StatefulSiteDifferenceModel(40.0)
-    model = CompositeLCEModel(kra_model=FixedLCE(200.0), site_model=site_model)
+    delta_e_model = StatefulSiteDifferenceModel(40.0)
+    model = LCEBarrierModel(kra_model=FixedLCE(200.0), delta_e_model=delta_e_model)
     state = make_state([0, 1])
 
     model.initialize_state(state=state)
     state.apply_event(hop_event, dt=0.0)
     model.apply_event(event=hop_event, state=state)
 
-    assert site_model.initialized_occupations == [0, 1]
-    assert site_model.applied_occupations == [[1, 0]]
+    assert delta_e_model.initialized_occupations == [0, 1]
+    assert delta_e_model.applied_occupations == [[1, 0]]
 
 
 @pytest.mark.unit
@@ -355,17 +344,17 @@ def test_site_energy_model_rejects_wrong_active_site_order(hop_event):
 def test_composite_lce_forwards_active_site_order_to_site_energy_model(hop_event):
     state = make_state([0, 1])
     active_site_order = state.lattice_structure.active_site_order
-    site_model = SiteEnergyModel(
+    delta_e_model = SiteEnergyModel(
         compute_fn=smol_runtime_delta,
         compute_kwargs={"coefficients": np.array([1.0])},
         site_mapping={0: 0, 1: 1},
         active_site_order=None,
     )
-    model = CompositeLCEModel(kra_model=FixedLCE(200.0), site_model=site_model)
+    model = LCEBarrierModel(kra_model=FixedLCE(200.0), delta_e_model=delta_e_model)
 
     model.initialize_state(state=state, event_library=MinimalEventLib(hop_event))
 
-    assert site_model.active_site_order_hash == active_site_order.fingerprint
+    assert delta_e_model.active_site_order_hash == active_site_order.fingerprint
 
 
 @pytest.mark.unit
@@ -491,9 +480,9 @@ def test_site_energy_model_interaction_cutoff_widens_rate_sites():
 @pytest.mark.unit
 def test_site_energy_model_without_interaction_cutoff_warns_and_keeps_event_sites():
     event_lib = _chain_event_lib()
-    composite = CompositeLCEModel(
+    composite = LCEBarrierModel(
         kra_model=FixedLCE(200.0),
-        site_model=SiteEnergyModel(compute_fn=lambda event: 0.0),
+        delta_e_model=SiteEnergyModel(compute_fn=lambda event: 0.0),
     )
 
     with pytest.warns(UserWarning, match="interaction_cutoff"):

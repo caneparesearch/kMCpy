@@ -5,12 +5,12 @@ from pathlib import Path
 import pytest
 from monty.serialization import dumpfn, loadfn
 
-from kmcpy.models import RateModel, LocalBarrierModel, SiteEnergyModel
+from kmcpy.models import RateModel, RuleBarrierModel, SiteEnergyModel
 from kmcpy.models.base import MODEL_FILETYPE
 
 
-def _barrier_model() -> LocalBarrierModel:
-    model = LocalBarrierModel(default_barrier=300.0, name="barrier")
+def _barrier_model() -> RuleBarrierModel:
+    model = RuleBarrierModel(default_barrier=300.0, name="barrier")
     model.add_state_count_rule("vacant", barrier=250.0, min_count=1)
     return model
 
@@ -27,7 +27,8 @@ def _site_energy_model() -> SiteEnergyModel:
 @pytest.mark.parametrize(
     "model,model_type,payload_key",
     [
-        (_barrier_model(), "local_barrier", "local_barrier"),
+        (_barrier_model(), "rule_barrier", "rule_barrier"),
+        (_barrier_model(), "local_barrier", "local_barrier"),  # before 0.5
         (_site_energy_model(), "site_energy", "site_energy"),
     ],
 )
@@ -58,8 +59,8 @@ def test_envelope_with_wrong_model_type_is_rejected(tmp_path):
         {"filetype": MODEL_FILETYPE, "model_type": "site_energy", "site_energy": {}},
         model_file,
     )
-    with pytest.raises(ValueError, match="Expected model_type 'local_barrier', got 'site_energy'"):
-        LocalBarrierModel.from_file(str(model_file))
+    with pytest.raises(ValueError, match="Expected model_type 'rule_barrier', got 'site_energy'"):
+        RuleBarrierModel.from_file(str(model_file))
 
 
 @pytest.mark.unit
@@ -74,12 +75,12 @@ def test_to_and_from_file_round_trip(tmp_path):
 @pytest.mark.unit
 def test_moved_model_module_falls_back_to_registered_class(tmp_path):
     payload = _barrier_model().as_dict()
-    payload["@module"] = "kmcpy.old_location.local_barrier_model"
+    payload["@module"] = "kmcpy.old_location.rule_barrier_model"
     model_file = tmp_path / "model.json"
     dumpfn(payload, model_file)
 
     model = RateModel.load(model_file)
-    assert isinstance(model, LocalBarrierModel)
+    assert isinstance(model, RuleBarrierModel)
 
 
 @pytest.mark.unit
@@ -106,5 +107,5 @@ def test_unknown_model_class_or_type_is_rejected(tmp_path):
 def test_subclass_from_file_loads_its_own_class(tmp_path):
     model_file = tmp_path / "model.json"
     _barrier_model().to(str(model_file))
-    assert isinstance(LocalBarrierModel.from_file(model_file), LocalBarrierModel)
-    assert loadfn(model_file, cls=None)["@class"] == "LocalBarrierModel"
+    assert isinstance(RuleBarrierModel.from_file(model_file), RuleBarrierModel)
+    assert loadfn(model_file, cls=None)["@class"] == "RuleBarrierModel"

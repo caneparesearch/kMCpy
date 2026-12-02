@@ -1,4 +1,4 @@
-"""Characterization tests for LocalBarrierModel rule parsing, matching, and I/O."""
+"""Characterization tests for RuleBarrierModel rule parsing, matching, and I/O."""
 
 import re
 from itertools import product
@@ -6,7 +6,7 @@ from itertools import product
 import pytest
 
 from kmcpy.event import HopEvent
-from kmcpy.models import BarrierRule, LocalBarrierModel
+from kmcpy.models import BarrierRule, RuleBarrierModel
 from tests.helpers import make_state
 
 STATE_ALIAS_MESSAGE = (
@@ -100,7 +100,7 @@ SITE_SPECIES = {
 
 @pytest.mark.unit
 def test_rule_payloads_are_normalized_and_round_trip():
-    model = LocalBarrierModel(
+    model = RuleBarrierModel(
         rules=ALL_RULE_TYPES,
         default_barrier=300,
         site_species={1: {0: "P", "vacant": "Si"}, "2": {0: "Si", 1: "Al"}},
@@ -113,7 +113,7 @@ def test_rule_payloads_are_normalized_and_round_trip():
     ]
     assert payload["site_species"] == {"1": {"0": "P", "1": "Si"}, "2": {"0": "Si", "1": "Al"}}
     assert payload["default_properties"] == {"barrier": 300.0}
-    assert LocalBarrierModel.from_dict(payload).as_dict() == payload
+    assert RuleBarrierModel.from_dict(payload).as_dict() == payload
 
 
 MATCH_RULES = {
@@ -159,7 +159,7 @@ EXPECTED_MATCH_COUNTS = {
 @pytest.mark.unit
 @pytest.mark.parametrize("rule_name,event_name", sorted(EXPECTED_MATCH_COUNTS))
 def test_rule_match_counts(rule_name, event_name):
-    model = LocalBarrierModel(
+    model = RuleBarrierModel(
         rules=[MATCH_RULES[rule_name]],
         default_barrier=-1,
         site_species=SITE_SPECIES,
@@ -218,7 +218,7 @@ INVALID_RULES = [
 @pytest.mark.parametrize("rule,error,message", INVALID_RULES)
 def test_invalid_rules_are_rejected(rule, error, message):
     with pytest.raises(error, match=f"^{re.escape(message)}$"):
-        LocalBarrierModel(rules=[rule])
+        RuleBarrierModel(rules=[rule])
 
 
 @pytest.mark.unit
@@ -237,7 +237,7 @@ def test_invalid_rules_are_rejected(rule, error, message):
 )
 def test_invalid_model_options_are_rejected(kwargs, error, message):
     with pytest.raises(error, match=f"^{re.escape(message)}$"):
-        LocalBarrierModel(**kwargs)
+        RuleBarrierModel(**kwargs)
 
 
 @pytest.mark.unit
@@ -253,7 +253,7 @@ def test_duplicate_exact_rules_are_rejected():
         "Duplicate exact local-barrier rule detected: mobile_site_indices=(0, 1), "
         "canonical_sites=(0, 1, 2), occupations=(0, 1, 0)"
     )):
-        LocalBarrierModel(rules=[rule, dict(rule)])
+        RuleBarrierModel(rules=[rule, dict(rule)])
 
 
 @pytest.mark.unit
@@ -261,13 +261,13 @@ def test_rule_evaluation_errors():
     state = make_state([0, 1, 0])
     event = HopEvent(mobile_site_indices=(0, 1), local_site_indices=(2,))
 
-    pattern_model = LocalBarrierModel(rules=[{"pattern": [0, 1], "sites": "canonical", "barrier": 1}])
+    pattern_model = RuleBarrierModel(rules=[{"pattern": [0, 1], "sites": "canonical", "barrier": 1}])
     with pytest.raises(ValueError, match=re.escape(
         "Pattern rule 'rule_0' has length 2 but selected 3 sites"
     )):
         pattern_model.rule_value(state=state, event=event)
 
-    species_model = LocalBarrierModel(rules=[{"species": "Si", "count": 1, "barrier": 1}])
+    species_model = RuleBarrierModel(rules=[{"species": "Si", "count": 1, "barrier": 1}])
     with pytest.raises(ValueError, match=re.escape(
         "species_count rules require site_species for every counted site; missing site 2"
     )):
@@ -276,7 +276,7 @@ def test_rule_evaluation_errors():
 
 @pytest.mark.unit
 def test_add_rule_helpers_return_names_and_build_equivalent_rules():
-    model = LocalBarrierModel(default_barrier=300.0)
+    model = RuleBarrierModel(default_barrier=300.0)
     names = [
         model.add_exact_rule([0, 1], [], [0, 1], barrier=250.0),
         model.add_state_count_rule("vacant", barrier=270.0, sites=[2, 3], min_count=1, max_count=2),
@@ -314,7 +314,7 @@ def test_barrier_rule_objects_can_be_built_and_added_directly():
     )
     assert BarrierRule.from_dict(rule.as_dict()) == rule
 
-    model = LocalBarrierModel(default_barrier=300.0)
+    model = RuleBarrierModel(default_barrier=300.0)
     model.add_rule(rule)
     assert model.rules == [rule]
     state = make_state([0, 1, 1, 0])
@@ -324,7 +324,7 @@ def test_barrier_rule_objects_can_be_built_and_added_directly():
 
 
 def test_rule_files_from_before_0_5_load():
-    from kmcpy.models.local_barrier_model import BarrierRule
+    from kmcpy.models.rule_barrier_model import BarrierRule
 
     rule = BarrierRule.from_dict(
         {"type": "exact", "mobile_ion_indices": [0, 1], "local_env_indices": [2], "occupations": [0, 1, 1], "barrier": 300.0}

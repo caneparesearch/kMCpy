@@ -155,7 +155,7 @@ CACHE_CHECK = """
 import sys
 from pathlib import Path
 import kmcpy
-from kmcpy.simulator.compiled_steps import run_composite_lce_steps
+from kmcpy.simulator.compiled_steps import run_lce_barrier_steps
 from kmcpy.structure import Occupation
 files = Path(sys.argv[1])
 lattice = kmcpy.LatticeStructure.from_cif(
@@ -166,7 +166,7 @@ kmcpy.Simulation(
     model=files / "input" / "model.json", occupation=Occupation.random(lattice, {"Na": 0.75}, seed=1),
     temperature=573, attempt_frequency=5e12, equilibration_passes=1, kmc_passes=2, random_seed=1,
 ).run(output=sys.argv[2])
-stats = run_composite_lce_steps.stats
+stats = run_lce_barrier_steps.stats
 print(sum(stats.cache_hits.values()), sum(stats.cache_misses.values()))
 """
 
@@ -191,7 +191,7 @@ def test_compiled_steps_load_from_the_numba_cache_in_a_new_process(tmp_path):
 
 @pytest.mark.unit
 def test_python_steps_for_models_and_subclasses_without_a_kernel(lattice):
-    rules = KMCEngine(_simulation(lattice, model=kmcpy.LocalBarrierModel.constant_barrier(300.0)))
+    rules = KMCEngine(_simulation(lattice, model=kmcpy.RuleBarrierModel.constant_barrier(300.0)))
     assert rules._compiled_steps() is None
 
     kmc = KMCEngine(_simulation(lattice))

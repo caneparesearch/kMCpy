@@ -6,6 +6,7 @@ import numpy as np
 import logging
 import warnings
 from kmcpy.models.base import PropertyModel
+from kmcpy.event.hop import event_direction
 from kmcpy.models.local_cluster_space import LocalClusterSpace
 from kmcpy.models.fitting.fitter import LCEFitter
 from kmcpy.models.lce_kernels import (
@@ -19,7 +20,7 @@ logging.getLogger('pymatgen').setLevel(logging.WARNING)
 logging.getLogger('numba').setLevel(logging.WARNING)
 
 class LocalClusterExpansion(PropertyModel):
-    """Local cluster expansion of a scalar (E_KRA or a site-energy term) around a hop.
+    """Local cluster expansion of a scalar (E_KRA or the energy change) around a hop.
 
     A cluster space (``LocalClusterSpace``: the local sites and their clusters)
     plus fitted coefficients (``keci``, ``empty_cluster``). Create it from a
@@ -29,7 +30,16 @@ class LocalClusterExpansion(PropertyModel):
     (``orbits``, ``cluster_site_indices``, ...) and methods
     (``correlations``, ``match_neb_entry``, ...) are also available on the
     model.
+
+    ``target`` says what the model predicts and so how its value depends on
+    the hop direction: ``"kra"`` (E_KRA, the same both ways) or ``"delta_e"``
+    (``E_after_hop - E_before_hop``, fitted in the event's own orientation;
+    ``predict`` gives it for the direction the event would happen, so it
+    changes sign with the direction).
     """
+
+    #: Values of ``target``.
+    TARGETS = ("kra", "delta_e")
 
     # Space methods available on the model (fields are LocalClusterSpace.FIELDS).
     SPACE_METHODS = frozenset({
@@ -40,10 +50,16 @@ class LocalClusterExpansion(PropertyModel):
         "n_sites", "n_functions",
     })
 
-    def __init__(self, cluster_space: LocalClusterSpace | None = None, name: str = "LocalClusterExpansion"):
+    def __init__(
+        self,
+        cluster_space: LocalClusterSpace | None = None,
+        name: str = "LocalClusterExpansion",
+        target: str = "kra",
+    ):
         super().__init__(name=name)
         self.name = name
         self.cluster_space = cluster_space
+        self.target = target
 
         # Fitted parameters (from set_parameters()).
         self.keci: list[float] | None = None
@@ -68,6 +84,8 @@ class LocalClusterExpansion(PropertyModel):
         raise AttributeError(f"{type(self).__name__!r} object has no attribute {name!r}")
 
     def __setattr__(self, name, value):
+        if name == "target" and value not in self.TARGETS:
+            raise ValueError(f"target must be one of {self.TARGETS}, not {value!r}")
         if name in LocalClusterSpace.FIELDS:
             space = self.__dict__.get("cluster_space")
             if space is None:
@@ -173,6 +191,7 @@ class LocalClusterExpansion(PropertyModel):
     # Keys written by as_dict(); from_dict() decodes exactly these.
     PAYLOAD_KEYS = frozenset({
         "name",
+        "target",
         "basis",
         "orbits",
         "orbit_fingerprints",
@@ -208,7 +227,11 @@ class LocalClusterExpansion(PropertyModel):
     def from_dict(cls, data: dict):
         """Load a LocalClusterExpansion (its cluster space) from a dictionary payload."""
         data = cls._migrate_payload(data)
-        return cls(LocalClusterSpace.from_dict(data), name=data.get("name") or cls.__name__)
+        return cls(
+            LocalClusterSpace.from_dict(data),
+            name=data.get("name") or cls.__name__,
+            target=data.get("target", "kra"),
+        )
 
     def as_dict(self):
         """Dictionary of the model: its name and its cluster space (coefficients are stored separately)."""
@@ -216,6 +239,7 @@ class LocalClusterExpansion(PropertyModel):
             "@module": self.__class__.__module__,
             "@class": self.__class__.__name__,
             "name": self.name,
+            "target": self.target,
         }
         space = self.cluster_space.as_dict()
         payload.update({key: value for key, value in space.items() if not key.startswith("@")})
@@ -345,10 +369,10 @@ class LocalClusterExpansion(PropertyModel):
         """Fitted values (meV) of ``events[i]`` for each ``i`` in ``event_indices``.
 
         Each value is ``keci . correlations + empty_cluster`` of the event's
-        local sites (``local_site_indices``) in ``state``, as the model was
-        fitted: E_KRA for a model used as the ``kra_model`` of a
-        ``CompositeLCEModel``; for its ``site_model``, the energy change of the
-        event in the model's own orientation.
+        local sites (``local_site_indices``) in ``state``: E_KRA for
+        ``target="kra"``; for ``target="delta_e"``, the energy change of the
+        event for the direction it would happen from ``state`` (the fitted
+        value times the hop direction, 0 for an event that cannot happen).
         """
         if not self.has_parameters():
             raise ValueError("No stored parameters found. Call set_parameters() or load_parameters_from_file() first.")
@@ -362,6 +386,8 @@ class LocalClusterExpansion(PropertyModel):
             local = np.array([occupations[site] for site in events[event_index].local_site_indices])
             self.cluster_space.fill_correlations(corr, local)
             values[position] = np.inner(corr, self.keci) + self.empty_cluster
+        if self.target == "delta_e":
+            values *= [event_direction(occupations, events[index]) for index in event_indices]
         return values
 
     def _validate_keci_once(self) -> int:

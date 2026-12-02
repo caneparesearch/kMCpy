@@ -47,11 +47,11 @@ def build_simulation_template() -> str:
         # Events: an event file, or a generator, for example
         #   events: {type: hop, cutoff: 4.0}                       # Angstrom
         #   events: {type: hop, cutoffs: [[Li+, Li+, 4.0]], site: Li1}   # hops from Li1 sites
-        # Leave it out for a model from CompositeLCEModel.build (it brings its hop).
+        # Leave it out for a model from LCEBarrierModel.build (it brings its hop).
         events: path/to/events.json
 
         # Rate model: a model file of any registered type, or inline parameters
-        #   model: {type: local_barrier, default_barrier: 300.0}   # meV
+        #   model: {type: rule_barrier, default_barrier: 300.0}   # meV
         model: path/to/model.json
 
         # Initial occupation: a state file, explicit species indices, or a builder

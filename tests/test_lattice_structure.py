@@ -176,7 +176,7 @@ def test_ordered_structure_is_an_initial_state(disordered, tmp_path):
     settings = dict(
         events=kmcpy.HopEvents(cutoff=4.1),
         mobile_charge=1.0,
-        model=kmcpy.LocalBarrierModel.constant_barrier(300.0),
+        model=kmcpy.RuleBarrierModel.constant_barrier(300.0),
         temperature=300.0,
         kmc_passes=1,
         equilibration_passes=0,

@@ -191,7 +191,7 @@ def arrhenius_rate(attempt_frequency, e_barrier, k_times_temperature):
 
 
 @nb.njit(cache=True)
-def composite_lce_rates(
+def lce_barrier_rates(
     rates,
     event_indices,
     occupations,
@@ -209,7 +209,7 @@ def composite_lce_rates(
     kra_site_basis_values,
     kra_keci,
     kra_empty_cluster,
-    has_site_model,
+    has_delta_e_model,
     site_decorated,
     site_correlation_count,
     site_orbit_offsets,
@@ -225,7 +225,7 @@ def composite_lce_rates(
     code_min,
     code_base,
 ):
-    """Rates of ``CompositeLCEModel`` for many events, in compiled code.
+    """Rates of ``LCEBarrierModel`` for many events, in compiled code.
 
     The arithmetic mirrors the Python path (``predict`` of both parts, then
     ``BarrierModel.compute_rates``) operation by operation, so both give
@@ -288,7 +288,7 @@ def composite_lce_rates(
             kra_empty_cluster,
         )
         delta_e_site = 0.0
-        if has_site_model:
+        if has_delta_e_model:
             delta_e_site = direction * _lce_value(
                 local_occupation,
                 site_decorated,

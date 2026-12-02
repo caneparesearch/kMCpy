@@ -10,7 +10,7 @@ from kmcpy.cli.sample import (
     write_sample_state,
 )
 from kmcpy.io.files import load_raw_data
-from kmcpy.models import RateModel, LocalBarrierModel
+from kmcpy.models import RateModel, RuleBarrierModel
 from kmcpy.simulator.simulation import validate_simulation_input
 
 
@@ -40,7 +40,7 @@ def test_write_sample_model_creates_loadable_local_barrier_model(tmp_path: Path)
     model_file = tmp_path / "model.json"
 
     write_sample_model(model_file, barrier=275.0)
-    model = LocalBarrierModel.from_file(str(model_file))
+    model = RuleBarrierModel.from_file(str(model_file))
 
     assert model.default_properties == {"barrier": 275.0}
 
@@ -66,7 +66,7 @@ def test_write_sample_set_creates_linked_artifacts(tmp_path: Path):
     model = RateModel.load(folder / data["model"])
     state = load_raw_data(folder / data["occupation"])
 
-    assert isinstance(model, LocalBarrierModel)
+    assert isinstance(model, RuleBarrierModel)
     assert model.default_properties == {"barrier": 250.0}
     assert state == {"occupation": [0, 1]}
 

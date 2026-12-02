@@ -25,7 +25,7 @@ site_mapping and active-site order
       |
       +--> rate model branch
               |
-              +--> LocalBarrierModel rules
+              +--> RuleBarrierModel rules
               |
               +--> LocalClusterExpansion local environments -> NEB/calculated data -> fit
                     |
@@ -42,7 +42,7 @@ KMC run -> Tracker -> results and analysis
 There are two common model branches:
 
 - **Local barrier branch**: write explicit barriers with
-  [`LocalBarrierModel`][kmcpy.models.local_barrier_model.LocalBarrierModel]. You do not need
+  [`RuleBarrierModel`][kmcpy.models.rule_barrier_model.RuleBarrierModel]. You do not need
   NEB enumeration or fitting unless you want exact local-environment rules from
   calculated barriers.
 - **LCE branch**: build a

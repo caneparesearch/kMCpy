@@ -6,7 +6,7 @@ The top level holds what a typical script starts from::
     from kmcpy.structure import Occupation
 
     lattice = kmcpy.LatticeStructure.from_cif("nasicon.cif", site_mapping={...})
-    model = kmcpy.CompositeLCEModel.build(lattice, site="Na1")   # or kmcpy.LocalBarrierModel
+    model = kmcpy.LCEBarrierModel.build(lattice, site="Na1")   # or kmcpy.RuleBarrierModel
     model.fit([kmcpy.NEBEntry.from_vasp_dir(path) for path in ...])
     results = kmcpy.Simulation(lattice, model=model, occupation=Occupation.random(lattice, {"Na": 0.75}), ...).run()
 
@@ -20,7 +20,7 @@ import logging
 
 from ._version import __version__
 from .io.neb.entry import NEBEntry
-from .models import CompositeLCEModel, LocalBarrierModel, RateModel
+from .models import LCEBarrierModel, RuleBarrierModel, RateModel
 from .models.registry import register_model
 from .event import HopEvents
 from .simulator.results import Results
@@ -34,8 +34,8 @@ __all__ = [
     "Simulation",
     "Results",
     "HopEvents",
-    "LocalBarrierModel",
-    "CompositeLCEModel",
+    "RuleBarrierModel",
+    "LCEBarrierModel",
     "NEBEntry",
     "RateModel",
     "register_model",

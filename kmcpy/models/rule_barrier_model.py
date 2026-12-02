@@ -1,7 +1,7 @@
 #!/usr/bin/env python
 """Direct local-barrier rules for KMC event rates.
 
-``LocalBarrierModel`` is the lightweight alternative to fitting a local cluster
+``RuleBarrierModel`` is the lightweight alternative to fitting a local cluster
 expansion. It is useful when the migration barrier can be written directly as a
 small set of ordered rules:
 
@@ -22,14 +22,14 @@ rates in Hz using temperature in K and attempt frequency in Hz.
 
 Minimal setup::
 
-    from kmcpy.models import LocalBarrierModel
+    from kmcpy.models import RuleBarrierModel
 
-    model = LocalBarrierModel.constant_barrier(300.0)
+    model = RuleBarrierModel.constant_barrier(300.0)
     model.to("model.json")
 
 Rule-based setup::
 
-    model = LocalBarrierModel(default_barrier=300.0)
+    model = RuleBarrierModel(default_barrier=300.0)
     model.add_state_count_rule(
         name="crowded",
         sites="local_env",
@@ -209,10 +209,10 @@ class EventSites:
 
 @dataclass(frozen=True)
 class BarrierRule:
-    """One validated ``LocalBarrierModel`` rule.
+    """One validated ``RuleBarrierModel`` rule.
 
     Build rules from plain dictionaries with ``from_dict``, which accepts
-    the same keys as model files and ``LocalBarrierModel(rules=[...])``;
+    the same keys as model files and ``RuleBarrierModel(rules=[...])``;
     ``as_dict`` writes them back. Fields that do not apply to a rule's
     ``type`` are ``None``.
     """
@@ -529,11 +529,11 @@ def _site_species_as_dict(site_species: dict[int, dict[int, str]]) -> dict[str, 
     }
 
 
-class LocalBarrierModel(BarrierModel):
+class RuleBarrierModel(BarrierModel):
     """
     Choose migration barriers from ordered local-environment rules.
 
-    ``LocalBarrierModel`` stores an ordered list of ``BarrierRule`` objects,
+    ``RuleBarrierModel`` stores an ordered list of ``BarrierRule`` objects,
     built from plain rule dictionaries, and evaluates them against a ``SimulationState``
     and ``Event``. Each rule returns a dictionary of
     numeric properties; by default ``rule_value`` returns the ``barrier`` property.
@@ -584,11 +584,11 @@ class LocalBarrierModel(BarrierModel):
     Examples:
         Constant barrier::
 
-            model = LocalBarrierModel.constant_barrier(300.0)
+            model = RuleBarrierModel.constant_barrier(300.0)
 
         At least three occupied local-environment sites::
 
-            model = LocalBarrierModel(default_barrier=300.0)
+            model = RuleBarrierModel(default_barrier=300.0)
             model.add_state_count_rule(
                 name="crowded",
                 sites="local_env",
@@ -599,7 +599,7 @@ class LocalBarrierModel(BarrierModel):
 
         More than three Si sites in the local environment::
 
-            model = LocalBarrierModel(
+            model = RuleBarrierModel(
                 default_barrier=300.0,
                 site_species={
                     1: {0: "P", 1: "Si"},
@@ -618,7 +618,7 @@ class LocalBarrierModel(BarrierModel):
 
         Exact event/local-environment match::
 
-            model = LocalBarrierModel.from_exact_entries([
+            model = RuleBarrierModel.from_exact_entries([
                 {
                     "mobile_site_indices": [0, 1],
                     "local_site_indices": [1, 2, 3],
@@ -628,14 +628,15 @@ class LocalBarrierModel(BarrierModel):
             ])
     """
 
-    MODEL_TYPE = "local_barrier"
-    PAYLOAD_KEY = "local_barrier"
+    MODEL_TYPE = "rule_barrier"
+    LEGACY_MODEL_TYPES = ("local_barrier",)
+    PAYLOAD_KEY = "rule_barrier"
     SUPPORTED_PROBABILITY_MODE = "barrier_arrhenius"
 
     def __init__(
         self,
         rules: Optional[list[dict[str, Any]]] = None,
-        name: str = "LocalBarrierModel",
+        name: str = "RuleBarrierModel",
         default_properties: Optional[dict[str, float]] = None,
         default_barrier: Optional[float] = None,
         default_property: str = "barrier",
@@ -677,7 +678,7 @@ class LocalBarrierModel(BarrierModel):
         barrier: float,
         name: str = "ConstantBarrierModel",
         **kwargs,
-    ) -> "LocalBarrierModel":
+    ) -> "RuleBarrierModel":
         """Construct a model that returns the same barrier for every event.
 
         This is the simplest setup for smoke tests, toy simulations, or models
@@ -726,14 +727,14 @@ class LocalBarrierModel(BarrierModel):
     def from_exact_entries(
         cls,
         entries: list[dict[str, Any] | Any],
-        name: str = "LocalBarrierModel",
+        name: str = "RuleBarrierModel",
         default_properties: Optional[dict[str, float]] = None,
         default_barrier: Optional[float] = None,
         default_property: str = "barrier",
         probability_mode: str = SUPPORTED_PROBABILITY_MODE,
         probability_property: str = "barrier",
         site_species: Optional[dict[Any, Any]] = None,
-    ) -> "LocalBarrierModel":
+    ) -> "RuleBarrierModel":
         """Construct from exact event/local-occupation entries.
 
         Each entry must contain ``mobile_site_indices``, ``local_site_indices``,
@@ -761,7 +762,7 @@ class LocalBarrierModel(BarrierModel):
     def _validate_probability_mode(self) -> None:
         if self.probability_mode != self.SUPPORTED_PROBABILITY_MODE:
             raise ValueError(
-                f"Unsupported probability mode '{self.probability_mode}' for LocalBarrierModel"
+                f"Unsupported probability mode '{self.probability_mode}' for RuleBarrierModel"
             )
 
     def add_rule(self, rule: dict[str, Any] | BarrierRule) -> None:
@@ -1021,14 +1022,14 @@ class LocalBarrierModel(BarrierModel):
 
     def __str__(self) -> str:
         return (
-            f"LocalBarrierModel(name={self.name}, rules={len(self.rules)}, "
+            f"RuleBarrierModel(name={self.name}, rules={len(self.rules)}, "
             f"default_property={self.default_property}, "
             f"probability_property={self.probability_property})"
         )
 
     def __repr__(self) -> str:
         return (
-            "LocalBarrierModel("
+            "RuleBarrierModel("
             f"name={self.name!r}, rules={len(self.rules)}, "
             f"default_property={self.default_property!r}, "
             f"probability_mode={self.probability_mode!r}, "
@@ -1054,15 +1055,15 @@ class LocalBarrierModel(BarrierModel):
         }
 
     @classmethod
-    def from_dict(cls, data: dict[str, Any]) -> "LocalBarrierModel":
+    def from_dict(cls, data: dict[str, Any]) -> "RuleBarrierModel":
         """Deserialize from in-memory payload."""
         if not isinstance(data, dict):
-            raise ValueError("LocalBarrierModel payload must be a JSON object")
+            raise ValueError("RuleBarrierModel payload must be a JSON object")
         data = cls._unwrap_model_file(data)
 
         return cls(
             rules=data.get("rules", []),
-            name=data.get("name", "LocalBarrierModel"),
+            name=data.get("name", "RuleBarrierModel"),
             default_properties=data.get("default_properties"),
             default_barrier=data.get("default_barrier"),
             default_property=data.get("default_property", "barrier"),

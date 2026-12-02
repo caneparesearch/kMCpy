@@ -17,7 +17,7 @@ import numpy as np
 
 from kmcpy.event import Event, EventLib
 from monty.serialization import dumpfn
-from kmcpy.models.composite_lce_model import CompositeLCEModel
+from kmcpy.models.lce_barrier_model import LCEBarrierModel
 from kmcpy.models.fitting.fitter import LCEFitter
 from kmcpy.models.local_cluster_expansion import LocalClusterExpansion
 from kmcpy.simulator.config import Configuration
@@ -333,14 +333,14 @@ def convert_legacy_lce_model(source_repo: Path, output_dir: Path) -> dict[str, P
 
     kra_model = LocalClusterExpansion.from_file(str(lce_json))
     kra_model.set_parameters(LCEFitter.from_file(str(kra_fit_file)).model_parameters)
-    site_model = LocalClusterExpansion.from_file(str(lce_json))
-    site_model.set_parameters(LCEFitter.from_file(str(site_fit_file)).model_parameters)
+    delta_e_model = LocalClusterExpansion.from_file(str(lce_json))
+    delta_e_model.set_parameters(LCEFitter.from_file(str(site_fit_file)).model_parameters)
 
-    model = CompositeLCEModel(
-        site_model=site_model,
+    model = LCEBarrierModel(
+        delta_e_model=delta_e_model,
         kra_model=kra_model,
         kra_fit_metadata=_latest_fit_record(kra_fit_file),
-        site_fit_metadata=_latest_fit_record(site_fit_file),
+        delta_e_fit_metadata=_latest_fit_record(site_fit_file),
     )
     model.to(str(model_json))
     model_data = model.as_dict()

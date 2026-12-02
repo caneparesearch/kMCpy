@@ -120,6 +120,22 @@ one HDF5 file during the run. Runs can record their trajectory.
   `scripts/gather_kmc_data.py` and `scripts/get_data.py` are removed. Read
   Monte Carlo configurations with `Occupation.from_structure` (or, for many
   frames of one cell, `CellAlignment.find` once and `site_indices` per frame).
+- Model classes are named by what they compute: `CompositeLCEModel` is
+  `LCEBarrierModel` (model type `lce_barrier`) and `LocalBarrierModel` is
+  `RuleBarrierModel` (model type `rule_barrier`). The site-energy part is
+  called `delta_e` everywhere: `delta_e_model=` (was `site_model=`),
+  `delta_e_fit_metadata`, `has_delta_e_model`, `build(..., delta_e=False)`
+  (was `site_energy=False`), and the `"delta_e"` key in `alpha=`,
+  `weights=`, `cluster_cutoffs=` and `FitReport.parts` (was `"site"`).
+  `LCEBarrierModel(...)` takes keyword arguments only. Model files and fit
+  reports with the old class names, model types and keys still load.
+- `LocalClusterExpansion` has a `target`, `"kra"` (default) or `"delta_e"`.
+  A `delta_e` LCE predicts the energy change for the event's current
+  direction itself (before, `LCEBarrierModel` flipped the sign), and
+  `LCEBarrierModel` rejects a part with the wrong target. A ΔE LCE saved
+  before 0.5 loads with `target="kra"` when loaded on its own; set
+  `model.target = "delta_e"` (inside an `LCEBarrierModel` file it is set
+  for you).
 
 ### New features
 

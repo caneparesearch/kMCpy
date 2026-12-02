@@ -27,8 +27,8 @@ Use one of these options:
 
 | Use case | Interface |
 | --- | --- |
-| No site-energy-difference term | `site_model=None` |
-| A kMCpy `LocalClusterExpansion` supplies the site-energy difference | `LocalClusterExpansion` as `site_model` |
+| No site-energy-difference term | `delta_e_model=None` |
+| A kMCpy `LocalClusterExpansion` supplies the site-energy difference | `LocalClusterExpansion` as `delta_e_model` |
 | A Python function or external runtime supplies the site-energy difference | `SiteEnergyModel` |
 
 `SiteEnergyModel` handles both simple kMCpy-native callables and mapped external
@@ -37,9 +37,9 @@ occupation labels directly. If an external code has its own site order or state
 labels, provide `site_mapping` and `state_mapping`; kMCpy builds the mapping once
 before the KMC loop and then updates only event endpoints.
 
-Both parts of a `CompositeLCEModel` are `PropertyModel` objects, evaluated
+Both parts of a `LCEBarrierModel` are `PropertyModel` objects, evaluated
 with `predict(events=..., event_indices=..., state=...)`. A
-`LocalClusterExpansion` as `site_model` gives the energy change in the
+`LocalClusterExpansion` as `delta_e_model` gives the energy change in the
 event's own orientation (the composite applies the hop direction);
 `SiteEnergyModel` returns `E_after_hop - E_before_hop` for the direction the
 event would happen.
@@ -140,7 +140,7 @@ keeps the same order, no site mapping is needed:
 active_structure = active_site_order.active_structure()
 external_runtime = build_external_runtime(active_structure)
 
-site_model = SiteEnergyModel(
+delta_e_model = SiteEnergyModel(
     runtime=external_runtime,
     compute_fn=external_delta,
     state_mapping=kmcpy_state_to_external_value,
@@ -226,7 +226,7 @@ back to the exact active-site order and external mapping they were built
 against. If you construct the model manually, pass the index map explicitly:
 
 ```python
-site_model = SiteEnergyModel(
+delta_e_model = SiteEnergyModel(
     runtime=external_evaluator,
     compute_fn=external_delta,
     site_mapping=kmcpy_to_external_site,
@@ -260,7 +260,7 @@ past the event cutoff. Tell kMCpy that range with `interaction_cutoff`
 (Angstrom), set to the largest cluster diameter of the external model:
 
 ```python
-site_model = SiteEnergyModel(
+delta_e_model = SiteEnergyModel(
     runtime=smol_processor,
     compute_fn=smol_delta,
     interaction_cutoff=7.0,  # largest cluster diameter of the smol expansion
@@ -281,7 +281,7 @@ turns kMCpy's mapped endpoint changes into smol-style flips:
 ```python
 import numpy as np
 
-from kmcpy.models import CompositeLCEModel, SiteEnergyModel
+from kmcpy.models import LCEBarrierModel, SiteEnergyModel
 
 
 def smol_delta(runtime, external_occupation, changes, coefficients):
@@ -293,7 +293,7 @@ def smol_delta(runtime, external_occupation, changes, coefficients):
     return float(np.dot(delta_features, coefficients))  # eV
 
 
-site_model = SiteEnergyModel(
+delta_e_model = SiteEnergyModel(
     runtime=smol_processor,
     compute_fn=smol_delta,
     compute_kwargs={"coefficients": smol_coefficients},
@@ -303,9 +303,9 @@ site_model = SiteEnergyModel(
     units="eV",
 )
 
-model = CompositeLCEModel(
+model = LCEBarrierModel(
     kra_model=kra_lce_model,
-    site_model=site_model,
+    delta_e_model=delta_e_model,
 )
 ```
 
@@ -319,7 +319,7 @@ evaluates the proposed local changes; the apply function commits accepted
 changes to the external evaluator.
 
 ```python
-from kmcpy.models import CompositeLCEModel, SiteEnergyModel
+from kmcpy.models import LCEBarrierModel, SiteEnergyModel
 
 
 def clease_delta(runtime, external_occupation, changes):
@@ -346,7 +346,7 @@ def clease_apply(runtime, external_occupation, changes):
     runtime.apply_system_changes(system_changes, keep=True)
 
 
-site_model = SiteEnergyModel(
+delta_e_model = SiteEnergyModel(
     runtime=clease_evaluator,
     compute_fn=clease_delta,
     apply_fn=clease_apply,
@@ -355,9 +355,9 @@ site_model = SiteEnergyModel(
     units="eV",
 )
 
-model = CompositeLCEModel(
+model = LCEBarrierModel(
     kra_model=kra_lce_model,
-    site_model=site_model,
+    delta_e_model=delta_e_model,
 )
 ```
 
@@ -371,7 +371,7 @@ Live Python objects cannot be serialized into model files. For file-based
 workflows, provide factory references instead:
 
 ```python
-site_model = SiteEnergyModel(
+delta_e_model = SiteEnergyModel(
     runtime_ref="my_project.smol_site_energy:build_processor",
     runtime_kwargs={"model_file": "smol_ce.json"},
     compute_ref="my_project.smol_site_energy:smol_delta",
@@ -382,7 +382,7 @@ site_model = SiteEnergyModel(
     units="eV",
 )
 
-site_model.to("site_energy.json")
+delta_e_model.to("site_energy.json")
 ```
 
 At runtime, kMCpy resolves `runtime_ref`, `compute_ref`, and `apply_ref` from
@@ -396,7 +396,7 @@ callable can accept only the arguments it needs.
 ```python
 from kmcpy.models import SiteEnergyModel
 
-site_model = SiteEnergyModel(
+delta_e_model = SiteEnergyModel(
     compute_ref="my_project.site_energy:site_energy_difference",
     units="eV",
     compute_kwargs={"model_file": "site_ce.json"},
@@ -419,9 +419,9 @@ occupation object every time it is called. Keep the external runtime in
 If the KRA model already contains everything you need, omit the site model:
 
 ```python
-model = CompositeLCEModel(
+model = LCEBarrierModel(
     kra_model=kra_lce_model,
-    site_model=None,
+    delta_e_model=None,
 )
 ```
 

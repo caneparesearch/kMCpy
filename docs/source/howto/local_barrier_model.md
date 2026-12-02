@@ -1,6 +1,6 @@
 # Local Barrier Models
 
-Use `LocalBarrierModel` when the migration barrier can be chosen from explicit
+Use `RuleBarrierModel` when the migration barrier can be chosen from explicit
 local rules instead of a fitted local cluster expansion.
 
 Good examples are:
@@ -11,7 +11,7 @@ Good examples are:
 - a few exact local environments are known from NEB calculations,
 - you want a transparent rule-based model before fitting an LCE.
 
-`LocalBarrierModel` is not a fitting tool. It is a direct rule engine: for each
+`RuleBarrierModel` is not a fitting tool. It is a direct rule engine: for each
 candidate event, it checks the rules in order and uses the first match.
 
 ## Choose A Rule Type
@@ -30,7 +30,7 @@ Put specific rules before broad rules. The first matching rule wins.
 
 ## Units
 
-All barrier-like numeric values in `LocalBarrierModel` are in meV. This includes
+All barrier-like numeric values in `RuleBarrierModel` are in meV. This includes
 `default_barrier`, rule-level `barrier`, and `properties: {"barrier": ...}`.
 `compute_rates(...)` returns event rates in Hz because it multiplies the
 Arrhenius factor by `attempt_frequency`, which is also in Hz. Temperature is in
@@ -40,16 +40,16 @@ K.
 
 The usual workflow is:
 
-1. Build a `LocalBarrierModel` in Python.
+1. Build a `RuleBarrierModel` in Python.
 2. Add rules from most specific to most general.
 3. Add a fallback with `default_barrier` or `default_properties`.
 4. Save the model with `model.to("model.json")`.
 5. Point the simulation config `model_file` to that file.
 
 ```python
-from kmcpy.models import LocalBarrierModel
+from kmcpy.models import RuleBarrierModel
 
-model = LocalBarrierModel(default_barrier=300.0)
+model = RuleBarrierModel(default_barrier=300.0)
 model.add_state_count_rule(
     name="crowded_local_env",
     sites="local_env",
@@ -71,12 +71,12 @@ kmc:
 
 The file written by `model.to(...)` carries Monty metadata, so
 `Model.load(...)` and the simulation runner can dispatch to
-`LocalBarrierModel` without a separate `model_type` field:
+`RuleBarrierModel` without a separate `model_type` field:
 
 ```json
 {
-  "@module": "kmcpy.models.local_barrier_model",
-  "@class": "LocalBarrierModel",
+  "@module": "kmcpy.models.rule_barrier_model",
+  "@class": "RuleBarrierModel",
   "default_properties": {"barrier": 300.0},
   "rules": [
     {
@@ -107,7 +107,7 @@ If no rule matches:
 Put narrow rules before broad rules:
 
 ```python
-model = LocalBarrierModel(default_barrier=300.0)
+model = RuleBarrierModel(default_barrier=300.0)
 
 # More specific rule first.
 model.add_pattern_rule(
@@ -193,9 +193,9 @@ Site `1` appears only once because it is already one of the mobile-ion sites.
 Use a constant model when every hop has the same barrier:
 
 ```python
-from kmcpy.models import LocalBarrierModel
+from kmcpy.models import RuleBarrierModel
 
-model = LocalBarrierModel.constant_barrier(300.0)
+model = RuleBarrierModel.constant_barrier(300.0)
 model.to("model.json")
 ```
 
@@ -210,7 +210,7 @@ You can also store other numeric properties (read one with
 uses the `barrier` property unless `probability_property` is changed:
 
 ```python
-model = LocalBarrierModel(
+model = RuleBarrierModel(
     default_properties={
         "barrier": 300.0,
         "label_id": 1.0,
@@ -226,7 +226,7 @@ given state index in the current KMC occupation vector. Binary rules can use
 state indices such as `2` or `3`.
 
 ```python
-model = LocalBarrierModel(default_barrier=300.0)
+model = RuleBarrierModel(default_barrier=300.0)
 model.add_state_count_rule(
     name="crowded",
     sites="local_env",
@@ -301,7 +301,7 @@ occupation values, the model needs `site_species` to translate each selected
 site and occupation value into a species label.
 
 ```python
-model = LocalBarrierModel(
+model = RuleBarrierModel(
     default_barrier=300.0,
     site_species={
         1: {0: "P", 1: "Si"},
@@ -364,7 +364,7 @@ model.add_species_count_rule(
 Example: combine species rules with a fallback:
 
 ```python
-model = LocalBarrierModel(
+model = RuleBarrierModel(
     default_barrier=300.0,
     site_species=site_species,
 )
@@ -440,9 +440,9 @@ Use `exact` rules when a specific event and exact local occupation pattern has
 a known barrier.
 
 ```python
-from kmcpy.models import LocalBarrierModel
+from kmcpy.models import RuleBarrierModel
 
-model = LocalBarrierModel.from_exact_entries(
+model = RuleBarrierModel.from_exact_entries(
     [
         {
             "mobile_site_indices": [0, 1],
@@ -461,18 +461,18 @@ occupation list corresponds to sites `[0, 1, 2, 3]`.
 You can also capture an exact rule from an event and state snapshot:
 
 ```python
-rule = LocalBarrierModel.entry_from_event_state(
+rule = RuleBarrierModel.entry_from_event_state(
     event=event,
     state=state,
     properties={"barrier": 250.0},
 )
-model = LocalBarrierModel(rules=[rule])
+model = RuleBarrierModel(rules=[rule])
 ```
 
 Example: add exact rules incrementally:
 
 ```python
-model = LocalBarrierModel(default_barrier=300.0)
+model = RuleBarrierModel(default_barrier=300.0)
 model.add_exact_rule(
     name="known_environment_0",
     mobile_site_indices=[0, 1],
@@ -511,7 +511,7 @@ rules = [
     },
 ]
 
-model = LocalBarrierModel(
+model = RuleBarrierModel(
     rules=rules,
     default_barrier=300.0,
     site_species=site_species,
@@ -554,8 +554,8 @@ The saved model file uses:
 
 ```json
 {
-  "@module": "kmcpy.models.local_barrier_model",
-  "@class": "LocalBarrierModel",
+  "@module": "kmcpy.models.rule_barrier_model",
+  "@class": "RuleBarrierModel",
   "default_properties": {"barrier": 300.0},
   "rules": []
 }
@@ -564,9 +564,9 @@ The saved model file uses:
 Load the model directly:
 
 ```python
-from kmcpy.models import LocalBarrierModel
+from kmcpy.models import RuleBarrierModel
 
-model = LocalBarrierModel.from_file("model.json")
+model = RuleBarrierModel.from_file("model.json")
 ```
 
 Or let the generic model loader find the class from the file:

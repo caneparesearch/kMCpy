@@ -35,7 +35,7 @@ def _simulation(supercell, model=None, **settings):
     return kmcpy.Simulation(
         supercell,
         events=kmcpy.HopEvents(**EVENTS),
-        model=model if model is not None else kmcpy.LocalBarrierModel.constant_barrier(300.0),
+        model=model if model is not None else kmcpy.RuleBarrierModel.constant_barrier(300.0),
         occupation=Occupation.random(supercell, {"Na": 0.75}, seed=1),
         **run,
     )

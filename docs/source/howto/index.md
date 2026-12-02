@@ -14,7 +14,7 @@ For the main workflow, start with the [tutorial overview](../tutorial/index.md).
 
 ## Model Customization
 
-- [Use advanced local barrier rules](local_barrier_model.md): define constant,
+- [Use advanced local barrier rules](rule_barrier_model.md): define constant,
   count-based, species-count, wildcard, and exact local-environment barriers.
 - [Choose basis functions](basis_functions.md): understand occupation and
   Chebyshev basis functions for binary and multicomponent sites.

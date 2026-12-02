@@ -5,7 +5,7 @@ import pytest
 
 from kmcpy.event import HopEvent
 from kmcpy.models.base import RateModel
-from kmcpy.models.local_barrier_model import LocalBarrierModel
+from kmcpy.models.rule_barrier_model import RuleBarrierModel
 from kmcpy.simulator.settings import SimulationSettings
 from tests.helpers import make_state
 from kmcpy.units import BOLTZMANN_CONSTANT_MEV_PER_K
@@ -18,7 +18,7 @@ def event():
 
 @pytest.mark.unit
 def test_local_barrier_constant_barrier(event):
-    model = LocalBarrierModel.constant_barrier(300.0)
+    model = RuleBarrierModel.constant_barrier(300.0)
     state = make_state([0, 1, 1, 0])
 
     assert model.rule_value(state=state, event=event) == 300.0
@@ -35,7 +35,7 @@ def test_local_barrier_constant_barrier(event):
 
 @pytest.mark.unit
 def test_local_barrier_probability_uses_precomputed_hop_state_codes(event):
-    model = LocalBarrierModel.constant_barrier(300.0)
+    model = RuleBarrierModel.constant_barrier(300.0)
     event.hop_state_codes = (2, 1, 1, 2)
     settings = SimulationSettings(temperature=300.0, kmc_passes=1)
 
@@ -56,7 +56,7 @@ def test_local_barrier_probability_uses_precomputed_hop_state_codes(event):
 
 @pytest.mark.unit
 def test_local_barrier_state_count_rule_matches_local_environment():
-    model = LocalBarrierModel(default_barrier=300.0)
+    model = RuleBarrierModel(default_barrier=300.0)
     model.add_state_count_rule(
         name="crowded",
         sites="local_env",
@@ -72,7 +72,7 @@ def test_local_barrier_state_count_rule_matches_local_environment():
 
 @pytest.mark.unit
 def test_local_barrier_state_count_rule_accepts_multicomponent_state_indices():
-    model = LocalBarrierModel(default_barrier=300.0)
+    model = RuleBarrierModel(default_barrier=300.0)
     model.add_state_count_rule(
         name="state_two_rich",
         sites="local_env",
@@ -88,7 +88,7 @@ def test_local_barrier_state_count_rule_accepts_multicomponent_state_indices():
 
 @pytest.mark.unit
 def test_local_barrier_species_count_rule_matches_species_threshold():
-    model = LocalBarrierModel(
+    model = RuleBarrierModel(
         default_barrier=300.0,
         site_species={
             1: {0: "P", 1: "Si"},
@@ -112,7 +112,7 @@ def test_local_barrier_species_count_rule_matches_species_threshold():
 
 @pytest.mark.unit
 def test_local_barrier_species_count_rule_accepts_multicomponent_state_indices():
-    model = LocalBarrierModel(
+    model = RuleBarrierModel(
         default_barrier=300.0,
         site_species={
             1: {1: "Vacancy"},
@@ -135,7 +135,7 @@ def test_local_barrier_species_count_rule_accepts_multicomponent_state_indices()
 
 @pytest.mark.unit
 def test_local_barrier_pattern_rule_supports_wildcards(event):
-    model = LocalBarrierModel(default_barrier=300.0)
+    model = RuleBarrierModel(default_barrier=300.0)
     model.add_pattern_rule(
         name="pattern",
         sites="canonical",
@@ -149,7 +149,7 @@ def test_local_barrier_pattern_rule_supports_wildcards(event):
 
 @pytest.mark.unit
 def test_local_barrier_pattern_rule_accepts_multicomponent_state_indices(event):
-    model = LocalBarrierModel(default_barrier=300.0)
+    model = RuleBarrierModel(default_barrier=300.0)
     model.add_pattern_rule(
         name="multistate_pattern",
         sites="canonical",
@@ -164,12 +164,12 @@ def test_local_barrier_pattern_rule_accepts_multicomponent_state_indices(event):
 @pytest.mark.unit
 def test_local_barrier_exact_rule_from_event_state(event):
     state = make_state([0, 1, 1, 0])
-    exact_rule = LocalBarrierModel.entry_from_event_state(
+    exact_rule = RuleBarrierModel.entry_from_event_state(
         event=event,
         state=state,
         properties={"barrier": 260.0},
     )
-    model = LocalBarrierModel(rules=[exact_rule])
+    model = RuleBarrierModel(rules=[exact_rule])
 
     assert model.rule_value(state=state, event=event) == 260.0
 
@@ -190,7 +190,7 @@ def test_local_barrier_exact_rule_accepts_multicomponent_state_indices(event):
             "properties": {"barrier": 265.0},
         }
     ]
-    model = LocalBarrierModel.from_exact_entries(entries)
+    model = RuleBarrierModel.from_exact_entries(entries)
     state = make_state([2, 1, 3, 0])
 
     assert model.rule_value(state=state, event=event) == 265.0
@@ -206,7 +206,7 @@ def test_local_barrier_from_exact_entries_matches_payload():
             "properties": {"barrier": 250.0},
         }
     ]
-    model = LocalBarrierModel.from_exact_entries(entries)
+    model = RuleBarrierModel.from_exact_entries(entries)
     state = make_state([1, 0, 1, 0])
     event = HopEvent(mobile_site_indices=(0, 1), local_site_indices=(1, 2, 3))
 
@@ -215,20 +215,20 @@ def test_local_barrier_from_exact_entries_matches_payload():
 
 @pytest.mark.unit
 def test_local_barrier_model_file_roundtrip_and_dispatch(tmp_path: Path):
-    model = LocalBarrierModel.constant_barrier(275.0)
+    model = RuleBarrierModel.constant_barrier(275.0)
     model_file = tmp_path / "local_barrier.json"
     model.to(str(model_file))
 
-    loaded = LocalBarrierModel.from_file(str(model_file))
+    loaded = RuleBarrierModel.from_file(str(model_file))
     assert loaded.default_properties["barrier"] == 275.0
 
     dispatched = RateModel.load(model_file)
-    assert isinstance(dispatched, LocalBarrierModel)
+    assert isinstance(dispatched, RuleBarrierModel)
 
 
 @pytest.mark.unit
 def test_local_barrier_rules_see_reassigned_event_indices():
-    model = LocalBarrierModel(default_barrier=300.0)
+    model = RuleBarrierModel(default_barrier=300.0)
     model.add_state_count_rule(
         name="crowded", sites="local_env", state="occupied", min_count=2, barrier=450.0
     )

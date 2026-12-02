@@ -1,4 +1,4 @@
-"""Fitting a CompositeLCEModel to NEB entries (NEBEntry -> build -> fit)."""
+"""Fitting a LCEBarrierModel to NEB entries (NEBEntry -> build -> fit)."""
 
 from pathlib import Path
 
@@ -8,7 +8,7 @@ from pymatgen.core import Lattice, Structure
 
 import kmcpy
 from kmcpy.simulator.engine import KMCEngine
-from kmcpy import CompositeLCEModel, NEBEntry
+from kmcpy import LCEBarrierModel, NEBEntry
 from kmcpy.models.local_cluster_expansion import LocalClusterExpansion
 from kmcpy.structure.state import SimulationState
 from kmcpy.structure import LocalEnvironmentEnumerator, LocalLatticeStructure, Occupation
@@ -46,7 +46,7 @@ def entries(pairs):
 
 @pytest.fixture(scope="module")
 def model(lattice):
-    return CompositeLCEModel.build(lattice, site="Na1", cutoff=4.0)
+    return LCEBarrierModel.build(lattice, site="Na1", cutoff=4.0)
 
 
 def two_atom_entry(**kwargs):
@@ -248,18 +248,18 @@ def test_entry_of_another_hop_type_is_rejected(model, pairs):
 @pytest.mark.integration
 def test_auto_and_manual_fit(model, entries, tmp_path):
     report = model.fit(entries)
-    assert set(report.parts) == {"kra", "site"}
+    assert set(report.parts) == {"kra", "delta_e"}
     assert report.parts["kra"].alpha_from_cv and len(report.parts["kra"].names) == len(entries)
     assert "RMSE" in str(report)
     assert list(report.table().index) == [entry.name for entry in entries]
 
     report = model.fit(
         entries,
-        alpha={"kra": 0.01, "site": 0.1},
-        weights={"kra": {"neb/002": 0.2}, "site": lambda entry: 2.0},
+        alpha={"kra": 0.01, "delta_e": 0.1},
+        weights={"kra": {"neb/002": 0.2}, "delta_e": lambda entry: 2.0},
         exclude=["neb/005"],
     )
-    kra, site = report.parts["kra"], report.parts["site"]
+    kra, site = report.parts["kra"], report.parts["delta_e"]
     assert (kra.alpha, site.alpha) == (0.01, 0.1) and not kra.alpha_from_cv
     assert "neb/005" not in kra.names and report.excluded == ["neb/005"]
     assert kra.weights[kra.names.index("neb/002")] == 0.2 and set(site.weights) == {2.0}
@@ -272,7 +272,7 @@ def test_auto_and_manual_fit(model, entries, tmp_path):
     np.testing.assert_allclose(model.kra_model.keci, reference.keci)
 
     # Site targets follow the model's hop direction.
-    directions = [model.site_model.match_neb_entry(entry)[1] for entry in used]
+    directions = [model.delta_e_model.match_neb_entry(entry)[1] for entry in used]
     np.testing.assert_allclose(site.targets, [d * entry.delta_e for d, entry in zip(directions, used)])
 
     # model.json keeps the entries and the report; a loaded model can be refitted.
@@ -301,7 +301,7 @@ def test_fitted_model_matches_kmc_evaluation(lattice, model, entries):
     supercell = lattice.make_supercell((2, 2, 1), in_place=False)
     events = kmcpy.HopEvents(**NASICON_EVENTS).generate(supercell)
     order = supercell.active_site_order
-    for part in (model.kra_model, model.site_model):
+    for part in (model.kra_model, model.delta_e_model):
         part.initialize_state(state=SimulationState(Occupation(supercell, [0] * order.active_site_count)), event_library=events)
     allowed = order.allowed_species_by_active_site
     positions = order.active_structure()
@@ -317,7 +317,7 @@ def test_fitted_model_matches_kmc_evaluation(lattice, model, entries):
         state = SimulationState(Occupation(supercell, occupations))
         for entry, expected_direction in ((NEBEntry(initial, final, [0, 0.3, 0]), 1),
                                           (NEBEntry(final, initial, [0, 0.3, 0]), -1)):
-            for part in (model.kra_model, model.site_model):
+            for part in (model.kra_model, model.delta_e_model):
                 states, direction = part.match_neb_entry(entry)
                 assert direction == expected_direction
                 value = float(np.dot(part.keci, part.correlations(states)) + part.empty_cluster)
@@ -336,7 +336,7 @@ def test_built_model_runs_kmc_and_rejects_other_environments(lattice, model, ent
     assert results.tracer_diffusivity > 0
 
     # The center site counted in the environment: 13 local sites vs 12 per event.
-    with_center = CompositeLCEModel.build(lattice, site="Na1", cutoff=4.0, site_energy=False,
+    with_center = LCEBarrierModel.build(lattice, site="Na1", cutoff=4.0, delta_e=False,
                                           local_site_order="kmcpy_default")
     with_center.fit(entries, alpha=0.01)
     with pytest.raises(ValueError, match="has 12 local sites but the model"):
@@ -355,7 +355,7 @@ def test_neb_reading_checks_fixed_atoms_to_place_the_environment():
         "P2_1/c", Lattice.monoclinic(4.0, 4.5, 5.0, 100), ["Li", "O"], [[0.1, 0.2, 0.3], [0.35, 0.6, 0.1]]
     )
     lattice = kmcpy.LatticeStructure(crystal, {"Li": ["Li", "X"]})
-    model = CompositeLCEModel.build(lattice, site="Li", cutoff=3.5, cluster_cutoffs={2: 3.5, 3: 3.5})
+    model = LCEBarrierModel.build(lattice, site="Li", cutoff=3.5, cluster_cutoffs={2: 3.5, 3: 3.5})
     kra = model.kra_model
     assert set(map(tuple, kra.local_allowed_species)) == {("Li", "X")} and set(kra.fixed_species) == {"O"}
     restored = LocalClusterSpace.from_dict(kra.cluster_space.as_dict())
@@ -393,7 +393,7 @@ def test_site_centered_endpoint_pairs_do_not_vary_the_hop_sites():
     cubic = Structure(Lattice.cubic(3.0), ["Li"], [[0, 0, 0]])
     cubic.make_supercell(3)
     cell = kmcpy.LatticeStructure(cubic, {"Li": ["Li", "X"]})
-    model = CompositeLCEModel.build(cell, site=None, cutoff=3.1, cluster_cutoffs={2: 3.1})
+    model = LCEBarrierModel.build(cell, site=None, cutoff=3.1, cluster_cutoffs={2: 3.1})
 
     pairs = model.endpoint_pairs(cell, max_results=200)
 
@@ -453,7 +453,7 @@ def test_cluster_space_is_shared_and_separate_from_coefficients(lattice, model):
     from kmcpy.models import LocalClusterSpace
 
     # build() makes one space for both parts when they use the same clusters.
-    assert model.kra_model.cluster_space is model.site_model.cluster_space
+    assert model.kra_model.cluster_space is model.delta_e_model.cluster_space
     space = model.kra_model.cluster_space
     assert str(space) == "LocalClusterSpace: 12 local sites, 19 cluster functions, centered on Na1"
 
@@ -465,9 +465,9 @@ def test_cluster_space_is_shared_and_separate_from_coefficients(lattice, model):
     assert LocalClusterSpace.from_dict(standalone.as_dict()).get_orbit_fingerprints() == space.get_orbit_fingerprints()
 
     # Different cluster sizes per part give two spaces.
-    split = CompositeLCEModel.build(lattice, site="Na1", cluster_cutoffs={"kra": {2: 6.0, 3: 6.0}, "site": {2: 6.0}})
-    assert split.kra_model.cluster_space is not split.site_model.cluster_space
-    assert split.site_model.cluster_space.n_functions < split.kra_model.cluster_space.n_functions
+    split = LCEBarrierModel.build(lattice, site="Na1", cluster_cutoffs={"kra": {2: 6.0, 3: 6.0}, "delta_e": {2: 6.0}})
+    assert split.kra_model.cluster_space is not split.delta_e_model.cluster_space
+    assert split.delta_e_model.cluster_space.n_functions < split.kra_model.cluster_space.n_functions
 
 
 @pytest.mark.unit
@@ -482,7 +482,7 @@ def test_hop_events_take_a_site(lattice):
         lambda: lattice.site_index("Na9"),
         lambda: hop_target_labels(lattice, "Na9", 4.0),
         lambda: LocalLatticeStructure.from_hop(lattice, ("Na9", "Na2"), 4.0),
-        lambda: CompositeLCEModel.build(lattice, site="Na9", cutoff=4.0),
+        lambda: LCEBarrierModel.build(lattice, site="Na9", cutoff=4.0),
     ):
         with pytest.raises(ValueError, match=r"No site labelled 'Na9'; labels: \[.*'Na1'"):
             lookup()

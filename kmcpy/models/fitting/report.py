@@ -8,9 +8,13 @@ from typing import Any, Mapping
 import numpy as np
 
 
+# Part names before 0.5.
+RENAMED_PARTS = {"site": "delta_e"}
+
+
 @dataclass
 class PartFit:
-    """Fit of one model part (``"kra"`` or ``"site"``) to NEB entries."""
+    """Fit of one model part (``"kra"`` or ``"delta_e"``) to NEB entries."""
 
     part: str
     target: str
@@ -47,12 +51,14 @@ class PartFit:
 
     @classmethod
     def from_dict(cls, d: Mapping[str, Any]) -> "PartFit":
-        return cls(**{key: d[key] for key in cls.__dataclass_fields__})
+        fields = {key: d[key] for key in cls.__dataclass_fields__}
+        fields["part"] = RENAMED_PARTS.get(fields["part"], fields["part"])
+        return cls(**fields)
 
 
 @dataclass
 class FitReport:
-    """Result of ``CompositeLCEModel.fit``: one ``PartFit`` per fitted part.
+    """Result of ``LCEBarrierModel.fit``: one ``PartFit`` per fitted part.
 
     ``print(report)`` gives the errors and worst entries, ``table`` the
     per-entry values, and ``plot`` parity plots. Energies are in meV.
@@ -106,6 +112,8 @@ class FitReport:
     @classmethod
     def from_dict(cls, d: Mapping[str, Any]) -> "FitReport":
         return cls(
-            parts={name: PartFit.from_dict(part) for name, part in d["parts"].items()},
+            parts={
+                RENAMED_PARTS.get(name, name): PartFit.from_dict(part) for name, part in d["parts"].items()
+            },
             excluded=list(d.get("excluded", [])),
         )

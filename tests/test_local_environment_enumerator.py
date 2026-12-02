@@ -236,7 +236,7 @@ def _cubic_li_pairs(**options):
     cubic = Structure(Lattice.cubic(3.0), ["Li"], [[0, 0, 0]])
     cubic.make_supercell(3)
     cell = kmcpy.LatticeStructure(cubic, {"Li": ["Li", "X"]})
-    model = kmcpy.CompositeLCEModel.build(cell, site=None, cutoff=3.1, cluster_cutoffs={2: 3.1})
+    model = kmcpy.LCEBarrierModel.build(cell, site=None, cutoff=3.1, cluster_cutoffs={2: 3.1})
     return model.endpoint_pairs(cell, max_results=200, **options)
 
 

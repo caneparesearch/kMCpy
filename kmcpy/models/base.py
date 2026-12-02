@@ -53,11 +53,11 @@ def require_model_file_payload(payload):
     return payload
 
 
-def require_model_type(payload, model_type: str):
-    """Validate that a serialized model envelope declares the expected type."""
+def require_model_type(payload, model_type: str, legacy_types: tuple[str, ...] = ()):
+    """Validate that a serialized model envelope declares the expected type (or an older name of it)."""
     data = require_model_file_payload(payload)
     observed = data.get("model_type")
-    if observed != model_type:
+    if observed != model_type and observed not in legacy_types:
         raise ValueError(f"Expected model_type '{model_type}', got '{observed}'")
     return data
 
@@ -90,6 +90,8 @@ class Model(MSONable, ABC):
         name (str, optional): Name of the model instance.
     """
     MODEL_TYPE: str | None = None
+    #: Older names of ``MODEL_TYPE`` (also older payload keys); files with them still load.
+    LEGACY_MODEL_TYPES: tuple[str, ...] = ()
     PAYLOAD_KEY: str | None = None
 
     def __init__(self, *args, **kwargs):
@@ -128,7 +130,7 @@ class Model(MSONable, ABC):
         The class is taken from the file: the ``model_type`` of a
         ``kmcpy.model_file`` envelope, or the ``@module``/``@class`` of a
         payload written by ``to``. ``model_type`` (default
-        ``"composite_lce"``) is only used for files that carry neither.
+        ``"lce_barrier"``) is only used for files that carry neither.
         """
         payload = loadfn(model_file, cls=None)
         if isinstance(payload, dict) and "filetype" in payload:
@@ -145,7 +147,7 @@ class Model(MSONable, ABC):
                     f"{payload['@class']}' does not provide from_file()."
                 )
             return model_class.from_file(model_file)
-        return model_class_for_type(model_type or "composite_lce").from_file(model_file)
+        return model_class_for_type(model_type or "lce_barrier").from_file(model_file)
 
     def __str__(self):
         """Return a compact string representation."""
@@ -200,15 +202,18 @@ class Model(MSONable, ABC):
         """
         if not isinstance(data, dict) or cls.MODEL_TYPE is None:
             return data
+        types = (cls.MODEL_TYPE, *cls.LEGACY_MODEL_TYPES)
+        key = cls.PAYLOAD_KEY
+        if key is not None and key not in data:
+            # A file from before a rename keeps its payload under the old key.
+            key = next((name for name in cls.LEGACY_MODEL_TYPES if name in data), key)
         if "filetype" in data:
-            require_model_type(data, cls.MODEL_TYPE)
-        elif data.get("model_type") != cls.MODEL_TYPE or (
-            cls.PAYLOAD_KEY is not None and cls.PAYLOAD_KEY not in data
-        ):
+            require_model_type(data, cls.MODEL_TYPE, cls.LEGACY_MODEL_TYPES)
+        elif data.get("model_type") not in types or (key is not None and key not in data):
             return data
-        if cls.PAYLOAD_KEY is None:
+        if key is None:
             return data
-        payload = data.get(cls.PAYLOAD_KEY)
+        payload = data.get(key)
         if not isinstance(payload, dict):
             raise ValueError(
                 f"{cls.__name__} model file is missing object key '{cls.PAYLOAD_KEY}'"
