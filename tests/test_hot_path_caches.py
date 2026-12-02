@@ -252,7 +252,7 @@ def test_batched_composite_rates_match_scalar_rates_exactly(with_site_model):
     delta_e_model = _lce([4.0, 9.0, -2.0], 1.5, target="delta_e") if with_site_model else None
     model = _initialized_composite(delta_e_model, state)
 
-    assert model._batch_evaluator is not None
+    assert model._batch_rates is not None
     batched = _batched_rates(model, BATCH_EVENTS, state)
     scalar = _scalar_rates(model, BATCH_EVENTS, state)
 
@@ -303,7 +303,7 @@ def test_batched_composite_rates_fall_back_for_custom_submodels():
     delta_e_model.empty_cluster = 0.0
     model = _initialized_composite(delta_e_model, state)
 
-    assert model._batch_evaluator is None
+    assert model._batch_rates is None
     np.testing.assert_array_equal(
         _batched_rates(model, BATCH_EVENTS, state),
         _scalar_rates(model, BATCH_EVENTS, state),
@@ -350,7 +350,7 @@ def test_batched_rates_match_scalar_rates_for_nasicon_model():
     )
     kmc.run()
 
-    assert kmc.model._batch_evaluator is not None
+    assert kmc.model._batch_rates is not None
     events = kmc.event_lib.events
     state = kmc.state
     scalar = np.array(
@@ -470,7 +470,7 @@ def test_stored_rates_reset_when_parameters_or_conditions_change():
         np.testing.assert_array_equal(batched, scalar)
 
     check(RUNTIME_CONFIG)
-    rate_table = model._batch_evaluator._inputs_key[2][-3]
+    rate_table = model._batch_rates._inputs_key[2][-3]
     assert np.isfinite(rate_table).any()  # rates were stored
     check(RUNTIME_CONFIG)  # served from the table
 

@@ -8,23 +8,22 @@ Author: Zeyu Deng
 """
 
 import logging
+from dataclasses import dataclass
 from datetime import datetime
 from typing import Any, Callable, Mapping, Optional, Sequence, TYPE_CHECKING
 import numpy as np
 
 from kmcpy.models.base import BarrierModel, CompiledRates, Model, PropertyModel, MODEL_FILETYPE, require_model_type
 from kmcpy.models.registry import model_class_for_payload
-from kmcpy.models.lce_kernels import LCEKernelInputs, lce_barrier_rates
+from kmcpy.models.lce_batch_rates import LCEBatchRates
 from kmcpy.models.local_cluster_expansion import LocalClusterExpansion
 from kmcpy.models.local_cluster_space import LocalClusterSpace, center_site_index, cluster_cutoff_list
 from kmcpy.models.fitting.report import FitReport
 from kmcpy.event import Event
 from kmcpy.event.generators import hop_target_labels
-from kmcpy.event.hop import DEFAULT_HOP_STATE_CODES
 from kmcpy.structure.local_lattice_structure import LocalLatticeStructure
 from kmcpy.structure.species import species_label
 from kmcpy.structure.state import SimulationState
-from kmcpy.units import BOLTZMANN_CONSTANT_MEV_PER_K
 
 if TYPE_CHECKING:
     from kmcpy.simulator.settings import SimulationSettings
@@ -353,20 +352,20 @@ class LCEBarrierModel(BarrierModel):
         ]
 
     def initialize_state(self, *, state: SimulationState, event_library=None, settings=None) -> None:
-        """Initialize both parts, and the batched evaluator when both are plain LCEs."""
+        """Initialize both parts, and the batched rates when both are plain LCEs."""
         for model in (self.kra_model, self.delta_e_model):
             if model is not None:
                 model.initialize_state(state=state, event_library=event_library, settings=settings)
-        self._batch_evaluator = _LCEBatchRateEvaluator.build(self, event_library=event_library, state=state)
+        self._batch_rates = LCEBatchRates.build(self, event_library=event_library, state=state)
 
     def apply_event(self, *, event: Event, state: SimulationState) -> None:
-        """Commit an accepted event to both parts and the batched evaluator."""
+        """Commit an accepted event to both parts and the batched rates."""
         for model in (self.kra_model, self.delta_e_model):
             if model is not None:
                 model.apply_event(event=event, state=state)
-        evaluator = getattr(self, "_batch_evaluator", None)
-        if evaluator is not None:
-            evaluator.apply_event(event, state)
+        batch = getattr(self, "_batch_rates", None)
+        if batch is not None:
+            batch.apply_event(event, state)
 
     def compute_barriers(self, *, events, event_indices, settings, state: SimulationState) -> np.ndarray:
         """Barriers ``E_KRA + Delta E / 2`` in meV of events that can happen from ``state``."""
@@ -389,17 +388,17 @@ class LCEBarrierModel(BarrierModel):
         evaluated in one compiled call, which gives the same values as the
         Arrhenius step on ``compute_barriers``.
         """
-        evaluator = getattr(self, "_batch_evaluator", None)
-        if evaluator is not None and evaluator.can_evaluate(self, events, state):
-            return evaluator.compute(event_indices=event_indices, settings=settings, state=state)
+        batch = getattr(self, "_batch_rates", None)
+        if batch is not None and batch.can_evaluate(self, events, state):
+            return batch.compute(event_indices=event_indices, settings=settings, state=state)
         return super().compute_rates(events=events, event_indices=event_indices, settings=settings, state=state)
 
     def compiled_rates(self, *, events, settings, state) -> CompiledRates | None:
         """The batched rate kernel, when ``compute_rates`` uses it (see ``RateModel``)."""
-        evaluator = getattr(self, "_batch_evaluator", None)
+        batch = getattr(self, "_batch_rates", None)
         if (
-            evaluator is None
-            or not evaluator.can_evaluate(self, events, state)
+            batch is None
+            or not batch.can_evaluate(self, events, state)
             or type(self).compute_rates is not LCEBarrierModel.compute_rates
             or type(self).apply_event is not LCEBarrierModel.apply_event
             or any(
@@ -409,7 +408,7 @@ class LCEBarrierModel(BarrierModel):
             )
         ):
             return None
-        return evaluator.compiled_rates(settings, state)
+        return batch.compiled_rates(settings, state)
 
     def __repr__(self):
         return f"LCEBarrierModel(delta_e_model={self.delta_e_model}, kra_model={self.kra_model})"
@@ -424,18 +423,10 @@ class LCEBarrierModel(BarrierModel):
             "@class": self.__class__.__name__,
             "filetype": MODEL_FILETYPE,
             "model_type": self.MODEL_TYPE,
-            "kra": self._submodel_as_dict(
-                self.kra_model,
-                fit_metadata=self.kra_fit_metadata,
-                label="kra",
-            ),
+            "kra": PartPayload.from_model(self.kra_model, self.kra_fit_metadata, "kra").as_dict(),
         }
         if self.delta_e_model is not None:
-            data["delta_e"] = self._delta_e_model_as_dict(
-                self.delta_e_model,
-                fit_metadata=self.delta_e_fit_metadata,
-                label="delta_e",
-            )
+            data["delta_e"] = PartPayload.from_model(self.delta_e_model, self.delta_e_fit_metadata, "delta_e").as_dict()
         if self.environment is not None:
             data["environment"] = dict(self.environment)
         if self.entries:
@@ -446,94 +437,6 @@ class LCEBarrierModel(BarrierModel):
         self._validate_dict(data)
         return data
 
-    @staticmethod
-    def _parameter_payload(model: LocalClusterExpansion, label: str) -> dict:
-        """Extract fitted parameters from one LCE submodel."""
-        if getattr(model, "keci", None) is None or getattr(model, "empty_cluster", None) is None:
-            raise ValueError(
-                f"Cannot serialize '{label}' model: missing fitted parameters "
-                "(expected attributes 'keci' and 'empty_cluster')."
-            )
-        parameters = {
-            "keci": model.keci,
-            "empty_cluster": model.empty_cluster,
-            "orbit_fingerprints": model.get_orbit_fingerprints(),
-        }
-        if getattr(model, "local_environment_hash", None) is not None:
-            parameters["local_environment_hash"] = model.local_environment_hash
-        return parameters
-
-    @classmethod
-    def _submodel_as_dict(
-        cls,
-        model: LocalClusterExpansion,
-        fit_metadata: dict[str, Any],
-        label: str,
-    ) -> dict[str, Any]:
-        return {
-            "lce": model.as_dict(),
-            "parameters": cls._parameter_payload(model, label),
-            "fit_metadata": fit_metadata,
-        }
-
-    @classmethod
-    def _delta_e_model_as_dict(
-        cls,
-        model: Any,
-        fit_metadata: dict[str, Any],
-        label: str,
-    ) -> dict[str, Any]:
-        if isinstance(model, LocalClusterExpansion):
-            return cls._submodel_as_dict(
-                model,
-                fit_metadata=fit_metadata,
-                label=label,
-            )
-        if not callable(getattr(model, "as_dict", None)):
-            raise ValueError(
-                f"Cannot serialize '{label}' model: missing as_dict()."
-            )
-        return {
-            "model_type": getattr(model, "MODEL_TYPE", None),
-            "model": model.as_dict(),
-            "fit_metadata": fit_metadata,
-            "delta_convention": "after_minus_before",
-            "units": "meV",
-        }
-
-    @staticmethod
-    def _validate_submodel_payload(name: str, data: dict[str, Any]) -> None:
-        if not isinstance(data, dict):
-            raise ValueError(f"LCE barrier submodel '{name}' must be an object")
-        if "lce" not in data or not isinstance(data["lce"], dict):
-            raise ValueError(
-                f"LCE barrier submodel '{name}' must contain object key 'lce'"
-            )
-
-        parameters = data.get("parameters")
-        if not isinstance(parameters, dict):
-            raise ValueError(
-                f"LCE barrier submodel '{name}' must contain object key "
-                "'parameters'"
-            )
-        if "keci" not in parameters or "empty_cluster" not in parameters:
-            raise ValueError(
-                f"LCE barrier submodel '{name}.parameters' must contain "
-                "keys 'keci' and 'empty_cluster'"
-            )
-
-    @staticmethod
-    def _validate_delta_e_model_payload(data: dict[str, Any]) -> None:
-        if not isinstance(data, dict):
-            raise ValueError("LCE barrier submodel 'delta_e' must be an object")
-        if "lce" in data:
-            LCEBarrierModel._validate_submodel_payload("delta_e", data)
-            return
-        if "model" not in data or not isinstance(data["model"], dict):
-            raise ValueError(
-                "LCE barrier delta_e model must contain object key 'model'"
-            )
-
     @classmethod
     def _validate_dict(cls, data: dict[str, Any]) -> None:
         """Validate a serialized LCEBarrierModel payload."""
@@ -541,36 +444,27 @@ class LCEBarrierModel(BarrierModel):
         if "kra" not in payload:
             raise ValueError("LCEBarrierModel payload must contain required key 'kra'")
 
-        cls._validate_submodel_payload("kra", payload["kra"])
-        delta_e_data = payload.get(DELTA_E_KEY, payload.get("site"))
+        PartPayload.from_dict(payload["kra"], "kra", lce_only=True)
+        delta_e_data = payload.get(DELTA_E_KEY, payload.get("site"))  # "site" before 0.5
         if delta_e_data is not None:
-            cls._validate_delta_e_model_payload(delta_e_data)
+            PartPayload.from_dict(delta_e_data, "delta_e")
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> "LCEBarrierModel":
         """Create a LCEBarrierModel from a serialized payload."""
         cls._validate_dict(data)
 
-        kra_data = data["kra"]
-        kra_model = LocalClusterExpansion.from_dict(kra_data["lce"])
-        kra_model.set_parameters(kra_data["parameters"])
-
-        delta_e_model = None
-        delta_e_fit_metadata = None
+        kra = PartPayload.from_dict(data["kra"], "kra", lce_only=True)
         delta_e_data = data.get(DELTA_E_KEY, data.get("site"))  # "site" before 0.5
-        if delta_e_data is not None:
-            if "lce" in delta_e_data:
-                delta_e_model = LocalClusterExpansion.from_dict(delta_e_data["lce"])
-                delta_e_model.set_parameters(delta_e_data["parameters"])
-                delta_e_model.target = "delta_e"
-            else:
-                delta_e_model = cls._delta_e_model_from_dict(delta_e_data)
-            delta_e_fit_metadata = delta_e_data.get("fit_metadata")
+        delta_e = None if delta_e_data is None else PartPayload.from_dict(delta_e_data, "delta_e")
+        kra_model = kra.to_model()
+        delta_e_model = None if delta_e is None else delta_e.to_model()
+        delta_e_fit_metadata = None if delta_e is None else delta_e.fit_metadata
 
         model = cls(
             delta_e_model=delta_e_model,
             kra_model=kra_model,
-            kra_fit_metadata=kra_data.get("fit_metadata"),
+            kra_fit_metadata=kra.fit_metadata,
             delta_e_fit_metadata=delta_e_fit_metadata,
         )
         if data.get("environment"):
@@ -583,223 +477,91 @@ class LCEBarrierModel(BarrierModel):
             model.fit_report = FitReport.from_dict(data["fit_report"])
         return model
 
-    @staticmethod
-    def _delta_e_model_from_dict(delta_e_data: dict[str, Any]):
-        payload = delta_e_data["model"]
-        module_path = payload.get("@module")
-        class_name = payload.get("@class")
-        if not module_path or not class_name:
-            raise ValueError(
-                "delta_e model payload must include '@module' and '@class'"
-            )
-        model_cls = model_class_for_payload(payload)
-        if not callable(getattr(model_cls, "from_dict", None)):
-            raise ValueError(
-                f"delta_e model class '{module_path}.{class_name}' "
-                "must provide from_dict()."
-            )
-        model = model_cls.from_dict(payload)
-        if not isinstance(model, PropertyModel):
-            raise TypeError(f"delta_e model '{module_path}.{class_name}' must be a PropertyModel.")
-        return model
 
-def _uses_default_lce_evaluation(model) -> bool:
-    """Return whether ``model`` evaluates exactly like ``LocalClusterExpansion.predict``."""
-    model_type = type(model)
-    return (
-        isinstance(model, LocalClusterExpansion)
-        and model_type.predict is LocalClusterExpansion.predict
-        and model.cluster_space is not None
-        and type(model.cluster_space).fill_correlations is LocalClusterSpace.fill_correlations
-        and model.has_parameters()
-        and model.cluster_space.cluster_site_indices is not None
-    )
+@dataclass
+class PartPayload:
+    """One serialized part of an ``LCEBarrierModel`` file (``"kra"`` or ``"delta_e"``).
 
-
-# Largest number of environment configurations whose rates are stored (two
-# float64 per configuration, so at most 16 MiB).
-MAX_RATE_TABLE_ROWS = 1 << 20
-
-
-def _kernel_inputs_key(model) -> tuple:
-    """Objects that ``model.kernel_inputs()`` is built from, compared by identity."""
-    space = model.cluster_space
-    return (
-        model.keci,
-        model.empty_cluster,
-        model.parameter_orbit_fingerprints,
-        model.parameter_local_environment_hash,
-        space,
-        space.cluster_site_indices,
-        space.correlation_basis_indices,
-        space.site_basis_values,
-    )
-
-
-class _LCEBatchRateEvaluator:
-    """Batched rate evaluation for an LCEBarrierModel of plain LCE parts.
-
-    It keeps an ``int64`` copy of the active-site occupations, which is updated
-    at the two hop endpoints in ``apply_event`` and fully resynchronized if
-    the ``SimulationState`` object or its step counter changes unexpectedly.
-
-    Rates are also stored per environment configuration and hop direction
-    (see ``lce_barrier_rates``), because a rate depends on nothing else.
-    The stored rates are dropped when the parameters (compared by identity,
-    so assign new ``keci`` arrays rather than editing them in place), the
-    temperature, or the attempt frequency change.
+    An LCE part stores its cluster space (``lce``) and fitted ``parameters``;
+    any other ``PropertyModel`` (only as the ``delta_e`` part) stores its own
+    payload under ``model``. ``from_dict`` validates the payload.
     """
 
-    def __init__(self, kra_model, delta_e_model, events, state):
-        self.kra_model = kra_model
-        self.delta_e_model = delta_e_model
-        self.events = events
-        self.event_count = len(events)
-
-        from_sites = np.empty(self.event_count, dtype=np.int64)
-        to_sites = np.empty(self.event_count, dtype=np.int64)
-        hop_codes = np.empty((self.event_count, 4), dtype=np.int64)
-        env_offsets = np.zeros(self.event_count + 1, dtype=np.int64)
-        env_sites = []
-        for event_index, event in enumerate(events):
-            from_site, to_site = event.mobile_site_indices
-            from_sites[event_index] = int(from_site)
-            to_sites[event_index] = int(to_site)
-            hop_codes[event_index] = getattr(
-                event, "hop_state_codes", DEFAULT_HOP_STATE_CODES
-            )
-            env_sites.extend(int(site) for site in event.local_site_indices)
-            env_offsets[event_index + 1] = len(env_sites)
-        self.from_sites = from_sites
-        self.to_sites = to_sites
-        self.hop_codes = hop_codes
-        self.env_offsets = env_offsets
-        self.env_sites = np.asarray(env_sites, dtype=np.int64)
-        env_lengths = np.diff(env_offsets)
-        self.env_length = (
-            int(env_lengths[0])
-            if len(env_lengths) and np.all(env_lengths == env_lengths[0])
-            else None
-        )
-        self._inputs_key = None
-        self._sync_occupations(state)
+    part: str
+    fit_metadata: dict[str, Any] | None = None
+    lce: dict[str, Any] | None = None
+    parameters: dict[str, Any] | None = None
+    model: dict[str, Any] | None = None
+    model_type: str | None = None
 
     @classmethod
-    def build(cls, model, *, event_library, state):
-        """Return an evaluator, or ``None`` when the model/events are not eligible."""
-        if event_library is None or state is None:
-            return None
-        if not _uses_default_lce_evaluation(model.kra_model):
-            return None
-        if model.delta_e_model is not None and not _uses_default_lce_evaluation(
-            model.delta_e_model
-        ):
-            return None
-        events = getattr(event_library, "events", event_library)
-        try:
-            if any(len(event.mobile_site_indices) != 2 for event in events):
-                return None
-            return cls(model.kra_model, model.delta_e_model, events, state)
-        except (TypeError, ValueError):
-            return None
+    def from_model(cls, model, fit_metadata, part: str) -> "PartPayload":
+        if isinstance(model, LocalClusterExpansion):
+            if model.keci is None or model.empty_cluster is None:
+                raise ValueError(
+                    f"Cannot serialize '{part}' model: missing fitted parameters "
+                    "(expected attributes 'keci' and 'empty_cluster')."
+                )
+            parameters = {
+                "keci": model.keci,
+                "empty_cluster": model.empty_cluster,
+                "orbit_fingerprints": model.get_orbit_fingerprints(),
+            }
+            if model.local_environment_hash is not None:
+                parameters["local_environment_hash"] = model.local_environment_hash
+            return cls(part, fit_metadata, lce=model.as_dict(), parameters=parameters)
+        if not callable(getattr(model, "as_dict", None)):
+            raise ValueError(f"Cannot serialize '{part}' model: missing as_dict().")
+        return cls(part, fit_metadata, model=model.as_dict(), model_type=getattr(model, "MODEL_TYPE", None))
 
-    def _sync_occupations(self, state) -> None:
-        self.state = state
-        self.occupations = np.asarray(state.occupations, dtype=np.int64).copy()
-        self.state_step = state.step
-        # Events only swap occupations, so the range of values stays the
-        # same until the occupations are replaced.
-        if len(self.occupations):
-            code_min = int(self.occupations.min())
-            code_base = int(self.occupations.max()) - code_min + 1
-        else:
-            code_min, code_base = 0, 1
-        if (code_min, code_base) != getattr(self, "_code_range", None):
-            self._code_range = (code_min, code_base)
-            self._inputs_key = None  # start a new rate table
+    def as_dict(self) -> dict[str, Any]:
+        if self.lce is not None:
+            return {"lce": self.lce, "parameters": self.parameters, "fit_metadata": self.fit_metadata}
+        return {
+            "model_type": self.model_type,
+            "model": self.model,
+            "fit_metadata": self.fit_metadata,
+            "delta_convention": "after_minus_before",
+            "units": "meV",
+        }
 
-    def can_evaluate(self, model, events, state) -> bool:
-        return (
-            events is self.events
-            and len(events) == self.event_count
-            and model.kra_model is self.kra_model
-            and model.delta_e_model is self.delta_e_model
-            and state is not None
-        )
+    @classmethod
+    def from_dict(cls, data: dict[str, Any], part: str, lce_only: bool = False) -> "PartPayload":
+        if not isinstance(data, dict):
+            raise ValueError(f"LCE barrier submodel '{part}' must be an object")
+        if "lce" in data or lce_only:
+            if not isinstance(data.get("lce"), dict):
+                raise ValueError(f"LCE barrier submodel '{part}' must contain object key 'lce'")
+            parameters = data.get("parameters")
+            if not isinstance(parameters, dict):
+                raise ValueError(f"LCE barrier submodel '{part}' must contain object key 'parameters'")
+            if "keci" not in parameters or "empty_cluster" not in parameters:
+                raise ValueError(
+                    f"LCE barrier submodel '{part}.parameters' must contain keys 'keci' and 'empty_cluster'"
+                )
+            return cls(part, data.get("fit_metadata"), lce=data["lce"], parameters=parameters)
+        if not isinstance(data.get("model"), dict):
+            raise ValueError(f"LCE barrier {part} model must contain object key 'model'")
+        payload = data["model"]
+        if not payload.get("@module") or not payload.get("@class"):
+            raise ValueError(f"{part} model payload must include '@module' and '@class'")
+        return cls(part, data.get("fit_metadata"), model=payload, model_type=data.get("model_type"))
 
-    def apply_event(self, event, state) -> None:
-        if state is not self.state:
-            self._sync_occupations(state)
-            return
-        occupations = state.occupations
-        for site in event.mobile_site_indices:
-            self.occupations[site] = occupations[site]
-        self.state_step = state.step
-
-    def _kernel_arguments(self, settings) -> tuple:
-        """Model and settings arguments of ``lce_barrier_rates``, rebuilt when they change."""
-        attempt_frequency = float(settings.attempt_frequency)
-        temperature = settings.temperature
-        objects = _kernel_inputs_key(self.kra_model) + (
-            () if self.delta_e_model is None else _kernel_inputs_key(self.delta_e_model)
-        )
-        runtime = (attempt_frequency, temperature)
-        cached = self._inputs_key
-        if (
-            cached is not None
-            and cached[1] == runtime
-            and len(cached[0]) == len(objects)
-            and all(old is new for old, new in zip(cached[0], objects))
-        ):
-            return cached[2]
-
-        site_inputs = (
-            self.delta_e_model.kernel_inputs()
-            if self.delta_e_model is not None
-            else LCEKernelInputs.empty()
-        )
-        code_min, code_base = self._code_range
-        rows = None
-        if self.env_length is not None and code_base ** self.env_length <= MAX_RATE_TABLE_ROWS:
-            rows = code_base ** self.env_length
-        rate_table = np.full((rows or 0, 2), np.nan)
-        arguments = (
-            *self.kra_model.kernel_inputs(),
-            self.delta_e_model is not None,
-            *site_inputs,
-            attempt_frequency,
-            float(BOLTZMANN_CONSTANT_MEV_PER_K * temperature),
-            rate_table,
-            np.int64(code_min),
-            np.int64(code_base),
-        )
-        # Compared by identity, so the key keeps these objects alive.
-        self._inputs_key = (objects, runtime, arguments)
-        return arguments
-
-    def compiled_rates(self, settings, state) -> CompiledRates:
-        if state is not self.state or state.step != self.state_step:
-            self._sync_occupations(state)
-        arguments = (
-            self.from_sites,
-            self.to_sites,
-            self.hop_codes,
-            self.env_offsets,
-            self.env_sites,
-            *self._kernel_arguments(settings),
-        )
-        return CompiledRates(lce_barrier_rates, arguments, self.occupations, self._steps_applied)
-
-    def _steps_applied(self, state) -> None:
-        """Compiled steps updated ``self.occupations`` along with ``state``."""
-        self.state = state
-        self.state_step = state.step
-
-    def compute(self, *, event_indices, settings, state) -> np.ndarray:
-        kernel, arguments, occupations, _ = self.compiled_rates(settings, state)
-        rates = np.empty(len(event_indices), dtype=np.float64)
-        kernel(rates, np.asarray(event_indices, dtype=np.int64), occupations, *arguments)
-        return rates
+    def to_model(self):
+        """The part as a model (an LCE part gets ``target=part``)."""
+        if self.lce is not None:
+            model = LocalClusterExpansion.from_dict(self.lce)
+            model.set_parameters(self.parameters)
+            model.target = self.part
+            return model
+        name = f"{self.model['@module']}.{self.model['@class']}"
+        model_cls = model_class_for_payload(self.model)
+        if not callable(getattr(model_cls, "from_dict", None)):
+            raise ValueError(f"{self.part} model class '{name}' must provide from_dict().")
+        model = model_cls.from_dict(self.model)
+        if not isinstance(model, PropertyModel):
+            raise TypeError(f"{self.part} model '{name}' must be a PropertyModel.")
+        return model
 
 
 def _hop_active_sites(lattice_structure, center_label: str, target_labels) -> tuple[int, int]:

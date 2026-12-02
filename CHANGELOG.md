@@ -318,6 +318,9 @@ one HDF5 file during the run. Runs can record their trajectory.
   they cannot drift apart.
 - `Tracker.sampling_schedules()` returns `(intervals, time_intervals,
   last_trigger_times)` arrays instead of a list of tuples.
+- The batched LCE rates (`LCEBatchRates`) are in their own module,
+  `kmcpy.models.lce_batch_rates`, and the parts of an `LCEBarrierModel` file
+  are read and validated by one `PartPayload` dataclass (files unchanged).
 
 ## 0.4.0 - 2026-12-02
 
