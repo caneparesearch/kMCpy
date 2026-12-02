@@ -16,8 +16,7 @@ except ImportError:
             return func
         return decorator
 
-from kmcpy.simulator.kmc import KMC
-from kmcpy.simulator.config import Configuration
+from kmcpy.simulator.simulation import Simulation
 from kmcpy.event.generators import EventGenerator
 from kmcpy.io.cif import load_labeled_structure_from_cif
 from kmcpy.models.local_cluster_expansion import LocalClusterExpansion
@@ -308,7 +307,7 @@ def main():
         os.chdir(args.work_dir)
         print(vars(args))
 
-        # The KMCSimulation options are named after Configuration fields.
+        # The KMCSimulation options are the flat kMCpy 0.4 input fields.
         valid_config_keys = {
             "structure_file",
             "supercell_shape",
@@ -336,11 +335,8 @@ def main():
             if key in valid_config_keys and value is not None:
                 config_params[key] = value
 
-        config = Configuration(**config_params)
-        kmc = KMC.from_config(config)
-
-        # run kmc
-        kmc.run()
+        simulation = Simulation.from_dict(config_params)
+        simulation.run(output=simulation.output)
 
     if args.command == "fitLCEmodel":
 

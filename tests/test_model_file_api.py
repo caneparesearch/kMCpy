@@ -9,7 +9,6 @@ from kmcpy.models.local_barrier_model import LocalBarrierModel
 from kmcpy.models.local_cluster_expansion import LocalClusterExpansion
 from kmcpy.models.site_energy import SiteEnergyModel
 from kmcpy.models.base import BaseModel
-from kmcpy.simulator.config import Configuration
 
 
 def _load_lce_with_latest_fit(lce_file: Path, fit_file: Path) -> LocalClusterExpansion:
@@ -52,42 +51,9 @@ def test_composite_lce_model_joins_prepared_lce_models():
 
 
 @pytest.mark.unit
-def test_simulation_config_rejects_unknown_model_fields():
-    with pytest.raises(ValueError, match="Unknown configuration fields"):
-        Configuration.from_dict(
-            {
-                "structure_file": "test.cif",
-                "event_file": "event.json",
-                "cluster_expansion_file": "lce.json",
-                "fitting_results_file": "fit.json",
-            }
-        )
-
-
-@pytest.mark.unit
-def test_simulation_config_from_dict_rejects_unknown_fields():
-    with pytest.raises(ValueError, match="Unknown configuration fields"):
-        Configuration.from_dict(
-            {
-                "structure_file": "test.cif",
-                "event_file": "event.json",
-                "model_file": "model.json",
-                "temperaturee": 300.0,
-            }
-        )
-
-
-@pytest.mark.unit
 def test_lce_model_type_uses_model_file_directly():
     root = Path(__file__).parent / "files" / "input"
-    config = Configuration(
-        structure_file="fake_structure.cif",
-        event_file="fake_events.json",
-        model_type="lce",
-        model_file=str(root / "lce.json"),
-    )
-
-    model = BaseModel.from_config(config)
+    model = BaseModel.load(root / "lce.json", model_type="lce")
     assert isinstance(model, LocalClusterExpansion)
 
 
@@ -98,13 +64,7 @@ def test_local_barrier_model_type_is_inferred_from_model_file(tmp_path: Path):
     payload = json.loads(model_file.read_text(encoding="utf-8"))
     assert payload["@class"] == "LocalBarrierModel"
     assert "filetype" not in payload
-    config = Configuration(
-        structure_file="fake_structure.cif",
-        event_file="fake_events.json",
-        model_file=str(model_file),
-    )
-
-    model = BaseModel.from_config(config)
+    model = BaseModel.load(model_file)
     assert isinstance(model, LocalBarrierModel)
 
 
@@ -118,13 +78,7 @@ def test_site_energy_model_direct_callable_type_is_inferred_from_model_file(tmp_
     payload = json.loads(model_file.read_text(encoding="utf-8"))
     assert payload["@class"] == "SiteEnergyModel"
     assert "filetype" not in payload
-    config = Configuration(
-        structure_file="fake_structure.cif",
-        event_file="fake_events.json",
-        model_file=str(model_file),
-    )
-
-    model = BaseModel.from_config(config)
+    model = BaseModel.load(model_file)
     assert isinstance(model, SiteEnergyModel)
 
 
@@ -139,13 +93,7 @@ def test_site_energy_model_mapped_type_is_inferred_from_model_file(tmp_path: Pat
     payload = json.loads(model_file.read_text(encoding="utf-8"))
     assert payload["@class"] == "SiteEnergyModel"
     assert "filetype" not in payload
-    config = Configuration(
-        structure_file="fake_structure.cif",
-        event_file="fake_events.json",
-        model_file=str(model_file),
-    )
-
-    model = BaseModel.from_config(config)
+    model = BaseModel.load(model_file)
     assert isinstance(model, SiteEnergyModel)
 
 

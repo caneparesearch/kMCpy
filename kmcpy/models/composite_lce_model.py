@@ -28,7 +28,7 @@ from kmcpy.simulator.state import State
 from kmcpy.units import BOLTZMANN_CONSTANT_MEV_PER_K
 
 if TYPE_CHECKING:
-    from kmcpy.simulator.config import RuntimeConfig
+    from kmcpy.simulator.settings import SimulationSettings
 
 logger = logging.getLogger(__name__)
 
@@ -452,7 +452,7 @@ class CompositeLCEModel(BaseModel):
         *,
         events,
         event_indices,
-        runtime_config: "RuntimeConfig",
+        runtime_config: "SimulationSettings",
         simulation_state: State,
     ) -> np.ndarray:
         """Compute rates in Hz for ``events[i]`` for each ``i`` in ``event_indices``.
@@ -499,7 +499,7 @@ class CompositeLCEModel(BaseModel):
     def compute_probability(
         self,
         event: Event,
-        runtime_config: "RuntimeConfig",
+        runtime_config: "SimulationSettings",
         simulation_state: State,
     ) -> float:
         """
@@ -516,7 +516,7 @@ class CompositeLCEModel(BaseModel):
 
         Args:
             event (Event): The migration event, containing mobile ion indices and local environment info.
-            runtime_config (RuntimeConfig): Contains attempt frequency (v) and temperature (T).
+            runtime_config (SimulationSettings): Contains attempt frequency (v) and temperature (T).
             simulation_state (State): Contains the current occupation vector.
 
         Returns:

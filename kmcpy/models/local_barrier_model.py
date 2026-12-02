@@ -38,9 +38,9 @@ Rule-based setup::
         barrier=450.0,
     )
 
-The saved ``model.json`` can be referenced by ``model_file`` in a simulation
-configuration. ``BaseModel.from_config`` dispatches to this class when the model
-file carries this class' Monty metadata.
+The saved ``model.json`` can be the ``model`` of a simulation (``model:
+model.json`` in an input file). ``BaseModel.load`` dispatches to this class
+when the model file carries this class' Monty metadata.
 """
 
 from __future__ import annotations
@@ -57,7 +57,7 @@ from kmcpy.simulator.state import State
 from kmcpy.units import BOLTZMANN_CONSTANT_MEV_PER_K as K_B_MEV_PER_K
 
 if TYPE_CHECKING:
-    from kmcpy.simulator.config import RuntimeConfig
+    from kmcpy.simulator.settings import SimulationSettings
 
 logger = logging.getLogger(__name__)
 
@@ -1011,7 +1011,7 @@ class LocalBarrierModel(BaseModel):
     def compute_probability(
         self,
         event: Event,
-        runtime_config: "RuntimeConfig",
+        runtime_config: "SimulationSettings",
         simulation_state: State,
     ) -> float:
         """Compute event rate in Hz from a selected meV barrier."""

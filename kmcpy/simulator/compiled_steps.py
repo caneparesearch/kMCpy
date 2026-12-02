@@ -1,6 +1,6 @@
 """KMC steps run in compiled code, for models with a compiled rate kernel.
 
-``KMC.run`` hands stretches of steps to ``CompiledSteps`` when the model
+``KMCEngine.run`` hands stretches of steps to ``CompiledSteps`` when the model
 returns a kernel from ``BaseModel.compiled_rates``. Each stretch ends at the
 end of a pass or at the first step where the tracker has something to sample,
 so the tracker and property callbacks see the same states as in the Python
@@ -25,7 +25,7 @@ from kmcpy.simulator.rate_sums import cumulative_sum_from, select_from_rate_tree
 from kmcpy.simulator.tracker import Tracker, index_ions_by_site
 
 if TYPE_CHECKING:
-    from kmcpy.simulator.kmc import KMC
+    from kmcpy.simulator.engine import KMCEngine
 
 STATUS_DONE = 0
 STATUS_NO_RATE = 1
@@ -72,16 +72,18 @@ def run_steps(
     hop_counter,
     hop_displacement,
     executed,
+    executed_times,
     rate_buffer,
     node_buffer,
 ):
     """Run up to ``max_steps`` KMC steps; return ``(status, steps, time, step, total_rate)``.
 
-    Mirrors ``KMC.propose``/``Tracker.update``/``KMC.update`` step by step.
+    Mirrors ``KMCEngine.propose``/``Tracker.update``/``KMCEngine.update`` step by step.
     With ``track`` the steps are production steps: the tracker arrays are
     updated, time advances, and the run stops after the first step at which
     a sampling schedule is due. Otherwise (equilibration) time advances by 0.
-    The index of each event is written to ``executed``. Rates are summed in
+    The index of each event is written to ``executed`` and the time after it
+    to ``executed_times``. Rates are summed in
     ``rate_tree`` when it is not empty, else in ``cumulative_rates``.
     """
     use_tree = len(rate_tree) > 0
@@ -134,6 +136,7 @@ def run_steps(
         time += dt
         step += 1
         executed[done] = event
+        executed_times[done] = time
         done += 1
 
         start = dependency_offsets[event]
@@ -181,6 +184,7 @@ def run_composite_lce_steps(
     hop_counter,
     hop_displacement,
     executed,
+    executed_times,
     rate_buffer,
     node_buffer,
 ):
@@ -212,6 +216,7 @@ def run_composite_lce_steps(
         hop_counter,
         hop_displacement,
         executed,
+        executed_times,
         rate_buffer,
         node_buffer,
     )
@@ -222,9 +227,9 @@ CACHED_STEPS = {composite_lce_rates: run_composite_lce_steps}
 
 
 class CompiledSteps:
-    """Runs a KMC object's steps in compiled code (see the module docstring)."""
+    """Runs a KMC engine's steps in compiled code (see the module docstring)."""
 
-    def __init__(self, kmc: "KMC") -> None:
+    def __init__(self, kmc: "KMCEngine") -> None:
         self.kmc = kmc
         events = kmc.event_lib.events
         n_events = len(events)
@@ -234,7 +239,7 @@ class CompiledSteps:
             [getattr(event, "hop_state_codes", DEFAULT_HOP_STATE_CODES) for event in events],
             dtype=np.int64,
         ).reshape(n_events, 4)
-        # The same arrays as KMC's Python steps (cached by the event library).
+        # The same arrays as the engine's Python steps (cached by the event library).
         self.dependency_offsets, self.dependencies = kmc.event_lib.dependency_arrays()
         offsets = self.dependency_offsets.tolist()
         self.first_dependency = np.array(
@@ -248,11 +253,11 @@ class CompiledSteps:
         self._hop_displacement = None
 
     @classmethod
-    def for_kmc(cls, kmc: "KMC") -> "CompiledSteps | None":
+    def for_kmc(cls, kmc: "KMCEngine") -> "CompiledSteps | None":
         """Compiled steps for ``kmc``, or ``None`` when its steps must run in Python.
 
         That is the case when the model has no compiled kernel or an event
-        does not have exactly two end sites. ``KMC`` itself checks that its
+        does not have exactly two end sites. ``KMCEngine`` itself checks that its
         step methods are not replaced.
         """
         events = kmc.event_lib.events
@@ -263,10 +268,10 @@ class CompiledSteps:
         return cls(kmc)
 
     @staticmethod
-    def _rate_kernel(kmc: "KMC") -> CompiledRates | None:
+    def _rate_kernel(kmc: "KMCEngine") -> CompiledRates | None:
         return kmc.model.compiled_rates(
             events=kmc.event_lib.events,
-            runtime_config=kmc.config.runtime_config,
+            runtime_config=kmc.settings,
             simulation_state=kmc.simulation_state,
         )
 
@@ -328,6 +333,7 @@ class CompiledSteps:
                     empty_int, empty_int, np.zeros((0, 3)), empty_int, np.zeros((0, 2, 3)),
                 )
             executed = np.empty(remaining, dtype=np.int64)
+            executed_times = np.empty(remaining, dtype=np.float64)
             cached = CACHED_STEPS.get(compiled.kernel)
             steps = cached if cached is not None else partial(run_steps, compiled.kernel)
             status, done, time, step, total = steps(
@@ -349,6 +355,7 @@ class CompiledSteps:
                 int(state.step),
                 *arrays,
                 executed,
+                executed_times,
                 self.rate_buffer,
                 self.node_buffer,
             )
@@ -363,6 +370,7 @@ class CompiledSteps:
                     "accepted event source site."
                 )
             if tracker is not None:
+                tracker.record_steps(executed[:done], executed_times[:done])
                 tracker.sample_properties(step=int(state.step), sim_time=float(state.time))
         return done_total
 

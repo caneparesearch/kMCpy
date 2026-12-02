@@ -5,6 +5,8 @@ from __future__ import annotations
 import argparse
 from typing import Sequence
 
+from kmcpy.cli.convert import CONVERT_DESCRIPTION, run_convert_command
+from kmcpy.cli.convert import configure_parser as configure_convert_parser
 from kmcpy.cli.init import INIT_DESCRIPTION, INIT_EPILOG, run_init_command
 from kmcpy.cli.init import configure_parser as configure_init_parser
 from kmcpy.cli.run_kmc import RUN_HELP_EPILOG
@@ -58,6 +60,13 @@ def build_parser() -> argparse.ArgumentParser:
     )
     configure_sample_parser(sample_parser)
 
+    convert_parser = subparsers.add_parser(
+        "convert",
+        help="Convert a kMCpy 0.3/0.4 input file to the current format.",
+        description=CONVERT_DESCRIPTION,
+    )
+    configure_convert_parser(convert_parser)
+
     return parser
 
 
@@ -81,6 +90,10 @@ def main(argv: Sequence[str] | None = None) -> int:
                 print(f"{name}: {path}")
         else:
             print(f"Sample written to: {result}")
+        return 0
+
+    if args.command == "convert":
+        run_convert_command(args)
         return 0
 
     parser.error(f"Unknown command: {args.command}")

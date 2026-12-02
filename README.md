@@ -116,60 +116,61 @@ Run a minimal end-to-end simulation with bundled example files:
 
 ```shell
 uv sync
-uv run python -c "from kmcpy.simulator.config import Configuration; Configuration.help_fields()"
 uv run python example/minimal_example.py
 ```
 
-`Configuration` routes arguments into two groups:
-
-1. `system` fields define what you simulate after loader inputs have been read.
-2. `runtime` fields define how you simulate (temperature, passes, random seed).
-
-If you pass an unknown keyword, kMCpy raises a clear error and points to `Configuration.help_fields()`.
-
-Unit conventions are explicit in code via `kmcpy.units`,
-`Configuration.field_units()`, and `tracker.result_units`. Common units are:
-barriers in meV, rates/probabilities in Hz, time in s, distance in Angstrom,
-diffusivity in cm^2/s, and conductivity in mS/cm.
+Unit conventions are fixed and listed in `kmcpy.units`: barriers in meV,
+rates/probabilities in Hz, temperatures in K, time in s, distance in Angstrom,
+diffusivity in cm^2/s, and conductivity in mS/cm. `Results.units` lists the
+unit of each recorded quantity.
 
 ## Run kMCpy
 ### API usage
-You can run kMC through API. See the `example` directory for scripts and notebook workflows covering setup, event generation, and simulations.
-
-For a one-call simulation:
-
-```python
-from kmcpy.simulator import Configuration, run
-
-config = Configuration.from_file("input.yaml")
-tracker = run(config)
-```
-
-You can also attach custom property callbacks during a run:
+A `Simulation` is a lattice structure plus one component per slot (events,
+rate model, initial occupation) and the run settings. `run` returns the
+`Results`; with `output=` they are also written to an HDF5 file while the run
+goes. See the `example` directory for scripts and a notebook.
 
 ```python
-from kmcpy.simulator.kmc import KMC
+import kmcpy
+from kmcpy.structure import Occupation
 
-kmc = KMC.from_config(config)
+lattice = kmcpy.LatticeStructure.from_cif(
+    "nasicon.cif", site_mapping={"Na": ["Na", "X"], "Si": ["Si", "P"]}
+).make_supercell((2, 1, 1))
+simulation = kmcpy.Simulation(
+    lattice,
+    events=kmcpy.HopEvents(cutoff=4.0),
+    model=kmcpy.LocalBarrierModel.constant_barrier(300.0),
+    occupation=Occupation.random(lattice, {"Na": 0.75}, seed=1),
+    temperature=573.0,
+    kmc_passes=1000,
+    random_seed=1,
+)
 
-def custom_property(state, step, sim_time):
-    occupied = sum(1 for occ in state.occupations if occ < 0)
-    return occupied / len(state.occupations)
+def occupied_fraction(state, step, sim_time):
+    return sum(occ == 0 for occ in state.occupations) / len(state.occupations)
 
-kmc.attach(custom_property, interval=100, name="occupied_fraction")
-kmc.set_property_enabled("conductivity", False)  # Optional: disable selected built-in fields
-tracker = kmc.run()
+simulation.attach(occupied_fraction, interval=100)
+results = simulation.run(output="nasicon.h5")
+print(results.conductivity, results.tracer_diffusivity)   # last sample
+print(results.series.tail())                               # every sample
+print(results.properties["occupied_fraction"][-1])         # {"step", "time", "value"}
 
-# Stored custom callback records
-records = tracker.get_property_records("occupied_fraction")
+same = kmcpy.Results.from_file("nasicon.h5")
 ```
+
+To record the trajectory, set `trajectory_keyframe_interval` (steps between
+stored occupations) and, to replay every step, `trajectory_events=True`;
+`results.trajectory.occupation_at(step)` and `results.trajectory.frames(every=...)`
+return the occupations.
 
 ### Command line usage
 A wrapper is provided if you want to run kMCpy from the command line.
 
 1. Generate a commented template input file:
 ```shell
-kmcpy init --output input_template.yaml
+kmcpy init --output input.yaml
 ```
 
 Or generate concrete starter files:
@@ -180,22 +181,26 @@ kmcpy sample all --output-dir kmcpy_sample
 This writes `input.yaml`, `model.json`, and `initial_state.json` using a
 constant-barrier `LocalBarrierModel`.
 
-2. Edit the required file paths and simulation settings in `input_template.yaml`
+2. Edit the required file paths and simulation settings in `input.yaml`
    or `kmcpy_sample/input.yaml`. The sample input expects your `structure.cif`
    and `events.json` next to it, and its `initial_state.json` is a two-site
-   placeholder. For your own structure, generate the events and the state,
+   placeholder. For your own structure, generate the events and the occupation,
    e.g. `events: {type: hop, cutoff: 4.0}` and
-   `state: {type: random, fractions: {Li: 0.5}, seed: 1}`.
+   `occupation: {type: random, fractions: {Li: 0.5}, seed: 1}`.
 
 3. Run the simulation with the input you edited:
 ```shell
-kmcpy run --input input_template.yaml
+kmcpy run --input input.yaml
 # or, for the sample files:
 kmcpy run --input kmcpy_sample/input.yaml
 ```
 
+The results go to the HDF5 file in `run.output` (or `--output results.h5`).
 Relative paths in the input are resolved from its folder. The standalone
 `run_kmc --input ...` command is also supported.
+
+Input files of kMCpy 0.3/0.4 are converted when they are read;
+`kmcpy convert old.yaml -o input.yaml` writes the converted file.
 
 To print out all arguments, you can run:
 ```shell
@@ -248,9 +253,9 @@ model = LocalBarrierModel.from_exact_entries([
 ])
 ```
 
-Use the generated model file in simulation config by pointing to it:
+Use the generated model file in a simulation input by pointing to it:
 ```yaml
-model_file: "model.json"
+model: model.json
 ```
 
 Exact catalog-style data should be represented as `LocalBarrierModel` exact

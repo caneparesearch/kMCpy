@@ -12,7 +12,6 @@ from kmcpy.cli.sample import (
 from kmcpy.io.files import load_raw_data
 from kmcpy.models import BaseModel, LocalBarrierModel
 from kmcpy.simulator.simulation import validate_simulation_input
-from kmcpy.simulator.config import Configuration
 from kmcpy.simulator.state import State
 
 
@@ -20,7 +19,6 @@ from kmcpy.simulator.state import State
 def test_write_sample_config_yaml_and_json_are_parseable(tmp_path: Path):
     yaml_file = tmp_path / "input.yaml"
     json_file = tmp_path / "input.json"
-    config_file = tmp_path / "config.json"
 
     write_sample_config(
         yaml_file,
@@ -28,18 +26,14 @@ def test_write_sample_config_yaml_and_json_are_parseable(tmp_path: Path):
         initial_state_file="sample_state.json",
     )
     write_sample_config(json_file)
-    write_sample_config(config_file, input_format="configuration")
 
     for path in (yaml_file, json_file):
         data = load_raw_data(path)
         validate_simulation_input(data)
         assert data["run"]["temperature"] == 300.0
     assert load_raw_data(yaml_file)["model"] == "sample_model.json"
-    assert load_raw_data(yaml_file)["state"] == "sample_state.json"
-
-    config = Configuration.from_file(config_file)
-    assert config.model_type == "local_barrier"
-    assert config.temperature == 300.0
+    assert load_raw_data(yaml_file)["occupation"] == "sample_state.json"
+    assert load_raw_data(yaml_file)["run"]["output"] == "results.h5"
 
 
 @pytest.mark.unit
@@ -75,7 +69,7 @@ def test_write_sample_set_creates_linked_artifacts(tmp_path: Path):
     validate_simulation_input(data)
     folder = paths["config"].parent
     model = BaseModel.load(folder / data["model"])
-    state = State.from_file(str(folder / data["state"]))
+    state = State.from_file(str(folder / data["occupation"]))
 
     assert isinstance(model, LocalBarrierModel)
     assert model.default_properties == {"barrier": 250.0}

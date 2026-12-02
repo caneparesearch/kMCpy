@@ -9,8 +9,8 @@ import pytest
 import kmcpy
 from kmcpy.simulator.compiled_steps import CompiledSteps
 from kmcpy.simulator.rate_sums import build_rate_tree, select_from_rate_tree, update_rate_tree
-from kmcpy.simulator.config import RuntimeConfig
-from kmcpy.simulator.kmc import KMC
+from kmcpy.simulator.engine import KMCEngine
+from kmcpy.simulator.settings import SimulationSettings
 from kmcpy.structure import Occupation
 
 FILES = Path(__file__).parent / "files"
@@ -29,7 +29,7 @@ def _simulation(lattice, model=None, fractions=None, **settings):
         lattice,
         events=kmcpy.HopEvents(**EVENTS),
         model=model or FILES / "input" / "model.json",
-        state=Occupation.random(lattice, fractions or {"Na": 0.75}, seed=2),
+        occupation=Occupation.random(lattice, fractions or {"Na": 0.75}, seed=2),
         temperature=573,
         attempt_frequency=5e12,
         equilibration_passes=2,
@@ -40,15 +40,15 @@ def _simulation(lattice, model=None, fractions=None, **settings):
     return simulation
 
 
-def _run(simulation, tmp_path, compiled, monkeypatch, built=None):
+def _run(simulation, output, compiled, monkeypatch, built=None):
     if not compiled:
         monkeypatch.setattr(CompiledSteps, "for_kmc", classmethod(lambda cls, kmc: None))
-    kmc = simulation.build()
+    kmc = KMCEngine(simulation)
     if built is not None:
         built["kmc"] = kmc
-    tracker = kmc.run(output_dir=tmp_path)
+    results = kmc.run(output=output)
     monkeypatch.undo()
-    return kmc, tracker
+    return kmc, results
 
 
 def _swap_two_ions(built):
@@ -77,14 +77,18 @@ def test_compiled_steps_match_python_steps(lattice, tmp_path, monkeypatch, rate_
             simulation.attach(_swap_two_ions(built), interval=5, name="swap", store=False)
         return simulation
 
-    results = []
+    runs = []
     for compiled in (False, True):
         # Sampling every step makes every stretch one step: those run in Python.
         every_step = {"property_sampling_interval": 1} if sampling == "every_step" else {}
-        simulation = record(_simulation(lattice, rate_sum=rate_sum, **every_step))
-        kmc, tracker = _run(simulation, tmp_path / str(compiled), compiled, monkeypatch, built)
-        results.append((kmc, tracker))
-    (python_kmc, python_tracker), (compiled_kmc, compiled_tracker) = results
+        simulation = record(
+            _simulation(
+                lattice, rate_sum=rate_sum, trajectory_keyframe_interval=13, trajectory_events=True, **every_step
+            )
+        )
+        runs.append(_run(simulation, tmp_path / f"{compiled}.h5", compiled, monkeypatch, built))
+    (python_kmc, python_results), (compiled_kmc, compiled_results) = runs
+    python_tracker, compiled_tracker = python_kmc._active_tracker, compiled_kmc._active_tracker
 
     assert CompiledSteps.for_kmc(compiled_kmc) is not None
     assert python_kmc.simulation_state.step == compiled_kmc.simulation_state.step
@@ -95,23 +99,32 @@ def test_compiled_steps_match_python_steps(lattice, tmp_path, monkeypatch, rate_
     np.testing.assert_array_equal(python_kmc.rate_sums.tree, compiled_kmc.rate_sums.tree)
     np.testing.assert_array_equal(python_kmc.rate_sums.cumulative, compiled_kmc.rate_sums.cumulative)
     assert python_kmc.rng.random() == compiled_kmc.rng.random()
-    np.testing.assert_array_equal(python_tracker.displacement, compiled_tracker.displacement)
-    np.testing.assert_array_equal(python_tracker.hop_counter, compiled_tracker.hop_counter)
+    np.testing.assert_array_equal(python_results.final_displacement, compiled_results.final_displacement)
+    np.testing.assert_array_equal(python_results.final_hop_counter, compiled_results.final_hop_counter)
     np.testing.assert_array_equal(
         python_tracker.mobile_ion_specie_locations, compiled_tracker.mobile_ion_specie_locations
     )
-    assert python_tracker.results == compiled_tracker.results
-    assert python_tracker.get_property_records() == compiled_tracker.get_property_records()
+    assert python_results.series.equals(compiled_results.series)
+    assert python_results.properties == compiled_results.properties
     if sampling != "every_step":
-        assert len(compiled_tracker.get_property_records("clock")) > 1
+        assert len(compiled_results.properties["clock"]) > 1
+
+    # Both paths log the same events and keyframes, in memory and in the file.
+    for results in (compiled_results, kmcpy.Results.from_file(tmp_path / "True.h5")):
+        trajectory, reference = results.trajectory, python_results.trajectory
+        np.testing.assert_array_equal(trajectory.events, reference.events)
+        np.testing.assert_array_equal(trajectory.times, reference.times)
+        np.testing.assert_array_equal(trajectory.keyframe_steps, reference.keyframe_steps)
+        assert trajectory.occupation_at(trajectory.last_step) == compiled_results.final_occupation
+    assert len(reference.events) == compiled_kmc.settings.kmc_passes * compiled_kmc._mobile_site_count_for_pass()
 
 
 @pytest.mark.integration
 def test_compiled_steps_raise_when_no_event_can_happen(lattice, tmp_path):
-    kmc = _simulation(lattice, fractions={"Na": 0.0}).build()
+    kmc = KMCEngine(_simulation(lattice, fractions={"Na": 0.0}))
     assert CompiledSteps.for_kmc(kmc) is not None
     with pytest.raises(RuntimeError, match="No event can happen"):
-        kmc.run(output_dir=tmp_path)
+        kmc.run()
 
 
 @pytest.mark.integration
@@ -121,14 +134,13 @@ def test_kernels_without_cached_steps_give_the_same_results(lattice, tmp_path, m
     runs = []
     for cached_steps in (compiled_steps.CACHED_STEPS, {}):
         monkeypatch.setattr(compiled_steps, "CACHED_STEPS", cached_steps)
-        kmc = _simulation(lattice).build()
-        tracker = kmc.run(output_dir=tmp_path / str(len(runs)))
-        runs.append((kmc, tracker))
-    (cached_kmc, cached_tracker), (generic_kmc, generic_tracker) = runs
+        kmc = KMCEngine(_simulation(lattice))
+        runs.append((kmc, kmc.run()))
+    (cached_kmc, cached_results), (generic_kmc, generic_results) = runs
     assert cached_kmc.simulation_state.occupations == generic_kmc.simulation_state.occupations
     assert cached_kmc.simulation_state.time == generic_kmc.simulation_state.time
     np.testing.assert_array_equal(cached_kmc.prob_list, generic_kmc.prob_list)
-    np.testing.assert_array_equal(cached_tracker.displacement, generic_tracker.displacement)
+    np.testing.assert_array_equal(cached_results.final_displacement, generic_results.final_displacement)
 
 
 CACHE_CHECK = """
@@ -143,9 +155,9 @@ lattice = kmcpy.LatticeStructure.from_cif(
     {"Na": ["Na", "X"], "Si": ["Si", "P"]}, primitive=True).make_supercell((2, 1, 1))
 kmcpy.Simulation(
     lattice, events=kmcpy.HopEvents(cutoffs={("Na+", "Na+"): 4.0, ("Na+", "Si4+"): 4.0}, site="Na1"),
-    model=files / "input" / "model.json", state=Occupation.random(lattice, {"Na": 0.75}, seed=1),
+    model=files / "input" / "model.json", occupation=Occupation.random(lattice, {"Na": 0.75}, seed=1),
     temperature=573, attempt_frequency=5e12, equilibration_passes=1, kmc_passes=2, random_seed=1,
-).build().run(output_dir=sys.argv[2])
+).run(output=sys.argv[2])
 stats = run_composite_lce_steps.stats
 print(sum(stats.cache_hits.values()), sum(stats.cache_misses.values()))
 """
@@ -161,7 +173,7 @@ def test_compiled_steps_load_from_the_numba_cache_in_a_new_process(tmp_path):
     counts = []
     for run in range(2):
         completed = subprocess.run(
-            [sys.executable, "-c", CACHE_CHECK, str(FILES), str(tmp_path / f"run{run}")],
+            [sys.executable, "-c", CACHE_CHECK, str(FILES), str(tmp_path / f"run{run}.h5")],
             env=env, capture_output=True, text=True, check=True,
         )
         assert "Cannot cache" not in completed.stderr
@@ -171,21 +183,21 @@ def test_compiled_steps_load_from_the_numba_cache_in_a_new_process(tmp_path):
 
 @pytest.mark.unit
 def test_python_steps_for_models_and_subclasses_without_a_kernel(lattice):
-    rules = _simulation(lattice, model=kmcpy.LocalBarrierModel.constant_barrier(300.0)).build()
+    rules = KMCEngine(_simulation(lattice, model=kmcpy.LocalBarrierModel.constant_barrier(300.0)))
     assert rules._compiled_steps() is None
 
-    kmc = _simulation(lattice).build()
+    kmc = KMCEngine(_simulation(lattice))
     assert kmc._compiled_steps() is not None
 
-    class CountingKMC(KMC):
-        def update(self, event, dt=0.0, event_index=None):
-            super().update(event, dt=dt, event_index=event_index)
+    class CountingEngine(KMCEngine):
+        def update(self, event_index, dt=0.0):
+            super().update(event_index, dt=dt)
 
-    kmc.__class__ = CountingKMC
+    kmc.__class__ = CountingEngine
     assert kmc._compiled_steps() is None
 
-    patched = _simulation(lattice).build()
-    patched.update = lambda event, dt=0.0, event_index=None: KMC.update(patched, event, dt, event_index)
+    patched = KMCEngine(_simulation(lattice))
+    patched.update = lambda event_index, dt=0.0: KMCEngine.update(patched, event_index, dt)
     assert patched._compiled_steps() is None
 
 
@@ -196,12 +208,12 @@ def test_kmc_needs_a_base_model(lattice):
             return 1.0
 
     with pytest.raises(TypeError, match="BaseModel"):
-        _simulation(lattice, model=DuckModel()).build()
+        KMCEngine(_simulation(lattice, model=DuckModel()))
 
 
 @pytest.mark.unit
 def test_python_steps_for_tracker_subclasses(lattice, tmp_path, monkeypatch):
-    import kmcpy.simulator.kmc as kmc_module
+    import kmcpy.simulator.engine as engine_module
     from kmcpy.simulator.tracker import Tracker
 
     updates = []
@@ -211,9 +223,9 @@ def test_python_steps_for_tracker_subclasses(lattice, tmp_path, monkeypatch):
             updates.append(dt)
             super().update(event, dt)
 
-    monkeypatch.setattr(kmc_module, "Tracker", RecordingTracker)
-    kmc = _simulation(lattice).build()
-    kmc.run(output_dir=tmp_path)
+    monkeypatch.setattr(engine_module, "Tracker", RecordingTracker)
+    kmc = KMCEngine(_simulation(lattice))
+    kmc.run()
     assert len(updates) == kmc.simulation_state.step - 2 * kmc._mobile_site_count_for_pass()
 
 
@@ -251,9 +263,9 @@ def test_rate_tree_picks_by_share_and_never_a_zero_rate():
 
 @pytest.mark.unit
 def test_rate_sum_must_be_a_known_mode():
-    assert RuntimeConfig().rate_sum == "tree"
+    assert SimulationSettings(temperature=300.0, kmc_passes=1).rate_sum == "tree"
     with pytest.raises(ValueError, match="rate_sum"):
-        RuntimeConfig(rate_sum="pairwise")
+        SimulationSettings(temperature=300.0, kmc_passes=1, rate_sum="pairwise")
 
 
 @pytest.mark.unit

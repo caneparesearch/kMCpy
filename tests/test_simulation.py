@@ -14,9 +14,8 @@ from kmcpy.structure import Occupation
 from kmcpy.cli.main import main as kmcpy_main
 from kmcpy.models.base import MODEL_FILETYPE, BaseModel
 from kmcpy.models.registry import MODEL_CLASS_REGISTRY
+from kmcpy.simulator.engine import KMCEngine
 from kmcpy.simulator.simulation import RandomOccupation, validate_simulation_input
-from kmcpy.simulator.config import Configuration
-from kmcpy.simulator.kmc import KMC
 
 FILES = Path(__file__).parent / "files"
 CIF = FILES / "EntryWithCollCode15546_Na4Zr2Si3O12_573K.cif"
@@ -30,7 +29,7 @@ RUN_SETTINGS = dict(
     random_seed=12345,
     name="NASICON",
 )
-# The flat Configuration needs these explicitly; Simulation derives them.
+# A kMCpy 0.4 input file had to give these; Simulation derives them.
 DERIVED_SETTINGS = dict(mobile_ion_specie="Na", mobile_ion_charge=1.0, elementary_hop_distance=3.47782)
 EXAMPLES = Path(__file__).parent.parent / "example"
 
@@ -40,63 +39,71 @@ def supercell():
     return kmcpy.LatticeStructure.from_cif(CIF, SITE_MAPPING, primitive=True).make_supercell((2, 1, 1))
 
 
-@pytest.mark.integration
-def test_simulation_matches_configuration_workflow(supercell, tmp_path):
-    reference = KMC.from_config(
-        Configuration(
-            structure_file=str(CIF),
-            model_file=str(FILES / "input" / "model.json"),
-            event_file=str(FILES / "input" / "events.json"),
-            initial_state_file=str(FILES / "input" / "initial_state.json"),
-            supercell_shape=(2, 1, 1),
-            site_mapping=SITE_MAPPING,
-            convert_to_primitive_cell=True,
-            **RUN_SETTINGS,
-            **DERIVED_SETTINGS,
-        )
-    ).run(output_dir=tmp_path / "reference")
+def _same_results(result, expected):
+    assert result.series.equals(expected.series)
+    assert np.array_equal(result.final_displacement, expected.final_displacement)
+    assert np.array_equal(result.final_hop_counter, expected.final_hop_counter)
 
+
+@pytest.mark.integration
+def test_simulation_matches_a_kmcpy_0_4_input(supercell, tmp_path):
     simulation = kmcpy.Simulation(
         supercell,
         events=kmcpy.HopEvents(**NASICON_EVENTS),
         model=FILES / "input" / "model.json",
-        state=FILES / "input" / "initial_state.json",
+        occupation=FILES / "input" / "initial_state.json",
         **RUN_SETTINGS,
     )
-    tracker = simulation.run(output_dir=tmp_path / "simulation")
-    assert simulation.config.mobile_ion_specie == "Na"
-    assert simulation.config.mobile_ion_charge == 1.0
+    engine = KMCEngine(simulation)
+    assert (engine.mobile_species, engine.mobile_charge) == ("Na", 1.0)
     # Derived from the events; 3.47782 is the same length rounded.
-    assert simulation.config.elementary_hop_distance == pytest.approx(3.47782, abs=1e-5)
-
+    assert engine.hop_distance == pytest.approx(3.47782, abs=1e-5)
     fixture_events = EventLib.from_file(str(FILES / "input" / "events.json")).events
-    assert [(e.mobile_ion_indices, e.local_env_indices) for e in simulation.event_lib().events] == [
+    assert [(e.mobile_ion_indices, e.local_env_indices) for e in engine.event_lib.events] == [
         (e.mobile_ion_indices, e.local_env_indices) for e in fixture_events
     ]
-    # Only the correlation factor (last value) uses the hop length.
-    result, expected = tracker.return_current_info(), reference.return_current_info()
-    assert list(result[:-1]) == list(expected[:-1])
-    assert result[-1] == pytest.approx(expected[-1], rel=1e-5)
-    assert (tmp_path / "simulation" / "results_NASICON.csv.gz").exists()
+    results = simulation.run(output=tmp_path / "simulation.h5")
+    assert (tmp_path / "simulation.h5").exists()
+
+    # The same run as a flat kMCpy 0.4 Configuration file, converted on reading.
+    legacy = dict(
+        structure_file=str(CIF),
+        model_file=str(FILES / "input" / "model.json"),
+        event_file=str(FILES / "input" / "events.json"),
+        initial_state_file=str(FILES / "input" / "initial_state.json"),
+        supercell_shape=[2, 1, 1],
+        site_mapping=SITE_MAPPING,
+        convert_to_primitive_cell=True,
+        **RUN_SETTINGS,
+        **DERIVED_SETTINGS,
+    )
+    with pytest.warns(UserWarning, match="Converted a kMCpy 0.3/0.4 input"):
+        converted = kmcpy.Simulation.from_dict(legacy)
+    assert converted.settings.mobile_species == "Na" and converted.settings.mobile_charge == 1.0
+    # Only the correlation factor uses the hop length, now taken from the events.
+    reference = converted.run()
+    without_f = ["time", "msd", "jump_diffusivity", "tracer_diffusivity", "conductivity", "havens_ratio"]
+    assert reference.series[without_f].equals(results.series[without_f])
+    np.testing.assert_allclose(reference.series["correlation_factor"], results.series["correlation_factor"], rtol=1e-5)
 
 
 @pytest.mark.unit
-def test_models_and_states_are_interchangeable(supercell, tmp_path):
+def test_models_and_occupations_are_interchangeable(supercell, tmp_path):
     simulation = kmcpy.Simulation(
         supercell,
         events=kmcpy.HopEvents(**NASICON_EVENTS),
         model=kmcpy.LocalBarrierModel.constant_barrier(300.0),
-        state=Occupation.random(supercell, {"Na": 0.5}, seed=3),
+        occupation=Occupation.random(supercell, {"Na": 0.5}, seed=3),
         temperature=600,
         kmc_passes=5,
         equilibration_passes=0,
         random_seed=1,
     )
-    simulation.run(output_dir=tmp_path / "first")
-    # Each build starts from a fresh state, so repeated runs reproduce.
-    first = simulation.build().run(output_dir=tmp_path / "a").return_current_info()
-    second = simulation.build().run(output_dir=tmp_path / "b").return_current_info()
-    assert list(first) == list(second)
+    # Each run starts from the initial occupation, so repeated runs reproduce.
+    first = simulation.run(output=tmp_path / "a.h5")
+    second = simulation.run()
+    _same_results(first, second)
+    assert first.time > 0
 
 
 @pytest.mark.unit
@@ -129,12 +136,16 @@ def test_random_occupation_shares_multicomponent_sites_between_species():
 
 @pytest.mark.unit
 def test_simulation_rejects_settings_owned_by_parts(supercell):
-    parts = dict(events=kmcpy.HopEvents(), model=kmcpy.LocalBarrierModel.constant_barrier(1.0), state=[0] * 28)
-    with pytest.raises(ValueError, match=r"event_file \(set via events=\)"):
-        kmcpy.Simulation(supercell, event_file="events.json", **parts)
-    with pytest.raises(ValueError, match="Unknown configuration fields"):
-        kmcpy.Simulation(supercell, temprature=300, **parts)
-    assert kmcpy.Simulation(supercell, **parts).config.mobile_ion_specie == "Na"
+    parts = dict(events=kmcpy.HopEvents(), model=kmcpy.LocalBarrierModel.constant_barrier(1.0), occupation=[0] * 28)
+    with pytest.raises(ValueError, match="event_file -> use events="):
+        kmcpy.Simulation(supercell, event_file="events.json", temperature=300, kmc_passes=1, **parts)
+    with pytest.raises(ValueError, match="output_dir -> use output="):
+        kmcpy.Simulation(supercell, output_dir="results", temperature=300, kmc_passes=1, **parts)
+    with pytest.raises(ValueError, match=r"Unknown settings \['temprature'\]"):
+        kmcpy.Simulation(supercell, temprature=300, kmc_passes=1, **parts)
+    simulation = kmcpy.Simulation(supercell, temperature=300, kmc_passes=1, **parts)
+    assert simulation.settings.mobile_species is None
+    assert KMCEngine(simulation).mobile_species == "Na"
 
 
 @pytest.mark.unit
@@ -170,14 +181,15 @@ def test_registered_models_load_by_type(tmp_path):
 @pytest.mark.integration
 def test_examples_run(tmp_path):
     minimal = runpy.run_path(str(EXAMPLES / "minimal_example.py"))
-    tracker = minimal["main"](output_dir=tmp_path / "minimal", kmc_passes=100)
-    assert (tmp_path / "minimal" / "results_MinimalExample.csv.gz").exists()
-    assert np.isclose(tracker.return_current_info()[4], 1.1823906621661553)
+    results = minimal["main"](output=tmp_path / "minimal.h5", kmc_passes=100)
+    assert np.isclose(results.conductivity, 1.1823906621661553)
+    assert kmcpy.Results.from_file(tmp_path / "minimal.h5").series.equals(results.series)
 
     tutorial = runpy.run_path(str(EXAMPLES / "tutorial_nasicon.py"))
     for argv in (["--kmc-passes", "5"], ["--model", "constant", "--na-fraction", "0.5", "--kmc-passes", "5"]):
-        tutorial["main"](argv + ["--output-dir", str(tmp_path / "tutorial")])
-    assert (tmp_path / "tutorial" / "properties_NASICON_constant.json.gz").exists()
+        results = tutorial["main"](argv + ["--output", str(tmp_path / "tutorial.h5")])
+        assert 0 < results.properties["na_fraction"][-1]["value"] <= 1
+    assert (tmp_path / "tutorial.h5").exists()
 
 
 # --- Input files -------------------------------------------------------------
@@ -190,7 +202,7 @@ lattice_structure:
   primitive: true
 events: {type: hop, cutoffs: [[Na+, Na+, 4.0], [Na+, Si4+, 4.0]], site: Na1}
 model: model.json
-state: initial_state.json
+occupation: initial_state.json
 run:
   temperature: 298
   attempt_frequency: 5.0e+12
@@ -198,7 +210,7 @@ run:
   kmc_passes: 100
   random_seed: 12345
   name: NASICON
-  output_dir: results
+  output: results/NASICON.h5
 """
 
 
@@ -222,16 +234,18 @@ def test_input_file_matches_python_setup(nasicon_input, supercell):
         supercell,
         events=kmcpy.HopEvents(**NASICON_EVENTS),
         model=FILES / "input" / "model.json",
-        state=FILES / "input" / "initial_state.json",
+        occupation=FILES / "input" / "initial_state.json",
         **RUN_SETTINGS,
-    ).run(output_dir=nasicon_input / "python")
+    ).run()
 
-    tracker = kmcpy.Simulation.from_file(nasicon_input / "input.yaml").run()
-    assert list(tracker.return_current_info()) == list(expected.return_current_info())
-    assert (nasicon_input / "results" / "results_NASICON.csv.gz").exists()
+    from_file = kmcpy.Simulation.from_file(nasicon_input / "input.yaml")
+    assert from_file.output == nasicon_input / "results" / "NASICON.h5"
+    _same_results(from_file.run(), expected)
+    assert (nasicon_input / "results" / "NASICON.h5").exists()
 
-    assert kmcpy_main(["run", "--input", str(nasicon_input / "input.yaml"), "--output_dir", "cli"]) == 0
-    assert (nasicon_input.parent / "elsewhere" / "cli" / "results_NASICON.csv.gz").exists()
+    # --output is relative to the working directory, like any command-line path.
+    assert kmcpy_main(["run", "--input", str(nasicon_input / "input.yaml"), "--output", "cli.h5"]) == 0
+    _same_results(kmcpy.Results.from_file(nasicon_input.parent / "elsewhere" / "cli.h5"), expected)
 
 
 @pytest.mark.unit
@@ -243,15 +257,16 @@ lattice_structure: {structure: nasicon.cif, site_mapping: {Na: [Na, X], Si: [Si,
                     supercell_shape: [2, 1, 1], primitive: true}
 events: {type: hop, cutoff: 4.0}
 model: {type: local_barrier, default_barrier: 300.0}
-state: {type: random, fractions: {Na: 0.5}, seed: 2}
+occupation: {type: random, fractions: {Na: 0.5}, seed: 2}
 run: {temperature: 600, kmc_passes: 3, equilibration_passes: 0, random_seed: 1}
 """
     )
     simulation = kmcpy.Simulation.from_file(tmp_path / "input.yaml")
 
     assert isinstance(simulation.model, kmcpy.LocalBarrierModel)
-    assert isinstance(simulation.state, RandomOccupation)
-    simulation.run(output_dir=tmp_path / "out")
+    assert isinstance(simulation.occupation, RandomOccupation)
+    assert simulation.output is None
+    assert simulation.run().time > 0
 
 
 @pytest.mark.unit
@@ -273,8 +288,8 @@ def test_input_validation_errors(change, error):
         "lattice_structure": {"structure": "x.cif", "site_mapping": {"Li": ["Li", "X"]}},
         "events": "events.json",
         "model": "model.json",
-        "state": "state.json",
-        "run": {"temperature": 300},
+        "occupation": "state.json",
+        "run": {"temperature": 300, "kmc_passes": 1},
     }
     validate_simulation_input(data)
     change(data)
@@ -301,13 +316,13 @@ def test_example_notebook_runs(tmp_path, monkeypatch):
     )
     namespace = {}
     exec(compile(code.replace("plt.show()", "plt.close('all')"), "NASICON.ipynb", "exec"), namespace)
-    assert np.isclose(namespace["info"][4], 1.1823906621661553)
+    assert np.isclose(namespace["results"].conductivity, 1.1823906621661553)
 
     # The YAML cell describes the constant-barrier run from the notebook.
     yaml = re.search(r"```yaml\n(.*?)```", "".join(notebook["cells"][-1]["source"]), re.S).group(1)
     (tmp_path / "input.yaml").write_text(yaml)
-    info = kmcpy.Simulation.from_file(tmp_path / "input.yaml").run().return_current_info()
-    assert list(info) == list(namespace["info_constant"])
+    from_yaml = kmcpy.Simulation.from_file(tmp_path / "input.yaml").run()
+    _same_results(from_yaml, namespace["results_constant"])
 
 
 @pytest.mark.unit
@@ -317,12 +332,13 @@ def test_charge_and_hop_length_are_derived():
     rock_salt = Structure.from_spacegroup("Fm-3m", Lattice.cubic(4.2), ["Mg", "O"], [[0, 0, 0], [0.5, 0.5, 0.5]])
     # 2x2x2: each of the 12 Mg neighbors within the cutoff is a distinct site.
     supercell = kmcpy.LatticeStructure(rock_salt, {"Mg": ["Mg", "X"]}).make_supercell(2)
-    parts = dict(model=kmcpy.LocalBarrierModel.constant_barrier(500.0), state=[0] * 31 + [1])
+    parts = dict(model=kmcpy.LocalBarrierModel.constant_barrier(500.0), occupation=[0] * 31 + [1])
 
-    mg = kmcpy.Simulation(supercell, events=kmcpy.HopEvents(cutoff=3.0), **parts, temperature=1000, kmc_passes=1)
-    assert mg.config.mobile_ion_specie == "Mg" and mg.config.mobile_ion_charge == 2.0
-    mg.build()
-    assert mg.config.elementary_hop_distance == pytest.approx(4.2 / np.sqrt(2))
+    mg = KMCEngine(
+        kmcpy.Simulation(supercell, events=kmcpy.HopEvents(cutoff=3.0), **parts, temperature=1000, kmc_passes=1)
+    )
+    assert mg.mobile_species == "Mg" and mg.mobile_charge == 2.0
+    assert mg.hop_distance == pytest.approx(4.2 / np.sqrt(2))
 
     # Hops of two different lengths: warn and use their root mean square.
     cell = Structure(Lattice.orthorhombic(3.0, 4.0, 10.0), ["Na"] * 3, [[0, 0, 0], [0.5, 0, 0], [0, 0.5, 0]])
@@ -336,11 +352,11 @@ def test_charge_and_hop_length_are_derived():
         na_lattice,
         events=events,
         model=parts["model"],
-        state=[0, 1, 1],
-        mobile_ion_charge=1.0,
+        occupation=[0, 1, 1],
+        mobile_charge=1.0,
         temperature=1000,
         kmc_passes=1,
     )
     with pytest.warns(UserWarning, match="hop lengths from 1.500 to 2.000"):
-        mixed.build()
-    assert mixed.config.elementary_hop_distance == pytest.approx(np.sqrt((1.5**2 + 2.0**2) / 2))
+        engine = KMCEngine(mixed)
+    assert engine.hop_distance == pytest.approx(np.sqrt((1.5**2 + 2.0**2) / 2))

@@ -4,7 +4,6 @@ from monty.serialization import dumpfn, loadfn
 from kmcpy.models.fitting.fitter import LCEFitter
 from kmcpy.models.local_barrier_model import LocalBarrierModel
 from kmcpy.models.parameters import LCEModelParamHistory, LCEModelParameters
-from kmcpy.simulator.config import Configuration
 from kmcpy.simulator.state import State
 from kmcpy.structure.basis import ChebyshevBasis
 from kmcpy.structure.local_site_order import LocalSiteOrder
@@ -23,7 +22,6 @@ def test_core_serializable_objects_are_msonable(tmp_path):
         loocv=0.0,
     )
     objects = [
-        Configuration(temperature=300.0, kmc_passes=10),
         State([0, 1], time=1.2, step=3),
         LocalBarrierModel.constant_barrier(250.0),
         parameters,

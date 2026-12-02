@@ -318,7 +318,7 @@ def self_check(model, supercell, events, seed: int = 0, temperature: float = 300
     print(f"detailed balance holds for {checked} hops")
 
 
-def main(output_dir: str | Path = "example/output/licoo2", shape=(8, 8, 1), compositions=(0.4, 0.6, 0.8),
+def main(output_dir: str | Path | None = None, shape=(8, 8, 1), compositions=(0.4, 0.6, 0.8),
          temperatures=(300.0, 400.0), kmc_passes: int = 200, equilibration_passes: int = 50, energy_ecis=None):
     lattice = licoo2_lattice()
     label = lattice.template_structure[0].properties["label"]
@@ -331,16 +331,15 @@ def main(output_dir: str | Path = "example/output/licoo2", shape=(8, 8, 1), comp
     print(f"{'T (K)':>6} {'x':>5} {'D_J (cm2/s)':>12} {'D* (cm2/s)':>12}")
     for temperature in temperatures:
         for x in compositions:
-            tracker = kmcpy.Simulation(
+            output = None if output_dir is None else Path(output_dir) / f"T{temperature:.0f}_x{x:.2f}.h5"
+            results = kmcpy.Simulation(
                 supercell, events=events, model=model,
-                state=Occupation.random(supercell, {"Li": x}, seed=1),
+                occupation=Occupation.random(supercell, {"Li": x}, seed=1),
                 temperature=temperature, attempt_frequency=1e13, dimension=2,
-                elementary_hop_distance=A_HEX, mobile_ion_charge=1.0, mobile_ion_specie="Li",
+                mobile_charge=1.0, mobile_species="Li",
                 kmc_passes=kmc_passes, equilibration_passes=equilibration_passes, random_seed=1,
-                output_dir=Path(output_dir) / f"T{temperature:.0f}_x{x:.2f}",
-            ).run()
-            _, _, jump, tracer, *_ = tracker.return_current_info()
-            print(f"{temperature:6.0f} {x:5.2f} {jump:12.3e} {tracer:12.3e}")
+            ).run(output=output)
+            print(f"{temperature:6.0f} {x:5.2f} {results.jump_diffusivity:12.3e} {results.tracer_diffusivity:12.3e}")
 
 
 if __name__ == "__main__":

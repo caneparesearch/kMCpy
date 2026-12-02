@@ -1,23 +1,23 @@
-"""Assemble a kMC simulation from interchangeable components.
+"""Describe a kMC simulation, then run it.
 
-A simulation runs on one ``kmcpy.structure.LatticeStructure`` (every
-site of the simulated supercell and the species it may hold) and has one
+A simulation runs on one ``kmcpy.structure.LatticeStructure`` (every site
+of the simulated supercell and the species it may hold) and has one
 component per slot; any component that fits the slot can be used:
 
-========  =========================================================  ==========================
-Slot      Accepts                                                    Built-in options
-========  =========================================================  ==========================
-events    ``EventLib``, an event-file path, or an object with        ``HopEvents``
-          ``generate(lattice_structure) -> EventLib``; may be
-          omitted for a model that records its hop
-          (``CompositeLCEModel.build``)
-model     a rate model object (``compute_probability``) or a         ``LocalBarrierModel``,
-          model-file path (any registered model type)                ``CompositeLCEModel``, ...
-state     an ``Occupation``, an ordered pymatgen ``Structure``,      ``Occupation.random``
-          a ``State``, an initial-state file path, a list of
-          active-site occupations, or an object with
-          ``build(lattice_structure) -> State``
-========  =========================================================  ==========================
+==========  =======================================================  ==========================
+Slot        Accepts                                                  Built-in options
+==========  =======================================================  ==========================
+events      ``EventLib``, an event-file path, or an object with      ``HopEvents``
+            ``generate(lattice_structure) -> EventLib``; may be
+            omitted for a model that records its hop
+            (``CompositeLCEModel.build``)
+model       a rate model object or a model-file path (any            ``LocalBarrierModel``,
+            registered model type)                                   ``CompositeLCEModel``, ...
+occupation  an ``Occupation``, an ordered pymatgen ``Structure``,    ``Occupation.random``
+            an initial-state file path, a list of active-site
+            species indices, or an object with
+            ``build(lattice_structure) -> State``
+==========  =======================================================  ==========================
 
 Example::
 
@@ -25,18 +25,17 @@ Example::
 
     lattice = kmcpy.LatticeStructure.from_cif(
         "nasicon.cif", site_mapping={"Na": ["Na", "X"], "Si": ["Si", "P"]}
-    )
-    lattice.make_supercell((2, 1, 1))
+    ).make_supercell((2, 1, 1))
     sim = kmcpy.Simulation(
         lattice,
         events=kmcpy.HopEvents(cutoff=4.0),
         model=kmcpy.LocalBarrierModel.constant_barrier(300.0),
-        state=Occupation.random(lattice, {"Na": 0.75}, seed=1),
+        occupation=Occupation.random(lattice, {"Na": 0.75}, seed=1),
         temperature=298.0,
         kmc_passes=1000,
         random_seed=1,
     )
-    tracker = sim.run(output_dir="results")
+    results = sim.run(output="nasicon.h5")
 
 The same simulation as a YAML input file (``Simulation.from_file``,
 ``kmcpy run --input``); relative paths are resolved from the file's folder::
@@ -47,36 +46,37 @@ The same simulation as a YAML input file (``Simulation.from_file``,
       supercell_shape: [2, 1, 1]
     events: {type: hop, cutoff: 4.0}          # or: events.json
     model: {type: local_barrier, default_barrier: 300.0}   # or: model.json
-    state: {type: random, fractions: {Na: 0.75}, seed: 1}  # or: initial_state.json
-    run: {temperature: 298.0, kmc_passes: 1000, random_seed: 1, output_dir: results}
+    occupation: {type: random, fractions: {Na: 0.75}, seed: 1}  # or: initial_state.json
+    run: {temperature: 298.0, kmc_passes: 1000, random_seed: 1, output: nasicon.h5}
 
-Custom event sources and state builders become available by ``type`` name with
-``register_event_source`` and ``register_state_builder`` (models:
-``kmcpy.register_model``).
+Input files of kMCpy 0.3 and 0.4 (flat ``Configuration`` files and
+``state:`` sections) are converted when they are read (``upgrade_input``;
+``kmcpy convert`` writes the converted file).
 """
 
 from __future__ import annotations
 
 import warnings
 from pathlib import Path
-from typing import Any, Callable, Mapping, Sequence
+from typing import TYPE_CHECKING, Any, Callable, Mapping, Sequence
 
-import numpy as np
 from pymatgen.core import Structure
 
 from kmcpy.event import EventLib, HopEvents
 from kmcpy.io.files import load_raw_data
 from kmcpy.models.base import BaseModel
-from kmcpy.models.registry import model_class_for_type
-from kmcpy.simulator.config import CONFIG_FIELD_NAMES, Configuration
-from kmcpy.simulator.kmc import KMC
+from kmcpy.models.registry import model_class_for_payload, model_class_for_type
+from kmcpy.simulator.property import BUILTIN_PROPERTY_FIELDS, make_property_spec
+from kmcpy.simulator.settings import SETTING_NAMES, SimulationSettings
 from kmcpy.simulator.state import State
-from kmcpy.simulator.tracker import Tracker
 from kmcpy.structure.lattice_structure import LatticeStructure
 from kmcpy.structure.occupation import Occupation
 
-# Configuration fields that Simulation takes from the lattice structure or the slots.
-_FIELDS_FROM_PARTS = {
+if TYPE_CHECKING:
+    from kmcpy.simulator.results import Results
+
+# Names that are not settings, with where the value goes instead.
+_NOT_SETTINGS = {
     "structure_file": "the LatticeStructure",
     "site_mapping": "the LatticeStructure",
     "supercell_shape": "the LatticeStructure",
@@ -84,11 +84,17 @@ _FIELDS_FROM_PARTS = {
     "event_file": "events=",
     "model_file": "model=",
     "model_type": "model=",
-    "initial_state_file": "state=",
-    "initial_occupations": "state=",
+    "initial_state_file": "occupation=",
+    "initial_occupations": "occupation=",
+    "state": "occupation=",
+    "output_dir": "output= (one HDF5 file)",
+    "mobile_ion_specie": "mobile_species=",
+    "mobile_ion_charge": "mobile_charge=",
+    "builtin_property_enabled": "builtin_properties= (the properties to compute)",
+    "elementary_hop_distance": "nothing: the hop length comes from the events",
 }
 
-# ``type`` names usable in input files for the events and state slots.
+# ``type`` names usable in input files for the events and occupation slots.
 EVENT_SOURCES: dict[str, type] = {}
 STATE_BUILDERS: dict[str, type] = {}
 
@@ -105,7 +111,7 @@ def register_event_source(name: str, *, replace: bool = False):
 
 
 def register_state_builder(name: str, *, replace: bool = False):
-    """Class decorator making a state builder available as ``state: {type: name}``.
+    """Class decorator making a builder available as ``occupation: {type: name}``.
 
     The class needs ``build(lattice_structure) -> State`` and a constructor (or
     ``from_dict``) that accepts the remaining input-file keys. Registering a
@@ -134,10 +140,10 @@ register_event_source("hop")(HopEvents)
 
 @register_state_builder("random")
 class RandomOccupation:
-    """Input-file state ``{type: random, fractions: {...}, seed: ...}``.
+    """Input-file occupation ``{type: random, fractions: {...}, seed: ...}``.
 
-    In Python, pass ``Occupation.random(lattice, fractions, seed=...)`` (``kmcpy.structure.Occupation``)
-    as the state instead.
+    In Python, pass ``Occupation.random(lattice, fractions, seed=...)``
+    (``kmcpy.structure.Occupation``) as the occupation instead.
     """
 
     def __init__(self, fractions: Mapping[str, float], seed: int | None = None) -> None:
@@ -148,35 +154,34 @@ class RandomOccupation:
     def from_dict(cls, data: Mapping[str, Any]) -> "RandomOccupation":
         return cls(**data)
 
+    def as_dict(self) -> dict[str, Any]:
+        return {"fractions": dict(self.fractions), "seed": self.seed}
+
     def build(self, lattice_structure: LatticeStructure) -> State:
         return State(occupations=Occupation.random(lattice_structure, self.fractions, self.seed).values)
 
 
 class Simulation:
-    """A kMC run on a lattice structure, assembled from one component per slot.
+    """A kMC simulation: a lattice structure, one component per slot, and settings.
+
+    ``Simulation`` only describes the run; ``run`` runs it (each call starts
+    again from the initial occupation) and returns the ``Results``.
 
     Parameters:
         lattice_structure: The simulated supercell (``LatticeStructure``,
             see ``LatticeStructure.make_supercell``).
-        events: Event slot (see the module docstring). ``None`` (the
-            default) uses the events of the model's own hop, for a model from
-            ``CompositeLCEModel.build``.
         model: Rate-model slot.
-        state: Initial-state slot.
-        output_dir: Default result folder for ``run``.
-        **settings: Run settings. Usually only ``temperature`` (K) and
-            ``kmc_passes`` are needed, plus ``random_seed`` for reproducible
-            runs. Optional: ``attempt_frequency`` (Hz, default 1e13),
-            ``equilibration_passes`` (default 1000), ``name`` (label in result
-            file names), ``dimension`` (of diffusion, default 3), and the
-            property-sampling settings (see ``Configuration.help_fields()``).
+        occupation: Initial-occupation slot.
+        events: Event slot. ``None`` (the default) uses the events of the
+            model's own hop, for a model from ``CompositeLCEModel.build``.
+        output: Default HDF5 result file of ``run``; ``None`` keeps the
+            results in memory only.
+        **settings: The run settings (``SimulationSettings``). Usually
+            ``temperature`` (K), ``kmc_passes`` and ``random_seed``.
 
-    Derived from the parts unless given explicitly:
-
-    - ``mobile_ion_specie``: the species with a vacancy state in ``site_mapping``;
-    - ``mobile_ion_charge``: its oxidation state in the structure (guessed if
-      the CIF has none);
-    - ``elementary_hop_distance``: the hop length of the events (Angstrom).
+    ``settings`` is the resulting ``SimulationSettings``. The mobile species
+    and its charge, when not given, are worked out from the parts when the
+    simulation runs.
     """
 
     def __init__(
@@ -184,56 +189,94 @@ class Simulation:
         lattice_structure: LatticeStructure,
         *,
         model: Any,
-        state: Any,
+        occupation: Any,
         events: Any = None,
-        output_dir: str | Path | None = None,
+        output: str | Path | None = None,
         **settings: Any,
     ) -> None:
-        owned = sorted(set(settings) & set(_FIELDS_FROM_PARTS))
-        if owned:
+        misplaced = sorted(set(settings) & set(_NOT_SETTINGS))
+        if misplaced:
             raise ValueError(
-                "These settings come from the simulation parts: "
-                + ", ".join(f"{name} (set via {_FIELDS_FROM_PARTS[name]})" for name in owned)
+                "Not run settings: "
+                + "; ".join(f"{name} -> use {_NOT_SETTINGS[name]}" for name in misplaced)
             )
-        if "mobile_ion_specie" not in settings:
-            mobile_species = lattice_structure.mobile_species
-            if len(mobile_species) != 1:
-                raise ValueError(
-                    f"Cannot infer one mobile species from the site mapping "
-                    f"(found {mobile_species}); pass mobile_ion_specie=..."
-                )
-            settings["mobile_ion_specie"] = mobile_species[0]
-        if "mobile_ion_charge" not in settings:
-            settings["mobile_ion_charge"] = _mobile_ion_charge(
-                lattice_structure, settings["mobile_ion_specie"]
-            )
-        self._derive_hop_distance = "elementary_hop_distance" not in settings
-
+        unknown = sorted(set(settings) - SETTING_NAMES)
+        if unknown:
+            raise ValueError(f"Unknown settings {unknown}; valid settings: {sorted(SETTING_NAMES)}")
         self.lattice_structure = lattice_structure
         self.events = events
         self.model = model
-        self.state = state
-        self.output_dir = output_dir
-        self.config = Configuration(
-            site_mapping=lattice_structure.site_mapping,
-            supercell_shape=lattice_structure.supercell_shape,
-            **settings,
-        )
+        self.occupation = occupation
+        self.output = Path(output) if output is not None else None
+        self.settings = SimulationSettings(**settings)
         self._event_lib: EventLib | None = None
         self._model = None
         self._attachments: list[tuple[Callable, dict[str, Any]]] = []
 
-    def attach(self, func: Callable, **kwargs: Any) -> "Simulation":
-        """Attach a property callback ``func(state, step, sim_time)``; see ``KMC.attach``."""
-        self._attachments.append((func, kwargs))
+    def attach(
+        self,
+        func: Callable[[State, int, float], Any],
+        *,
+        interval: int | None = None,
+        time_interval: float | None = None,
+        name: str | None = None,
+        store: bool = True,
+        max_records: int | None = None,
+        on_error: Callable[[Exception, State, int, float], bool] | None = None,
+        enabled: bool = True,
+    ) -> "Simulation":
+        """Record ``func(state, step, time)`` during the run, as property ``name``.
+
+        Args:
+            func: Called with the simulation state, the step and the
+                simulated time in s; its return value is stored.
+            interval: Steps between calls (default: the run's sampling schedule).
+            time_interval: Simulated time between calls in s.
+            name: Name of the property in the results (default ``func.__name__``).
+            store: Store the return values (``False``: call only).
+            max_records: Keep only the latest records.
+            on_error: Called with ``(exception, state, step, time)`` when
+                ``func`` fails; return ``True`` to continue the run.
+            enabled: ``False`` attaches it switched off.
+
+        Returns the simulation, so calls can be chained.
+        """
+        options = dict(
+            interval=interval,
+            time_interval=time_interval,
+            name=name,
+            store=store,
+            max_records=max_records,
+            on_error=on_error,
+            enabled=enabled,
+        )
+        make_property_spec(
+            func,
+            **options,
+            existing_names={spec.get("name") or getattr(f, "__name__", None) for f, spec in self._attachments},
+        )
+        self._attachments.append((func, options))
         return self
 
-    def event_lib(self) -> EventLib:
-        """Return the event library, generating or loading it once."""
+    def run(self, output: str | Path | None = None) -> "Results":
+        """Run the simulation and return its ``Results``.
+
+        ``output`` (default: the ``output`` given at construction) is the
+        HDF5 file written during the run; without one the results stay in
+        memory.
+        """
+        from kmcpy.simulator.engine import KMCEngine
+
+        return KMCEngine(self).run(output=output if output is not None else self.output)
+
+    # ----- the parts, resolved once -----------------------------------------
+
+    def _resolved_events(self) -> EventLib:
+        """The event library, generated or loaded once."""
         if self._event_lib is None:
             events = self.events
             if events is None:
-                hop_events = getattr(self.model_object(), "hop_events", None)
+                hop_events = getattr(self._resolved_model(), "hop_events", None)
                 events = hop_events() if callable(hop_events) else None
                 if events is None:
                     raise ValueError(
@@ -244,62 +287,72 @@ class Simulation:
             self._event_lib = _resolve_events(events, self.lattice_structure)
         return self._event_lib
 
-    def model_object(self):
-        """Return the rate model, loading it once if it was given as a file."""
+    def _resolved_model(self):
+        """The rate model, loaded once if it was given as a file."""
         if self._model is None:
             self._model = _resolve_model(self.model)
         return self._model
 
-    def build(self) -> KMC:
-        """Assemble a ready-to-run ``KMC`` with a fresh copy of the initial state."""
-        if self._derive_hop_distance:
-            self.config = self.config.with_system_changes(
-                elementary_hop_distance=_hop_distance(self.lattice_structure, self.event_lib())
-            )
-            self._derive_hop_distance = False
-        kmc = KMC.from_parts(
-            self.lattice_structure,
-            self.model_object(),
-            self.event_lib(),
-            _resolve_state(self.state, self.lattice_structure),
-            self.config,
-        )
-        for func, kwargs in self._attachments:
-            kmc.attach(func, **kwargs)
-        return kmc
+    def _initial_state(self) -> State:
+        """A fresh state with the initial occupation."""
+        return _resolve_state(self.occupation, self.lattice_structure)
 
-    def run(self, *, output_dir: str | Path | None = None, label: str | None = None) -> Tracker:
-        """Run the simulation; result files go to ``output_dir``.
+    # ----- input files --------------------------------------------------------
 
-        Defaults to the ``output_dir`` given at construction, then the working
-        directory.
+    def as_dict(self) -> dict[str, Any]:
+        """The simulation as input-file sections, with its objects embedded.
+
+        Parts given as files stay file paths; Python objects are written
+        out (the lattice structure with its template structure, models with
+        their parameters, occupations as species indices).
         """
-        return self.build().run(
-            label=label,
-            output_dir=output_dir if output_dir is not None else self.output_dir,
-        )
+        run = self.settings.as_dict()
+        if self.output is not None:
+            run["output"] = str(self.output)
+        return {
+            "@module": type(self).__module__,
+            "@class": type(self).__name__,
+            "lattice_structure": lattice_structure_spec(self.lattice_structure),
+            "events": _events_spec(self.events),
+            "model": _model_spec(self.model),
+            "occupation": _occupation_spec(self.occupation),
+            "run": run,
+        }
+
+    def _record(self, initial_occupation: Sequence[int]) -> dict[str, Any]:
+        """``as_dict`` with the initial occupation actually used, for result files."""
+        data = self.as_dict()
+        data["occupation"] = {"occupations": [int(value) for value in initial_occupation]}
+        return data
+
+    def to(self, filename: str | Path) -> None:
+        """Write the simulation as an input file (YAML or JSON, by suffix)."""
+        from monty.serialization import dumpfn
+
+        data = self.as_dict()
+        data.pop("@module")
+        data.pop("@class")
+        dumpfn(data, str(filename))
 
     @classmethod
     def from_file(cls, filename: str | Path) -> "Simulation":
-        """Load a simulation input file (YAML/JSON) with ``lattice_structure``/``events``/... sections."""
+        """Load an input file (YAML/JSON) with ``lattice_structure``/``events``/... sections.
+
+        Relative paths are resolved from the file's folder. kMCpy 0.3/0.4
+        input files are converted (``upgrade_input``).
+        """
         path = Path(filename)
-        data = load_raw_data(path)
-        return cls.from_dict(data, base_dir=path.parent)
+        return cls.from_dict(load_raw_data(path), base_dir=path.parent)
 
     @classmethod
     def from_dict(cls, data: Mapping[str, Any], base_dir: str | Path = ".") -> "Simulation":
         """Build from input-file sections; relative paths are resolved from ``base_dir``."""
+        data = upgrade_input(data)
         validate_simulation_input(data)
         base = Path(base_dir)
-        lattice_data = data["lattice_structure"]
-        lattice_structure = LatticeStructure.from_cif(
-            _resolve_path(lattice_data["structure"], base),
-            site_mapping=lattice_data.get("site_mapping"),
-            primitive=bool(lattice_data.get("primitive", False)),
-            supercell_shape=lattice_data.get("supercell_shape", (1, 1, 1)),
-        )
+        lattice_structure = lattice_structure_from_spec(data["lattice_structure"], base)
         run = dict(data.get("run") or {})
-        output_dir = run.pop("output_dir", None)
+        output = run.pop("output", None)
         return cls(
             lattice_structure,
             events=(
@@ -308,29 +361,151 @@ class Simulation:
                 else None
             ),
             model=_model_from_spec(data["model"], base),
-            state=_state_from_spec(data["state"], base),
-            output_dir=_resolve_path(output_dir, base) if output_dir is not None else None,
+            occupation=_occupation_from_spec(data["occupation"], base, lattice_structure),
+            output=_resolve_path(output, base) if output is not None else None,
             **run,
         )
 
 
-SIMULATION_SECTIONS = ("lattice_structure", "events", "model", "state", "run")
-_LATTICE_STRUCTURE_KEYS = {"structure", "site_mapping", "supercell_shape", "primitive"}
+SIMULATION_SECTIONS = ("lattice_structure", "events", "model", "occupation", "run")
+_LATTICE_STRUCTURE_KEYS = {"structure", "site_mapping", "supercell_shape", "primitive", "basis_type"}
+
+# Fields of the flat 0.3/0.4 ``Configuration`` input format.
+_FLAT_SYSTEM_FIELDS = {
+    "structure_file", "supercell_shape", "dimension", "mobile_ion_specie", "mobile_ion_charge",
+    "elementary_hop_distance", "model_type", "model_file", "event_file", "site_mapping",
+    "convert_to_primitive_cell", "initial_state_file", "initial_occupations",
+}
+_FLAT_RUNTIME_FIELDS = {
+    "temperature", "attempt_frequency", "equilibration_passes", "kmc_passes", "random_seed",
+    "rate_sum", "name", "property_sampling_interval", "property_sampling_time_interval",
+    "builtin_property_enabled", "property_callbacks",
+}
 
 
 def is_simulation_input(data: Any) -> bool:
-    """Return whether loaded input-file data uses the sectioned simulation format."""
-    return isinstance(data, Mapping) and "lattice_structure" in data
+    """Whether loaded input-file data is a simulation input (any kMCpy version)."""
+    return isinstance(data, Mapping) and (
+        "lattice_structure" in data or "kmc" in data or bool(_FLAT_SYSTEM_FIELDS & set(data))
+    )
+
+
+def upgrade_input(data: Mapping[str, Any]) -> dict[str, Any]:
+    """Convert a kMCpy 0.3/0.4 input to the current sections; current inputs are returned as they are.
+
+    - flat ``Configuration`` fields (optionally under ``kmc: {type: ..., <type>: {...}}``)
+      become ``lattice_structure``/``events``/``model``/``occupation``/``run``
+      sections, with the results written to ``<name>.h5``;
+    - ``state:`` becomes ``occupation:``;
+    - in ``run:``, ``output_dir`` becomes ``output: <output_dir>/<name>.h5``,
+      ``mobile_ion_specie``/``mobile_ion_charge`` become
+      ``mobile_species``/``mobile_charge``, ``builtin_property_enabled``
+      becomes the list ``builtin_properties``, and ``elementary_hop_distance``
+      is dropped (the hop length comes from the events).
+    """
+    if not isinstance(data, Mapping):
+        raise ValueError("A simulation input must be a mapping of sections")
+    data = {key: value for key, value in data.items() if not str(key).startswith("@")}
+    notes: list[str] = []
+    if "lattice_structure" not in data:
+        data = _sections_from_flat(_flat_fields(data), notes)
+    if "state" in data:
+        if "occupation" in data:
+            raise ValueError("Give one of occupation: and state: (the 0.4 name)")
+        data["occupation"] = data.pop("state")
+        notes.append("state: -> occupation:")
+    run = dict(data.get("run") or {})
+    if "output_dir" in run:
+        output_dir = run.pop("output_dir")
+        if run.get("output") is None and output_dir is not None:
+            run["output"] = str(Path(output_dir) / f"{run.get('name') or 'kmc'}.h5")
+        notes.append("run.output_dir -> run.output (one HDF5 file)")
+    for old, new in (("mobile_ion_specie", "mobile_species"), ("mobile_ion_charge", "mobile_charge")):
+        if old in run:
+            run[new] = run.pop(old)
+            notes.append(f"run.{old} -> run.{new}")
+    if "builtin_property_enabled" in run:
+        enabled = run.pop("builtin_property_enabled") or {}
+        run["builtin_properties"] = [name for name in BUILTIN_PROPERTY_FIELDS if enabled.get(name, True)]
+        notes.append("run.builtin_property_enabled -> run.builtin_properties")
+    if "elementary_hop_distance" in run:
+        run.pop("elementary_hop_distance")
+        notes.append("run.elementary_hop_distance dropped (the hop length comes from the events)")
+    if "run" in data or run:
+        data["run"] = run
+    if notes:
+        warnings.warn(
+            "Converted a kMCpy 0.3/0.4 input: " + "; ".join(notes)
+            + ". `kmcpy convert` writes the converted file.",
+            UserWarning,
+            stacklevel=3,
+        )
+    return data
+
+
+def _flat_fields(data: Mapping[str, Any]) -> dict[str, Any]:
+    """Fields of a flat input, also from a ``kmc: {type: ..., <type>: {...}}`` section."""
+    if not (_FLAT_SYSTEM_FIELDS | _FLAT_RUNTIME_FIELDS) & set(data) and "kmc" in data:
+        section = data["kmc"]
+        if isinstance(section, Mapping) and "type" in section:
+            section = section[section["type"]]
+        data = section
+    if not isinstance(data, Mapping):
+        raise ValueError("The kmc section of a flat input must be a mapping")
+    unknown = sorted(set(data) - _FLAT_SYSTEM_FIELDS - _FLAT_RUNTIME_FIELDS)
+    if unknown:
+        raise ValueError(
+            f"Unknown input fields {unknown}: not a simulation input "
+            f"(sections {list(SIMULATION_SECTIONS)}) nor a 0.3/0.4 flat input"
+        )
+    return dict(data)
+
+
+def _sections_from_flat(fields: dict[str, Any], notes: list[str]) -> dict[str, Any]:
+    if not fields.get("structure_file"):
+        raise ValueError("A flat (0.3/0.4) input needs structure_file")
+    notes.append("flat Configuration fields -> sections")
+    lattice = {"structure": fields.pop("structure_file")}
+    for old, new in (("site_mapping", "site_mapping"), ("supercell_shape", "supercell_shape"),
+                     ("convert_to_primitive_cell", "primitive")):
+        if fields.get(old) is not None:
+            lattice[new] = fields.pop(old)
+        else:
+            fields.pop(old, None)
+    data: dict[str, Any] = {"lattice_structure": lattice}
+    event_file = fields.pop("event_file", None)
+    if event_file:
+        data["events"] = event_file
+    model_file = fields.pop("model_file", None)
+    model_type = fields.pop("model_type", None)
+    if not model_file:
+        raise ValueError("A flat (0.3/0.4) input needs model_file")
+    data["model"] = {"file": model_file, "type": model_type} if model_type else model_file
+    occupations = fields.pop("initial_occupations", None)
+    state_file = fields.pop("initial_state_file", None)
+    if occupations is not None:
+        data["occupation"] = {"occupations": list(occupations)}
+    elif state_file:
+        data["occupation"] = state_file
+    else:
+        raise ValueError("A flat (0.3/0.4) input needs initial_state_file or initial_occupations")
+    # Defaults of the 0.4 Configuration, which the current settings do not have.
+    fields.setdefault("temperature", 300.0)
+    fields.setdefault("kmc_passes", 10000)
+    fields.setdefault("name", "DefaultSimulation")
+    fields.setdefault("output", f"{fields['name']}.h5")
+    data["run"] = fields
+    return data
 
 
 def validate_simulation_input(data: Mapping[str, Any]) -> None:
-    """Check sections, ``type`` names, and run-setting names without reading any files."""
+    """Check sections, ``type`` names and run-setting names without reading any files."""
     if not isinstance(data, Mapping):
         raise ValueError("Simulation input must be a mapping of sections")
     unknown = sorted(set(data) - set(SIMULATION_SECTIONS))
     if unknown:
         raise ValueError(f"Unknown simulation input sections: {unknown}. Expected {list(SIMULATION_SECTIONS)}")
-    missing = [section for section in ("lattice_structure", "model", "state") if section not in data]
+    missing = [section for section in ("lattice_structure", "model", "occupation") if section not in data]
     if missing:
         raise ValueError(f"Simulation input is missing sections: {missing}")
 
@@ -339,23 +514,103 @@ def validate_simulation_input(data: Mapping[str, Any]) -> None:
         raise ValueError("lattice_structure needs 'structure' (a CIF path)")
     unknown = sorted(set(lattice) - _LATTICE_STRUCTURE_KEYS)
     if unknown:
-        raise ValueError(
-            f"Unknown lattice_structure keys: {unknown}. Expected {sorted(_LATTICE_STRUCTURE_KEYS)}"
-        )
+        raise ValueError(f"Unknown lattice_structure keys: {unknown}. Expected {sorted(_LATTICE_STRUCTURE_KEYS)}")
 
-    for section, registry in (("events", EVENT_SOURCES), ("state", STATE_BUILDERS)):
+    for section, registry in (("events", EVENT_SOURCES), ("occupation", STATE_BUILDERS)):
         spec = data.get(section)
         if isinstance(spec, Mapping) and "type" in spec and spec["type"] not in registry:
             raise ValueError(f"Unknown {section} type {spec['type']!r}. Available: {sorted(registry)}")
     model = data["model"]
-    if isinstance(model, Mapping) and "type" in model:
+    if isinstance(model, Mapping) and "type" in model and "file" not in model:
         model_class_for_type(model["type"])
 
     run = data.get("run") or {}
-    allowed = (CONFIG_FIELD_NAMES - set(_FIELDS_FROM_PARTS)) | {"output_dir"}
-    unknown = sorted(set(run) - allowed)
+    unknown = sorted(set(run) - SETTING_NAMES - {"output"})
     if unknown:
-        raise ValueError(f"Unknown run settings: {unknown}. See Configuration.help_fields().")
+        raise ValueError(f"Unknown run settings: {unknown}. Valid settings: {sorted(SETTING_NAMES)} and output")
+
+
+# ----- specs: how each part is written to and read from input files ----------
+
+
+def lattice_structure_spec(lattice_structure: LatticeStructure) -> dict[str, Any]:
+    """The ``lattice_structure`` section of a lattice structure, with its template structure."""
+    return {
+        "structure": lattice_structure.template_structure.as_dict(),
+        "site_mapping": lattice_structure.site_mapping,
+        "supercell_shape": list(lattice_structure.supercell_shape),
+        "basis_type": lattice_structure.basis_type,
+    }
+
+
+def lattice_structure_from_spec(spec: Mapping[str, Any], base: Path) -> LatticeStructure:
+    """A lattice structure from a ``lattice_structure`` section (CIF path or embedded structure)."""
+    structure = spec["structure"]
+    supercell_shape = tuple(spec.get("supercell_shape", (1, 1, 1)))
+    if isinstance(structure, Mapping):
+        return LatticeStructure(
+            Structure.from_dict(structure),
+            spec.get("site_mapping"),
+            basis_type=spec.get("basis_type", "chebyshev"),
+            supercell_shape=supercell_shape,
+        )
+    return LatticeStructure.from_cif(
+        _resolve_path(structure, base),
+        site_mapping=spec.get("site_mapping"),
+        primitive=bool(spec.get("primitive", False)),
+        supercell_shape=supercell_shape,
+        basis_type=spec.get("basis_type", "chebyshev"),
+    )
+
+
+def _registered_name(component: Any, registry: Mapping[str, type]) -> str | None:
+    for name, component_type in registry.items():
+        if type(component) is component_type:
+            return name
+    return None
+
+
+def _not_reloadable(component: Any) -> dict[str, Any]:
+    return {"not_reloadable": repr(component)}
+
+
+def _events_spec(events: Any) -> Any:
+    if events is None:
+        return None
+    if isinstance(events, (str, Path)):
+        return {"file": str(events)}
+    if isinstance(events, EventLib):
+        return {"@module": type(events).__module__, "@class": type(events).__name__, **events.as_dict()}
+    name = _registered_name(events, EVENT_SOURCES)
+    if name is not None and callable(getattr(events, "as_dict", None)):
+        return {"type": name, **events.as_dict()}
+    return _not_reloadable(events)
+
+
+def _model_spec(model: Any) -> Any:
+    if isinstance(model, (str, Path)):
+        return {"file": str(model)}
+    try:
+        return model.as_dict()
+    except Exception:  # models of external callables cannot be written out
+        return _not_reloadable(model)
+
+
+def _occupation_spec(occupation: Any) -> Any:
+    if isinstance(occupation, (str, Path)):
+        return {"file": str(occupation)}
+    if isinstance(occupation, Occupation):
+        return {"occupations": [int(value) for value in occupation.values]}
+    if isinstance(occupation, State):
+        return {"occupations": [int(value) for value in occupation.occupations]}
+    if isinstance(occupation, Structure):
+        return {"structure": occupation.as_dict()}
+    name = _registered_name(occupation, STATE_BUILDERS)
+    if name is not None and callable(getattr(occupation, "as_dict", None)):
+        return {"type": name, **occupation.as_dict()}
+    if isinstance(occupation, Sequence):
+        return {"occupations": [int(value) for value in occupation]}
+    return _not_reloadable(occupation)
 
 
 def _resolve_path(value: str | Path, base: Path) -> Path:
@@ -363,12 +618,23 @@ def _resolve_path(value: str | Path, base: Path) -> Path:
     return path if path.is_absolute() else base / path
 
 
+def _require_reloadable(spec: Any, section: str) -> None:
+    if isinstance(spec, Mapping) and "not_reloadable" in spec:
+        raise ValueError(
+            f"The {section} of this simulation could not be written out "
+            f"({spec['not_reloadable']}); pass it again in Python."
+        )
+
+
 def _component_from_spec(spec: Any, registry: Mapping[str, type], base: Path) -> Any:
-    """A path (string or ``{file: ...}``) or a ``{type: ..., **options}`` plugin spec."""
+    """A path (string or ``{file: ...}``), a ``{type: ..., **options}`` spec, or an embedded object."""
+    _require_reloadable(spec, "events")
     if isinstance(spec, (str, Path)):
         return _resolve_path(spec, base)
     if isinstance(spec, Mapping) and set(spec) == {"file"}:
         return _resolve_path(spec["file"], base)
+    if isinstance(spec, Mapping) and "@class" in spec and spec["@class"] == "EventLib":
+        return EventLib.from_dict({key: value for key, value in spec.items() if not key.startswith("@")})
     if isinstance(spec, Mapping) and "type" in spec:
         options = {key: value for key, value in spec.items() if key != "type"}
         component = registry[spec["type"]]
@@ -378,6 +644,9 @@ def _component_from_spec(spec: Any, registry: Mapping[str, type], base: Path) ->
 
 
 def _model_from_spec(spec: Any, base: Path) -> Any:
+    _require_reloadable(spec, "model")
+    if isinstance(spec, Mapping) and "@module" in spec and "@class" in spec:
+        return model_class_for_payload(spec).from_dict(spec)
     if isinstance(spec, Mapping) and "type" in spec and "file" not in spec:
         options = {key: value for key, value in spec.items() if key != "type"}
         return model_class_for_type(spec["type"]).from_dict(options)
@@ -386,53 +655,13 @@ def _model_from_spec(spec: Any, base: Path) -> Any:
     return _component_from_spec(spec, {}, base)
 
 
-def _state_from_spec(spec: Any, base: Path) -> Any:
+def _occupation_from_spec(spec: Any, base: Path, lattice_structure: LatticeStructure) -> Any:
+    _require_reloadable(spec, "occupation")
     if isinstance(spec, Mapping) and set(spec) == {"occupations"}:
         return list(spec["occupations"])
+    if isinstance(spec, Mapping) and set(spec) == {"structure"}:
+        return Structure.from_dict(spec["structure"])
     return _component_from_spec(spec, STATE_BUILDERS, base)
-
-
-def _mobile_ion_charge(lattice_structure: LatticeStructure, species: str) -> float:
-    """Oxidation state of ``species`` in the structure, guessed if the CIF has none."""
-    structure = lattice_structure.template_structure.copy()
-    charges = {getattr(site.specie, "oxi_state", None) for site in structure if site.specie.symbol == species}
-    if charges in ({None}, {0}, set()):
-        structure.remove_oxidation_states()
-        try:
-            structure.add_oxidation_state_by_guess()
-        except ValueError:
-            pass
-        charges = {getattr(site.specie, "oxi_state", None) for site in structure if site.specie.symbol == species}
-    charges.discard(None)
-    if len(charges) != 1 or not next(iter(charges)):
-        warnings.warn(
-            f"Could not determine the charge of {species!r}; using 1. "
-            "Pass mobile_ion_charge=... for the conductivity.",
-            UserWarning,
-            stacklevel=3,
-        )
-        return 1.0
-    return float(abs(next(iter(charges))))
-
-
-def _hop_distance(lattice_structure: LatticeStructure, event_lib: EventLib) -> float:
-    """Hop length of the events in Angstrom (root mean square if they differ)."""
-    structure = lattice_structure.active_structure()
-    lengths = np.array(
-        [structure.get_distance(*map(int, event.mobile_ion_indices)) for event in event_lib.events]
-    )
-    if np.ptp(lengths) > 1e-3:
-        rms = float(np.sqrt(np.mean(lengths**2)))
-        warnings.warn(
-            f"Events have hop lengths from {lengths.min():.3f} to {lengths.max():.3f} "
-            f"Angstrom; using their root-mean-square {rms:.3f} Angstrom as "
-            "elementary_hop_distance for the correlation factor. Pass "
-            "elementary_hop_distance=... to choose another value.",
-            UserWarning,
-            stacklevel=3,
-        )
-        return rms
-    return float(np.mean(lengths))
 
 
 def _resolve_events(events: Any, lattice_structure: LatticeStructure) -> EventLib:
@@ -452,31 +681,38 @@ def _resolve_model(model: Any):
         return BaseModel.load(str(model))
     if callable(getattr(model, "compute_probability", None)):
         return model
-    raise TypeError(
-        "model must be a model-file path or an object with compute_probability(...)"
-    )
+    raise TypeError("model must be a model-file path or an object with compute_probability(...)")
 
 
-def _resolve_state(state: Any, lattice_structure: LatticeStructure) -> State:
+def _resolve_state(occupation: Any, lattice_structure: LatticeStructure) -> State:
     order = lattice_structure.active_site_order
-    if isinstance(state, Occupation):
-        if state.lattice_structure.active_site_order.fingerprint != order.fingerprint:
+    if isinstance(occupation, Occupation):
+        if occupation.lattice_structure.active_site_order.fingerprint != order.fingerprint:
             raise ValueError(
                 "The occupation belongs to a different cell than the simulation; "
                 "create it on the simulated lattice (after make_supercell)."
             )
-        return State(occupations=list(state.values))
-    if isinstance(state, Structure):
-        return State(occupations=Occupation.from_structure(lattice_structure, state).values)
-    if isinstance(state, State):
-        return state.copy()
-    if isinstance(state, (str, Path)):
-        return State.from_file(str(state), supercell_shape=lattice_structure.supercell_shape, active_site_order=order)
-    if callable(getattr(state, "build", None)):
-        return state.build(lattice_structure)
-    if isinstance(state, Sequence):
-        return State.from_occupations(list(state), active_site_order=order)
+        return State(occupations=list(occupation.values))
+    if isinstance(occupation, Structure):
+        return State(occupations=Occupation.from_structure(lattice_structure, occupation).values)
+    if isinstance(occupation, State):
+        return occupation.copy()
+    if isinstance(occupation, (str, Path)):
+        return State.from_file(str(occupation), supercell_shape=lattice_structure.supercell_shape, active_site_order=order)
+    if callable(getattr(occupation, "build", None)):
+        return occupation.build(lattice_structure)
+    if isinstance(occupation, Sequence):
+        return State.from_occupations(list(occupation), active_site_order=order)
     raise TypeError(
-        "state must be an Occupation, an ordered Structure, a State, an initial-state "
-        "file path, a list of occupations, or an object with build(lattice_structure)"
+        "occupation must be an Occupation, an ordered Structure, a State, an initial-state "
+        "file path, a list of species indices, or an object with build(lattice_structure)"
     )
+
+
+__all__ = [
+    "Simulation",
+    "RandomOccupation",
+    "register_event_source",
+    "register_state_builder",
+    "upgrade_input",
+]

@@ -31,8 +31,8 @@ def build_model(name: str):
     raise ValueError(f"Unknown model {name!r}")
 
 
-def build_state(lattice, na_fraction: float | None, seed: int):
-    """The state slot: a stored initial state or a random occupation."""
+def build_occupation(lattice, na_fraction: float | None, seed: int):
+    """The occupation slot: a stored initial state or a random occupation."""
     if na_fraction is None:
         return DATA / "input" / "initial_state.json"
     return Occupation.random(lattice, {"Na": na_fraction}, seed=seed)
@@ -46,7 +46,7 @@ def main(argv=None):
     parser.add_argument("--temperature", type=float, default=298.0, help="K")
     parser.add_argument("--kmc-passes", type=int, default=100)
     parser.add_argument("--random-seed", type=int, default=12345)
-    parser.add_argument("--output-dir", default="example/output/tutorial")
+    parser.add_argument("--output", default=None, help="HDF5 result file (default: example/output/<name>.h5)")
     args = parser.parse_args(argv)
 
     lattice = kmcpy.LatticeStructure.from_cif(
@@ -63,7 +63,7 @@ def main(argv=None):
             site="Na1",
         ),
         model=build_model(args.model),
-        state=build_state(lattice, args.na_fraction, args.random_seed),
+        occupation=build_occupation(lattice, args.na_fraction, args.random_seed),
         temperature=args.temperature,
         attempt_frequency=5e12,
         equilibration_passes=1,
@@ -81,14 +81,14 @@ def main(argv=None):
 
     simulation.attach(na_fraction, interval=50, name="na_fraction")
 
-    tracker = simulation.run(output_dir=args.output_dir)
-    time, msd, d_jump, d_tracer, conductivity, haven_ratio, f = tracker.return_current_info()
+    output = Path(args.output or f"example/output/{simulation.settings.name}.h5")
+    results = simulation.run(output=output)
     print(f"Model: {args.model}")
-    print(f"Tracer diffusivity: {d_tracer:.3e} cm^2/s")
-    print(f"Conductivity:       {conductivity:.3f} mS/cm")
-    print(f"Na fraction:        {tracker.get_property_records('na_fraction')[-1]['value']:.3f}")
-    print(f"Results written to: {Path(args.output_dir).resolve()}")
-    return tracker
+    print(f"Tracer diffusivity: {results.tracer_diffusivity:.3e} cm^2/s")
+    print(f"Conductivity:       {results.conductivity:.3f} mS/cm")
+    print(f"Na fraction:        {results.properties['na_fraction'][-1]['value']:.3f}")
+    print(f"Results written to: {output.resolve()}")
+    return results
 
 
 if __name__ == "__main__":

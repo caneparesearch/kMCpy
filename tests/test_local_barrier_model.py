@@ -6,7 +6,7 @@ import pytest
 from kmcpy.event import Event
 from kmcpy.models.base import BaseModel
 from kmcpy.models.local_barrier_model import LocalBarrierModel
-from kmcpy.simulator.config import Configuration, RuntimeConfig
+from kmcpy.simulator.settings import SimulationSettings
 from kmcpy.simulator.state import State
 from kmcpy.units import BOLTZMANN_CONSTANT_MEV_PER_K
 
@@ -23,7 +23,7 @@ def test_local_barrier_constant_barrier(event):
 
     assert model.compute(simulation_state=state, event=event) == 300.0
 
-    runtime_config = RuntimeConfig(temperature=300.0, attempt_frequency=1e13)
+    runtime_config = SimulationSettings(temperature=300.0, kmc_passes=1)
     probability = model.compute_probability(
         event=event,
         runtime_config=runtime_config,
@@ -37,7 +37,7 @@ def test_local_barrier_constant_barrier(event):
 def test_local_barrier_probability_uses_precomputed_hop_state_codes(event):
     model = LocalBarrierModel.constant_barrier(300.0)
     event.hop_state_codes = (2, 1, 1, 2)
-    runtime_config = RuntimeConfig(temperature=300.0, attempt_frequency=1e13)
+    runtime_config = SimulationSettings(temperature=300.0, kmc_passes=1)
 
     active_probability = model.compute_probability(
         event=event,
@@ -214,7 +214,7 @@ def test_local_barrier_from_exact_entries_matches_payload():
 
 
 @pytest.mark.unit
-def test_local_barrier_model_file_roundtrip_and_config_dispatch(tmp_path: Path):
+def test_local_barrier_model_file_roundtrip_and_dispatch(tmp_path: Path):
     model = LocalBarrierModel.constant_barrier(275.0)
     model_file = tmp_path / "local_barrier.json"
     model.to(str(model_file))
@@ -222,12 +222,7 @@ def test_local_barrier_model_file_roundtrip_and_config_dispatch(tmp_path: Path):
     loaded = LocalBarrierModel.from_file(str(model_file))
     assert loaded.default_properties["barrier"] == 275.0
 
-    config = Configuration(
-        structure_file="fake_structure.cif",
-        event_file="fake_events.json",
-        model_file=str(model_file),
-    )
-    dispatched = BaseModel.from_config(config)
+    dispatched = BaseModel.load(model_file)
     assert isinstance(dispatched, LocalBarrierModel)
 
 

@@ -8,12 +8,12 @@ The top level holds what a typical script starts from::
     lattice = kmcpy.LatticeStructure.from_cif("nasicon.cif", site_mapping={...})
     model = kmcpy.CompositeLCEModel.build(lattice, site="Na1")   # or kmcpy.LocalBarrierModel
     model.fit([kmcpy.NEBEntry.from_vasp_dir(path) for path in ...])
-    kmcpy.Simulation(lattice, model=model, state=Occupation.random(lattice, {"Na": 0.75}), ...).run()
+    results = kmcpy.Simulation(lattice, model=model, occupation=Occupation.random(lattice, {"Na": 0.75}), ...).run()
 
 Everything else lives in its subpackage: ``kmcpy.structure`` (lattice, occupation,
 local environments, basis), ``kmcpy.event`` (events), ``kmcpy.models`` (rate models
-and fitting), ``kmcpy.simulator`` (the kMC engine, ``Configuration``, ``State``,
-``Tracker``), ``kmcpy.io`` (files and NEB data), and ``kmcpy.units``.
+and fitting), ``kmcpy.simulator`` (``SimulationSettings``, ``Results``, ``Trajectory``,
+``State``), ``kmcpy.io`` (files and NEB data), and ``kmcpy.units``.
 """
 
 import logging
@@ -23,6 +23,7 @@ from .io.neb.entry import NEBEntry
 from .models import BaseModel, CompositeLCEModel, LocalBarrierModel
 from .models.registry import register_model
 from .event import HopEvents
+from .simulator.results import Results
 from .simulator.simulation import Simulation
 from .structure.lattice_structure import LatticeStructure
 from .logo import __author__ as __author__, __author_email__ as __author_email__
@@ -31,6 +32,7 @@ __all__ = [
     "__version__",
     "LatticeStructure",
     "Simulation",
+    "Results",
     "HopEvents",
     "LocalBarrierModel",
     "CompositeLCEModel",

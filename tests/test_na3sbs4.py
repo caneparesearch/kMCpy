@@ -86,56 +86,6 @@ class TestNa3SbS4(unittest.TestCase):
         )
         self.assertGreater(len(a.orbits), 0)
 
-    def test_simulation_config_basic(self):
-        """Test basic Configuration functionality for Na3SbS4."""
-        from kmcpy.simulator.config import Configuration
-        
-        # Test basic configuration creation
-        config = Configuration(
-            structure_file="fake_structure.cif",  # Required parameter with correct name
-            name="Na3SbS4_Test",
-            temperature=600.0,
-            attempt_frequency=1e13,
-            equilibration_passes=100,
-            kmc_passes=500,
-            dimension=3,
-            elementary_hop_distance=2.0,
-            mobile_ion_charge=1.0,
-            mobile_ion_specie="Na",
-            supercell_shape=(2, 2, 2),  # Use tuple
-            site_mapping={"Na": ["Na", "X"], "Sb": "Sb", "S": "S"},
-            
-            model_file="fake_model.json",
-            event_file="fake_events.json",
-        )
-        
-        self.assertIsNotNone(config.system_config)
-        self.assertIsNotNone(config.runtime_config)
-        
-        # Test dictionary conversion
-        config_dict = config.as_dict()
-        self.assertIn('name', config_dict)
-        self.assertIn('temperature', config_dict)
-        self.assertIn('equilibration_passes', config_dict)
-        self.assertIn('kmc_passes', config_dict)
-        self.assertEqual(config_dict['equilibration_passes'], 100)
-        self.assertEqual(config_dict['kmc_passes'], 500)
-        
-        # Test property access
-        self.assertEqual(config.name, "Na3SbS4_Test")
-        self.assertEqual(config.temperature, 600.0)
-        self.assertEqual(config.attempt_frequency, 1e13)
-        self.assertEqual(config.equilibration_passes, 100)
-        self.assertEqual(config.kmc_passes, 500)
-        
-        # Test parameter modification using available methods
-        modified_config = config.with_runtime_changes(temperature=700.0, name="Modified_Na3SbS4")
-        self.assertEqual(modified_config.temperature, 700.0)
-        self.assertEqual(modified_config.name, "Modified_Na3SbS4")
-        self.assertEqual(modified_config.attempt_frequency, config.attempt_frequency)
-        
-        print("✓ Configuration basic functionality works for Na3SbS4")
-
 
 if __name__ == "__main__":
     unittest.main()

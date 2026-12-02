@@ -7,9 +7,9 @@ from kmcpy.models.base import BaseModel
 from kmcpy.models.composite_lce_model import CompositeLCEModel
 from kmcpy.models.local_cluster_expansion import LocalClusterExpansion
 from kmcpy.models.site_energy import SiteEnergyModel
-from kmcpy.simulator.kmc import KMC
+from kmcpy.simulator.engine import KMCEngine
 from kmcpy.simulator.rate_sums import RateSums
-from kmcpy.simulator.config import RuntimeConfig
+from kmcpy.simulator.settings import SimulationSettings
 from kmcpy.simulator.state import State
 from kmcpy.structure.active_site_order import ActiveSiteOrder
 from kmcpy.units import BOLTZMANN_CONSTANT_MEV_PER_K
@@ -144,7 +144,7 @@ def test_composite_lce_accepts_external_site_difference_model(hop_event):
         kra_model=FixedLCE(200.0),
         site_model=FixedSiteDifferenceModel(40.0),
     )
-    runtime_config = RuntimeConfig(temperature=300.0, attempt_frequency=1e13)
+    runtime_config = SimulationSettings(temperature=300.0, kmc_passes=1)
     state = State(occupations=[0, 1])
 
     probability = model.compute_probability(
@@ -166,7 +166,7 @@ def test_composite_lce_applies_event_direction_to_site_lce_difference(hop_event)
         kra_model=FixedLCE(200.0),
         site_model=FixedLCE(40.0),
     )
-    runtime_config = RuntimeConfig(temperature=300.0, attempt_frequency=1e13)
+    runtime_config = SimulationSettings(temperature=300.0, kmc_passes=1)
 
     forward = model.compute_probability(
         event=hop_event,
@@ -245,20 +245,20 @@ def test_composite_lce_delegates_stateful_site_model_hooks(hop_event):
 
 
 @pytest.mark.unit
-def test_kmc_update_commits_model_hook_after_state_update(hop_event):
+def test_engine_update_commits_model_hook_after_state_update(hop_event):
     state = State(occupations=[0, 1])
     model = HookedProbabilityModel()
-    kmc = KMC.__new__(KMC)
+    kmc = KMCEngine.__new__(KMCEngine)
     kmc.simulation_state = state
     kmc.model = model
     kmc.event_lib = MinimalEventLib(hop_event)
-    kmc.config = type("Config", (), {"runtime_config": RuntimeConfig()})()
+    kmc.settings = SimulationSettings(temperature=300.0, kmc_passes=1)
     kmc._dependency_offsets = np.array([0, 1], dtype=np.int64)
     kmc._dependencies = np.array([0], dtype=np.int64)
     kmc.prob_list = np.array([1.0])
     kmc.rate_sums = RateSums(kmc.prob_list)
 
-    KMC.update(kmc, hop_event, dt=0.1)
+    KMCEngine.update(kmc, 0, dt=0.1)
 
     assert state.occupations == [1, 0]
     assert kmc.simulation_state.occupations == [1, 0]

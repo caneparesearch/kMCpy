@@ -302,15 +302,15 @@ def test_hop_events_reject_a_too_small_cell(lattice):
 @pytest.mark.integration
 def test_simulation_runs_on_hop_events(lattice, tmp_path):
     supercell = lattice.make_supercell((2, 2, 2), in_place=False)
-    tracker = kmcpy.Simulation(
+    results = kmcpy.Simulation(
         supercell,
         events=kmcpy.HopEvents(cutoff=4.0, hop=("Na1", "Na2")),
         model=kmcpy.LocalBarrierModel.constant_barrier(300.0),
-        state=Occupation.random(supercell, {"Na": 0.75, "P": 0.5}, seed=1),
-        mobile_ion_charge=1.0, temperature=600.0, kmc_passes=2, equilibration_passes=0,
-        random_seed=1, output_dir=tmp_path,
+        occupation=Occupation.random(supercell, {"Na": 0.75, "P": 0.5}, seed=1),
+        mobile_charge=1.0, temperature=600.0, kmc_passes=2, equilibration_passes=0,
+        random_seed=1,
     ).run()
-    assert tracker.return_current_info()[3] > 0
+    assert results.tracer_diffusivity > 0
 
 
 def _synthetic_entries(pairs, seed):
@@ -379,12 +379,12 @@ def test_hop_model_fit_matches_kmc(lattice, tmp_path):
     np.testing.assert_allclose(restored.kra_model.keci, model.kra_model.keci)
 
     supercell = lattice.make_supercell((2, 2, 2), in_place=False)
-    tracker = kmcpy.Simulation(
+    results = kmcpy.Simulation(
         supercell, model=restored,
-        state=Occupation.random(supercell, {"Na": 0.75, "P": 0.5}, seed=1),
-        temperature=600.0, kmc_passes=2, equilibration_passes=0, random_seed=1, output_dir=tmp_path,
+        occupation=Occupation.random(supercell, {"Na": 0.75, "P": 0.5}, seed=1),
+        temperature=600.0, kmc_passes=2, equilibration_passes=0, random_seed=1,
     ).run()
-    assert tracker.return_current_info()[3] > 0
+    assert results.tracer_diffusivity > 0
 
 
 @pytest.mark.integration

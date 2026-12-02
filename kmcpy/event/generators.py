@@ -673,6 +673,22 @@ class HopEvents:
         self.rtol = rtol
         self.atol = atol
 
+    def as_dict(self) -> dict[str, Any]:
+        """Input-file keys (``cutoffs`` as a list of ``[a, b, radius]``)."""
+        return {
+            "cutoff": self.cutoff,
+            "cutoffs": (
+                [[a, b, radius] for (a, b), radius in self.cutoffs.items()]
+                if self.cutoffs is not None
+                else None
+            ),
+            "site": self.site,
+            "hop": list(self.hop) if self.hop is not None else None,
+            "mobile_species": self.mobile_species,
+            "rtol": self.rtol,
+            "atol": self.atol,
+        }
+
     @classmethod
     def from_dict(cls, data: Mapping[str, Any]) -> "HopEvents":
         """Build from input-file keys; ``cutoffs`` is a list of ``[a, b, radius]``."""

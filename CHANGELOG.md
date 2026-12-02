@@ -2,6 +2,60 @@
 
 ## Unreleased
 
+This release describes a run separately from running it: a `Simulation`
+(lattice structure, events, model, initial occupation and
+`SimulationSettings`) runs and returns `Results`, which are also written to
+one HDF5 file during the run. Runs can record their trajectory.
+
+### Breaking API changes
+
+- `KMC`, `Configuration`, `SystemConfig`, `RuntimeConfig`,
+  `kmcpy.simulator.run` and `BaseModel.from_config` are removed. Build a
+  `kmcpy.Simulation` and call `run()`; load model files with
+  `BaseModel.load` or `<ModelClass>.from_file`.
+- `Simulation(..., state=...)` is now `occupation=...`, and the input-file
+  section `state:` is now `occupation:`.
+- `Simulation.run()` returns `Results` instead of a `Tracker`:
+  `results.conductivity`, `results.tracer_diffusivity`, ... (last sample),
+  `results.series` (every sample, a DataFrame), `results.properties`
+  (attached properties), `results.final_occupation` (an `Occupation`, to
+  continue a run). `return_current_info()`, `get_property_records()` and
+  the CSV/JSON result files are gone.
+- `output_dir` is replaced by `output`: one HDF5 file (`run(output=...)`,
+  `run.output` in input files, `kmcpy run --output`), read back with
+  `Results.from_file`. It holds the series, attached properties, final state,
+  trajectory, units, the simulation input and the package versions, and is
+  marked `complete` at the end, so a stopped run keeps what it wrote.
+- Settings are one flat `SimulationSettings`. `mobile_ion_specie` /
+  `mobile_ion_charge` are `mobile_species` / `mobile_charge` and are only
+  needed to override the values found from the structure;
+  `elementary_hop_distance` is removed (it comes from the events);
+  `builtin_property_enabled={...}` is `builtin_properties=[...]` (the
+  properties to compute). Unknown or misplaced settings raise an error that
+  names the replacement.
+- `run_kmc` / `kmcpy run` only run input files (`--input`, plus `--output`);
+  the flags that described a run on the command line are removed.
+  `kmcpy init` writes only the sectioned template; `--format configuration`
+  is removed.
+- kMCpy 0.3/0.4 input files (flat `Configuration` files, `state:` and
+  `output_dir`) are converted when they are read, with a warning;
+  `kmcpy convert old.yaml -o input.yaml` writes the converted file.
+- `h5py` is a new dependency.
+
+### New features
+
+- Trajectories: `trajectory_keyframe_interval` stores the full occupation
+  every that many steps; `trajectory_events=True` also logs the event and
+  time of every step (int32 + float64 per step), so
+  `results.trajectory.occupation_at(step)` and `frames(every=...)` replay any
+  step exactly from the nearest keyframe. The compiled and Python steps log
+  the same events.
+- The result file embeds the simulation input with the initial occupation,
+  so `Simulation.from_dict(results.simulation)` runs the same simulation
+  again; `Simulation.to("input.yaml")` writes a simulation (objects
+  included) as an input file.
+- `kmcpy convert` converts old input files.
+
 ### Performance
 
 - Numba functions are cached on disk, so only the first run compiles them.

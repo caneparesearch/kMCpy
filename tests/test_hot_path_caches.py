@@ -190,10 +190,10 @@ def test_site_energy_rejects_unused_compute_kwargs_on_every_call():
 # --- Batched composite rate evaluation -------------------------------------
 
 from kmcpy.models.composite_lce_model import CompositeLCEModel
-from kmcpy.simulator.config import RuntimeConfig
+from kmcpy.simulator.settings import SimulationSettings
 from kmcpy.simulator.rate_sums import RateSums
 
-RUNTIME_CONFIG = RuntimeConfig(temperature=300.0, attempt_frequency=1e13)
+RUNTIME_CONFIG = SimulationSettings(temperature=300.0, attempt_frequency=1e13, kmc_passes=1)
 BATCH_EVENTS = [
     Event(mobile_ion_indices=(0, 1), local_env_indices=(2, 3)),
     Event(mobile_ion_indices=(1, 2), local_env_indices=(0, 3)),
@@ -322,32 +322,31 @@ def test_batched_composite_rates_fall_back_for_other_event_lists():
 
 
 @pytest.mark.integration
-def test_batched_rates_match_scalar_rates_for_nasicon_model(tmp_path, monkeypatch):
+def test_batched_rates_match_scalar_rates_for_nasicon_model():
     from pathlib import Path
 
-    from kmcpy.simulator.config import Configuration
-    from kmcpy.simulator.kmc import KMC
+    import kmcpy
+    from kmcpy.simulator.engine import KMCEngine
 
     files = Path(__file__).parent / "files"
-    monkeypatch.chdir(tmp_path)
-    config = Configuration(
-        structure_file=str(files / "EntryWithCollCode15546_Na4Zr2Si3O12_573K.cif"),
-        model_file=str(files / "input" / "model.json"),
-        event_file=str(files / "input" / "events.json"),
-        initial_state_file=str(files / "input" / "initial_state.json"),
-        mobile_ion_specie="Na",
-        temperature=298,
-        attempt_frequency=5e12,
-        equilibration_passes=0,
-        kmc_passes=3,
-        supercell_shape=(2, 1, 1),
-        site_mapping={"Na": ["Na", "X"], "Zr": "Zr", "Si": ["Si", "P"], "O": "O"},
-        convert_to_primitive_cell=True,
-        elementary_hop_distance=3.47782,
-        random_seed=7,
-        name="batched",
+    lattice = kmcpy.LatticeStructure.from_cif(
+        files / "EntryWithCollCode15546_Na4Zr2Si3O12_573K.cif",
+        {"Na": ["Na", "X"], "Si": ["Si", "P"]},
+        primitive=True,
+    ).make_supercell((2, 1, 1))
+    kmc = KMCEngine(
+        kmcpy.Simulation(
+            lattice,
+            events=files / "input" / "events.json",
+            model=files / "input" / "model.json",
+            occupation=files / "input" / "initial_state.json",
+            temperature=298,
+            attempt_frequency=5e12,
+            equilibration_passes=0,
+            kmc_passes=3,
+            random_seed=7,
+        )
     )
-    kmc = KMC.from_config(config)
     kmc.run()
 
     assert kmc.model._batch_evaluator is not None
@@ -357,7 +356,7 @@ def test_batched_rates_match_scalar_rates_for_nasicon_model(tmp_path, monkeypatc
         [
             kmc.model.compute_probability(
                 event=event,
-                runtime_config=config.runtime_config,
+                runtime_config=kmc.settings,
                 simulation_state=state,
             )
             for event in events
@@ -366,7 +365,7 @@ def test_batched_rates_match_scalar_rates_for_nasicon_model(tmp_path, monkeypatc
     batched = kmc.model.compute_probabilities(
         events=events,
         event_indices=list(range(len(events))),
-        runtime_config=config.runtime_config,
+        runtime_config=kmc.settings,
         simulation_state=state,
     )
     np.testing.assert_array_equal(batched, scalar)
@@ -425,8 +424,6 @@ def test_rate_sums_follow_updated_rates(mode):
 
 @pytest.mark.unit
 def test_per_event_and_batched_rates_overflow_to_inf_alike():
-    from kmcpy.simulator.config import RuntimeConfig
-
     state = State(occupations=[0, 1, 0, 1])
     # A site model extrapolating a huge energy drop: -E/kT overflows exp at 5 K.
     model = CompositeLCEModel(
@@ -434,7 +431,7 @@ def test_per_event_and_batched_rates_overflow_to_inf_alike():
         site_model=_lce([0.0, 0.0, 0.0], -1.0e6),
     )
     model.initialize_state(simulation_state=state, event_lib=BATCH_EVENTS)
-    runtime_config = RuntimeConfig(temperature=5.0, attempt_frequency=1e13)
+    runtime_config = SimulationSettings(temperature=5.0, attempt_frequency=1e13, kmc_passes=1)
     batched = model.compute_probabilities(
         events=BATCH_EVENTS,
         event_indices=list(range(len(BATCH_EVENTS))),
@@ -451,7 +448,6 @@ def test_per_event_and_batched_rates_overflow_to_inf_alike():
 
 @pytest.mark.unit
 def test_stored_rates_reset_when_parameters_or_conditions_change():
-    from kmcpy.simulator.config import RuntimeConfig
 
     state = State(occupations=[0, 1, 0, 1])
     model = _initialized_composite(_lce([4.0, 9.0, -2.0], 1.5), state)
@@ -477,8 +473,8 @@ def test_stored_rates_reset_when_parameters_or_conditions_change():
     assert np.isfinite(rate_table).any()  # rates were stored
     check(RUNTIME_CONFIG)  # served from the table
 
-    check(RuntimeConfig(temperature=600.0, attempt_frequency=1e13))
-    check(RuntimeConfig(temperature=600.0, attempt_frequency=2e13))
+    check(SimulationSettings(temperature=600.0, attempt_frequency=1e13, kmc_passes=1))
+    check(SimulationSettings(temperature=600.0, attempt_frequency=2e13, kmc_passes=1))
     model.kra_model.keci = [1.0, 2.0, 3.0]
     check(RUNTIME_CONFIG)
     model.site_model.empty_cluster = -4.0

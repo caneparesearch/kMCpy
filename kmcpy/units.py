@@ -50,7 +50,7 @@ UNIT_CONVENTIONS: dict[str, str] = {
     "displacement": "Angstrom",
     "volume": "Angstrom^3",
     "carrier_concentration": "1/Angstrom^3",
-    "mobile_ion_charge": "|e|",
+    "mobile_charge": "|e|",
     "msd": "Angstrom^2",
     "jump_diffusivity": "cm^2/s",
     "tracer_diffusivity": "cm^2/s",

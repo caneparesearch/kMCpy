@@ -18,6 +18,7 @@ import pytest
 
 import kmcpy
 from kmcpy.simulator.compiled_steps import CompiledSteps
+from kmcpy.simulator.engine import KMCEngine
 from kmcpy.structure import Occupation
 
 FILES = Path(__file__).parent / "files"
@@ -60,7 +61,7 @@ def _run_case(lattice, model_name, rate_sum, compiled, output_dir, monkeypatch):
         lattice,
         events=kmcpy.HopEvents(**EVENTS),
         model=model,
-        state=Occupation.random(lattice, {"Na": 0.75}, seed=7),
+        occupation=Occupation.random(lattice, {"Na": 0.75}, seed=7),
         temperature=573.0,
         attempt_frequency=5e12,
         equilibration_passes=5,
@@ -69,25 +70,25 @@ def _run_case(lattice, model_name, rate_sum, compiled, output_dir, monkeypatch):
         rate_sum=rate_sum,
         name="regression",
     )
-    kmc = simulation.build()
-    initial_rates = np.array(kmc.prob_list, dtype=np.float64)
+    engine = KMCEngine(simulation)
+    initial_rates = np.array(engine.prob_list, dtype=np.float64)
     if not compiled:
         monkeypatch.setattr(CompiledSteps, "for_kmc", classmethod(lambda cls, kmc: None))
-    tracker = kmc.run(output_dir=output_dir)
+    results = engine.run(output=output_dir / "regression.h5")
     monkeypatch.undo()
 
-    state = kmc.simulation_state
+    state = engine.simulation_state
     data = {
         "initial_rates": initial_rates,
-        "final_rates": np.array(kmc.prob_list, dtype=np.float64),
+        "final_rates": np.array(engine.prob_list, dtype=np.float64),
         "final_occupation": np.array(state.occupations, dtype=np.int64),
         "final_time": np.array([state.time], dtype=np.float64),
         "final_step": np.array([state.step], dtype=np.int64),
-        "displacement": np.array(tracker.displacement, dtype=np.float64),
-        "hop_counter": np.array(tracker.hop_counter, dtype=np.int64),
+        "displacement": np.array(results.final_displacement, dtype=np.float64),
+        "hop_counter": np.array(results.final_hop_counter, dtype=np.int64),
     }
     for name in SERIES + SERIES_TO_REDEFINE:
-        data[f"series_{name}"] = np.array(tracker.results[name], dtype=np.float64)
+        data[f"series_{name}"] = np.array(results.series[name], dtype=np.float64)
     return data
 
 

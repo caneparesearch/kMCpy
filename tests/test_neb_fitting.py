@@ -7,6 +7,7 @@ import pytest
 from pymatgen.core import Lattice, Structure
 
 import kmcpy
+from kmcpy.simulator.engine import KMCEngine
 from kmcpy import CompositeLCEModel, NEBEntry
 from kmcpy.models.local_cluster_expansion import LocalClusterExpansion
 from kmcpy.simulator.state import State
@@ -292,18 +293,18 @@ def test_built_model_runs_kmc_and_rejects_other_environments(lattice, model, ent
     model.fit(entries, alpha=0.01)
     supercell = lattice.make_supercell((2, 1, 1), in_place=False)
     run = dict(
-        state=Occupation.random(supercell, {"Na": 0.75, "P": 0.5}, seed=1),
-        temperature=600.0, kmc_passes=2, equilibration_passes=0, random_seed=1, output_dir=tmp_path,
+        occupation=Occupation.random(supercell, {"Na": 0.75, "P": 0.5}, seed=1),
+        temperature=600.0, kmc_passes=2, equilibration_passes=0, random_seed=1,
     )
-    tracker = kmcpy.Simulation(supercell, events=kmcpy.HopEvents(**NASICON_EVENTS), model=model, **run).run()
-    assert tracker.return_current_info()[3] > 0
+    results = kmcpy.Simulation(supercell, events=kmcpy.HopEvents(**NASICON_EVENTS), model=model, **run).run()
+    assert results.tracer_diffusivity > 0
 
     # The center site counted in the environment: 13 local sites vs 12 per event.
     with_center = CompositeLCEModel.build(lattice, site="Na1", cutoff=4.0, site_energy=False,
                                           local_site_order="kmcpy_default")
     with_center.fit(entries, alpha=0.01)
     with pytest.raises(ValueError, match="has 12 local sites but the model"):
-        kmcpy.Simulation(supercell, events=kmcpy.HopEvents(**NASICON_EVENTS), model=with_center, **run).build()
+        KMCEngine(kmcpy.Simulation(supercell, events=kmcpy.HopEvents(**NASICON_EVENTS), model=with_center, **run))
 
 
 @pytest.mark.integration
@@ -386,10 +387,10 @@ def test_model_records_its_hop_and_generates_matching_events(lattice, model, ent
     model.fit(entries, alpha=0.01)
     model.to(tmp_path / "model.json")
     assert kmcpy.BaseModel.load(tmp_path / "model.json").environment == model.environment
-    run = dict(state=Occupation.random(supercell, {"Na": 0.75, "P": 0.5}, seed=1),
+    run = dict(occupation=Occupation.random(supercell, {"Na": 0.75, "P": 0.5}, seed=1),
                temperature=600.0, kmc_passes=1, equilibration_passes=0, random_seed=1)
     simulation = kmcpy.Simulation(supercell, model=tmp_path / "model.json", **run)
-    assert len(simulation.build().event_lib) == len(by_hand)
+    assert len(KMCEngine(simulation).event_lib) == len(by_hand)
 
     # Same from an input file without an events section.
     (tmp_path / "nasicon.cif").write_text(CIF.read_text())
@@ -400,15 +401,15 @@ def test_model_records_its_hop_and_generates_matching_events(lattice, model, ent
         "  supercell_shape: [2, 1, 1]\n"
         "  primitive: true\n"
         "model: model.json\n"
-        "state: {type: random, fractions: {Na: 0.75, P: 0.5}, seed: 1}\n"
+        "occupation: {type: random, fractions: {Na: 0.75, P: 0.5}, seed: 1}\n"
         "run: {temperature: 600.0, kmc_passes: 1, equilibration_passes: 0, random_seed: 1}\n"
     )
-    assert len(kmcpy.Simulation.from_file(tmp_path / "input.yaml").build().event_lib) == len(by_hand)
+    assert len(KMCEngine(kmcpy.Simulation.from_file(tmp_path / "input.yaml")).event_lib) == len(by_hand)
 
     # A model that does not record its hop needs events.
     legacy = kmcpy.Simulation(supercell, model=CIF.parent / "input" / "model.json", **run)
     with pytest.raises(ValueError, match="events= is needed"):
-        legacy.build()
+        KMCEngine(legacy)
 
 
 @pytest.mark.unit

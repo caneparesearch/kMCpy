@@ -138,22 +138,6 @@ class BaseModel(MSONable, ABC):
         """
         return None
 
-    @classmethod
-    def from_config(cls, config):
-        """Load the configured model.
-
-        Called on ``BaseModel``, this dispatches to the concrete model class
-        declared by the model file or ``config.model_type`` (see ``load``).
-        Called on a concrete subclass, it loads that subclass directly from
-        ``config.model_file``.
-        """
-        if cls is not BaseModel:
-            return cls.from_file(config.model_file)
-        return BaseModel.load(
-            getattr(config, "model_file", ""),
-            model_type=getattr(config, "model_type", None),
-        )
-
     @staticmethod
     def load(model_file, model_type: str | None = None) -> "BaseModel":
         """Load a model file of any registered model type.

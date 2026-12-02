@@ -15,7 +15,7 @@ import kmcpy
 DATA = Path(__file__).resolve().parent.parent / "tests" / "files"
 
 
-def main(output_dir: str | Path = "example/output/minimal", kmc_passes: int = 100):
+def main(output: str | Path = "example/output/minimal.h5", kmc_passes: int = 100):
     # 1. The lattice: every site and what it may hold (Na or vacancy, Si or
     #    P; the rest is fixed), made into the simulated supercell.
     lattice = kmcpy.LatticeStructure.from_cif(
@@ -24,7 +24,7 @@ def main(output_dir: str | Path = "example/output/minimal", kmc_passes: int = 10
         primitive=True,
     ).make_supercell((2, 1, 1))
 
-    # 2. Plug in events, a rate model, and an initial state.
+    # 2. Plug in events, a rate model, and an initial occupation.
     simulation = kmcpy.Simulation(
         lattice,
         # Na1 <-> Na2 hops; the local environment (Na and Si neighbors within
@@ -34,7 +34,7 @@ def main(output_dir: str | Path = "example/output/minimal", kmc_passes: int = 10
             site="Na1",
         ),
         model=DATA / "input" / "model.json",
-        state=DATA / "input" / "initial_state.json",
+        occupation=DATA / "input" / "initial_state.json",
         # 3. Run settings. The mobile ion's charge and hop length are taken
         #    from the structure and the events.
         temperature=298.0,
@@ -45,12 +45,13 @@ def main(output_dir: str | Path = "example/output/minimal", kmc_passes: int = 10
         name="MinimalExample",
     )
 
-    tracker = simulation.run(output_dir=output_dir)
-    time, msd, d_jump, d_tracer, conductivity, haven_ratio, f = tracker.return_current_info()
-    print(f"Tracer diffusivity: {d_tracer:.3e} cm^2/s")
-    print(f"Conductivity:       {conductivity:.3f} mS/cm")
-    print(f"Results written to: {Path(output_dir).resolve()}")
-    return tracker
+    # 4. Run; the results are also written to an HDF5 file
+    #    (kmcpy.Results.from_file reads it back).
+    results = simulation.run(output=output)
+    print(f"Tracer diffusivity: {results.tracer_diffusivity:.3e} cm^2/s")
+    print(f"Conductivity:       {results.conductivity:.3f} mS/cm")
+    print(f"Results written to: {Path(output).resolve()}")
+    return results
 
 
 if __name__ == "__main__":

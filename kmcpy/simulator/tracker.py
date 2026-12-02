@@ -1,35 +1,38 @@
-#!/usr/bin/env python
-"""Tracker for monitoring mobile ion trajectories during kMC simulations."""
+"""Records a run while it happens (internal).
+
+The ``Tracker`` follows the mobile ions (displacements and hop counts),
+samples the built-in and attached properties on their schedules, records
+the trajectory, and writes everything block by block into the result file.
+At the end it hands the data to a ``Results``; it keeps no copy users read.
+"""
 
 from __future__ import annotations
 
 import logging
-from typing import TYPE_CHECKING, Any, Callable, Optional
+from typing import TYPE_CHECKING, Any, Optional
 
 import numba as nb
 import numpy as np
+import pandas as pd
 
 from pymatgen.core import Structure
 from kmcpy.simulator.property import (
     BUILTIN_PROPERTY_FIELDS,
-    BUILTIN_PROPERTY_UNITS,
     PropertyPlan,
     PropertyRecord,
     PropertySpec,
     append_record,
     compute_transport_properties,
-    describe_property_calculations,
     make_property_spec,
     set_property_enabled_flag,
     should_trigger,
     validate_schedule,
 )
-from kmcpy.simulator.results import format_tracker_summary, write_tracker_results
+from kmcpy.simulator.results import RESULT_UNITS, SERIES_FIELDS, Results, ResultsWriter, Trajectory, _ArraySource
 from kmcpy.event import event_direction
 from kmcpy.event.hop import INVALID_STATE
 
 if TYPE_CHECKING:
-    from kmcpy.simulator.config import Configuration
     from kmcpy.simulator.state import State
 
 logger = logging.getLogger(__name__)
@@ -42,308 +45,207 @@ def index_ions_by_site(locations, ion_at_site):
     for ion in range(len(locations) - 1, -1, -1):
         ion_at_site[locations[ion]] = ion
 
-RESULT_FIELDS = (
-    "time",
-    "jump_diffusivity",
-    "tracer_diffusivity",
-    "conductivity",
-    "correlation_factor",
-    "havens_ratio",
-    "msd",
-)
-
-RESULT_UNITS = {
-    "time": "s",
-    **BUILTIN_PROPERTY_UNITS,
-}
-
 
 class CallbackExecutionError(RuntimeError):
     """Raised when an attached property callback fails and cannot be recovered."""
 
 
+class _GrowingArray:
+    """A 1-D array that grows by appending blocks (amortized doubling)."""
 
-def _create_result_store() -> dict[str, list[float]]:
-    """Allocate empty storage lists for built-in summary fields."""
-    return {field: [] for field in RESULT_FIELDS}
+    def __init__(self, dtype) -> None:
+        self.data = np.empty(1024, dtype=dtype)
+        self.size = 0
 
+    def extend(self, values: np.ndarray) -> None:
+        needed = self.size + len(values)
+        if needed > len(self.data):
+            grown = np.empty(max(needed, 2 * len(self.data)), dtype=self.data.dtype)
+            grown[: self.size] = self.data[: self.size]
+            self.data = grown
+        self.data[self.size : needed] = values
+        self.size = needed
 
+    def values(self) -> np.ndarray:
+        return self.data[: self.size]
 
-def _append_result_row(store: dict[str, list[float]], sim_time: float, metrics: dict[str, float]) -> None:
-    """Append one built-in summary sample to the result table."""
-    store["time"].append(sim_time)
-    store["jump_diffusivity"].append(metrics["jump_diffusivity"])
-    store["tracer_diffusivity"].append(metrics["tracer_diffusivity"])
-    store["conductivity"].append(metrics["conductivity"])
-    store["correlation_factor"].append(metrics["correlation_factor"])
-    store["havens_ratio"].append(metrics["havens_ratio"])
-    store["msd"].append(metrics["msd"])
+    def clear(self) -> None:
+        self.size = 0
+
 
 class Tracker:
-    """Track trajectories and evaluate attached properties for each sampling point.
-
-    Built-in result units are available through ``Tracker.result_units`` and are
-    also written next to the result CSV by ``write_results``.
-    """
+    """Track mobile ions, sample properties, and record the trajectory of one run."""
 
     def __init__(
         self,
-        config: "Configuration",
+        *,
         structure: Structure,
-        initial_state: Optional["State"] = None,
+        initial_state: "State",
+        mobile_species: str,
+        mobile_charge: float,
+        hop_distance: float,
+        dimension: int,
+        temperature: float,
+        hop_state_lookup: Any = None,
         property_plan: Optional[PropertyPlan] = None,
         default_property_interval: Optional[int] = None,
-        hop_state_lookup: Any = None,
+        keyframe_interval: Optional[int] = None,
+        record_events: bool = False,
+        writer: ResultsWriter | None = None,
     ) -> None:
-        """Initialize tracker state, trajectory arrays, and built-in sampling."""
-        logger.info("Initializing Tracker ...")
-        if initial_state is None:
-            raise ValueError("State must be provided to Tracker")
-
-        self.config = config
         self.structure = structure
         self.state = initial_state
+        self.mobile_species = mobile_species
+        self.mobile_charge = float(mobile_charge)
+        self.hop_distance = float(hop_distance)
+        self.dimension = int(dimension)
+        self.temperature = float(temperature)
         self.hop_state_lookup = hop_state_lookup
-        # Fractional coordinates and hop displacements, cached per structure.
-        self._frac_coords_cache: tuple | None = None
+        self.writer = writer
+        self.volume = structure.volume
+        self.lattice = structure.lattice
+        self.frac_coords = np.asarray(structure.frac_coords)
         self._hop_displacement_cache: dict = {}
 
         self._initialize_mobile_ion_tracking(initial_state.occupations)
 
-        self.results = _create_result_store()
+        self.series: dict[str, list[float]] = {name: [] for name in SERIES_FIELDS}
+        self._series_written = 0
         self.current_pass = 0
 
         self._global_interval: Optional[int] = 1
         self._global_time_interval: Optional[float] = None
-        self._enabled_builtin_properties = {
-            name: True for name in BUILTIN_PROPERTY_FIELDS
-        }
-
+        self._enabled_builtin_properties = {name: True for name in BUILTIN_PROPERTY_FIELDS}
         self._properties: dict[str, PropertySpec] = {}
         self._property_records: dict[str, list[PropertyRecord]] = {}
+        self._records_written: dict[str, int] = {}
         self._last_summary_trigger_time: Optional[float] = None
-
         if property_plan is not None:
-            self.apply_property_plan(
-                property_plan,
-                default_interval=default_property_interval,
-            )
+            self.apply_property_plan(property_plan, default_interval=default_property_interval)
 
-        logger.info("number of mobile ion specie = %d", self.n_mobile_ion_specie)
-        logger.info(
-            "Center of mass (%s): %s",
-            self.mobile_ion_specie,
-            np.mean(self.r0, axis=0),
-        )
+        # Trajectory: keyframes from the start of production, and the event log.
+        self.keyframe_interval = keyframe_interval
+        self.record_events = bool(record_events) and keyframe_interval is not None
+        self.start_step = int(initial_state.step)
+        self._keyframes: list[tuple[int, float, np.ndarray]] = []
+        self._last_keyframe_step: int | None = None
+        self._logged_events = _GrowingArray(np.int32)
+        self._logged_times = _GrowingArray(np.float64)
+        self._events_in_memory: list[tuple[np.ndarray, np.ndarray]] = []
+        if keyframe_interval is not None:
+            if writer is not None:
+                writer.start_trajectory(
+                    keyframe_interval=keyframe_interval,
+                    start_step=self.start_step,
+                    n_sites=len(initial_state.occupations),
+                    events=self.record_events,
+                )
+            self._record_keyframe(self.start_step, float(initial_state.time))
+
+        logger.info("Tracking %d mobile %s ions", self.n_mobile_ion_specie, self.mobile_species)
 
     def _initialize_mobile_ion_tracking(self, initial_occ: list[int]) -> None:
-        """Initialize mobile ion tracking arrays."""
+        """Find the sites that hold a mobile ion and allocate per-ion arrays."""
         if self.hop_state_lookup is None:
-            self.n_mobile_ion_specie_site = len(
-                [el.symbol for el in self.structure.species if el.symbol == self.mobile_ion_specie]
-            )
+            symbols = [element.symbol for element in self.structure.species]
+            self.n_mobile_ion_specie_site = sum(symbol == self.mobile_species for symbol in symbols)
             initial_active_occ = np.array(initial_occ[0 : self.n_mobile_ion_specie_site])
             mobile_state_mask = initial_active_occ == 0
         else:
             mobile_states = self.hop_state_lookup.mobile_state_by_site
             self.n_mobile_ion_specie_site = int(np.sum(mobile_states != INVALID_STATE))
             initial_active_occ = np.array(initial_occ[0 : len(mobile_states)])
-            mobile_state_mask = (
-                (mobile_states != INVALID_STATE)
-                & (initial_active_occ == mobile_states)
-            )
+            mobile_state_mask = (mobile_states != INVALID_STATE) & (initial_active_occ == mobile_states)
         self.mobile_ion_specie_locations = np.where(mobile_state_mask)[0]
         self._ion_at_site = None
         self.n_mobile_ion_specie = len(self.mobile_ion_specie_locations)
-
-        logger.debug("Initial mobile ion locations = %s", self.mobile_ion_specie_locations)
-
         self.displacement = np.zeros((self.n_mobile_ion_specie, 3))
         self.hop_counter = np.zeros(self.n_mobile_ion_specie, dtype=np.int64)
-        self.r0 = self.frac_coords[self.mobile_ion_specie_locations] @ self.latt.matrix
 
-    @property
-    def occ_initial(self) -> list:
-        """Return current occupations from the shared simulation state."""
-        return self.state.occupations
-
-    @property
-    def frac_coords(self) -> np.ndarray:
-        """Return structure fractional coordinates."""
-        return self.structure.frac_coords
-
-    @property
-    def latt(self):
-        """Return structure lattice."""
-        return self.structure.lattice
-
-    @property
-    def volume(self) -> float:
-        """Return structure volume."""
-        return self.structure.volume
-
-    @property
-    def dimension(self) -> int:
-        """Return simulation dimensionality."""
-        return self.config.dimension
-
-    @property
-    def q(self) -> float:
-        """Return mobile ion charge."""
-        return self.config.mobile_ion_charge
-
-    @property
-    def elem_hop_distance(self) -> float:
-        """Return elementary hop distance."""
-        return self.config.elementary_hop_distance
-
-    @property
-    def temperature(self) -> float:
-        """Return simulation temperature."""
-        return self.config.temperature
-
-    @property
-    def v(self) -> float:
-        """Return attempt frequency."""
-        return self.config.attempt_frequency
-
-    @property
-    def time(self) -> float:
-        """Return current simulation time."""
-        return self.state.time
-
-    @property
-    def mobile_ion_specie(self) -> str:
-        """Return tracked mobile ion species label."""
-        return self.config.mobile_ion_specie
-
-    @property
-    def result_units(self) -> dict[str, str]:
-        """Return units for built-in result fields."""
-        return dict(RESULT_UNITS)
+    # ----- property schedules ---------------------------------------------
 
     def set_global_property_frequency(
         self,
         interval: Optional[int] = None,
         time_interval: Optional[float] = None,
     ) -> None:
-        """Set global sampling defaults for all attached properties."""
+        """Set the default sampling schedule of all properties."""
         validate_schedule(interval=interval, time_interval=time_interval)
         self._global_interval = interval
         self._global_time_interval = time_interval
 
-    def apply_property_plan(
-        self,
-        property_plan: PropertyPlan,
-        default_interval: Optional[int] = None,
-    ) -> None:
-        """Apply a property sampling recipe to this tracker."""
+    def apply_property_plan(self, property_plan: PropertyPlan, default_interval: Optional[int] = None) -> None:
+        """Take the schedule, built-in switches and attached properties of a plan."""
         interval = property_plan.global_interval
         time_interval = property_plan.global_time_interval
-
         if interval is None and time_interval is None and default_interval is not None:
             interval = default_interval
-
-        self.set_global_property_frequency(
-            interval=interval,
-            time_interval=time_interval,
-        )
-
-        for property_name, enabled in property_plan.builtin_enabled.items():
-            self.set_property_enabled(property_name, enabled)
-
+        self.set_global_property_frequency(interval=interval, time_interval=time_interval)
+        for name, enabled in property_plan.builtin_enabled.items():
+            set_property_enabled_flag(
+                builtin_enabled=self._enabled_builtin_properties,
+                attached_properties=self._properties,
+                name=name,
+                enabled=enabled,
+            )
         for spec in property_plan.fresh_attachment_specs():
-            self.attach_spec(spec)
+            spec = make_property_spec(
+                spec.callback,
+                interval=spec.interval,
+                time_interval=spec.time_interval,
+                name=spec.name,
+                store=spec.store,
+                max_records=spec.max_records,
+                on_error=spec.on_error,
+                enabled=spec.enabled,
+                existing_names=set(self._properties),
+            )
+            self._properties[spec.name] = spec
+            self._property_records[spec.name] = []
+            self._records_written[spec.name] = 0
 
-    def attach(
-        self,
-        func: Callable[["State", int, float], Any],
-        interval: Optional[int] = None,
-        time_interval: Optional[float] = None,
-        name: Optional[str] = None,
-        store: bool = True,
-        max_records: Optional[int] = None,
-        on_error: Optional[Callable[[Exception, "State", int, float], bool]] = None,
-        enabled: bool = True,
-    ) -> str:
-        """Attach one property callback to this tracker."""
-        spec = make_property_spec(
-            func,
-            interval=interval,
-            time_interval=time_interval,
-            name=name,
-            store=store,
-            max_records=max_records,
-            on_error=on_error,
-            enabled=enabled,
-            existing_names=set(self._properties),
-        )
-        self._properties[spec.name] = spec
-        self._property_records[spec.name] = []
-        return spec.name
+    def sampling_schedules(self) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+        """Everything ``sample_properties`` checks, as ``schedule_due`` arguments.
 
-    def attach_spec(self, spec: PropertySpec) -> str:
-        """Attach a prevalidated property specification to this tracker."""
-        return self.attach(
-            spec.callback,
-            interval=spec.interval,
-            time_interval=spec.time_interval,
-            name=spec.name,
-            store=spec.store,
-            max_records=spec.max_records,
-            on_error=spec.on_error,
-            enabled=spec.enabled,
-        )
-
-    def detach(self, name: str) -> None:
-        """Detach a previously attached property callback."""
-        if name not in self._properties:
-            raise ValueError(f"Property '{name}' is not attached")
-        del self._properties[name]
-        self._property_records.pop(name, None)
-
-    def clear_attachments(self) -> None:
-        """Remove all user-attached property callbacks."""
-        self._properties.clear()
-        self._property_records.clear()
-
-    def list_attachments(self) -> list[str]:
-        """Return names of user-attached properties."""
-        return list(self._properties)
-
-    def list_property_calculations(self) -> dict[str, list[str]]:
-        """Return enabled/disabled built-ins and currently attached callbacks."""
-        return describe_property_calculations(
-            builtin_enabled=self._enabled_builtin_properties,
-            attached_properties=self._properties,
-        )
-
-    def set_property_enabled(self, name: str, enabled: bool) -> None:
-        """Enable or disable a built-in summary field or an attached callback."""
-        set_property_enabled_flag(
-            builtin_enabled=self._enabled_builtin_properties,
-            attached_properties=self._properties,
-            name=name,
-            enabled=enabled,
+        Returns ``(intervals, time_intervals, last_trigger_times)`` arrays
+        with one entry per schedule (0, 0.0 and NaN where unset). Compiled
+        KMC steps stop at the first step where one of them is due, so this
+        must follow ``sample_properties``. Keyframes are a step schedule.
+        """
+        schedules = [(self._global_interval, self._global_time_interval, self._last_summary_trigger_time)]
+        for spec in self._properties.values():
+            if spec.enabled:
+                schedules.append(
+                    (
+                        spec.interval if spec.interval is not None else self._global_interval,
+                        spec.time_interval if spec.time_interval is not None else self._global_time_interval,
+                        spec.last_trigger_time,
+                    )
+                )
+        if self.keyframe_interval is not None:
+            schedules.append((self.keyframe_interval, None, None))
+        intervals, time_intervals, last_times = zip(*schedules)
+        return (
+            np.array([value or 0 for value in intervals], dtype=np.int64),
+            np.array([value or 0.0 for value in time_intervals], dtype=np.float64),
+            np.array([np.nan if value is None else value for value in last_times], dtype=np.float64),
         )
 
     def _compute_transport_summary(self) -> dict[str, float]:
-        """Compute the built-in transport summary from current tracker state."""
         return compute_transport_properties(
             self.displacement,
             self.hop_counter,
-            sim_time=float(self.time),
+            sim_time=float(self.state.time),
             dimension=self.dimension,
             n_mobile_ion_specie=self.n_mobile_ion_specie,
-            elementary_hop_distance=self.elem_hop_distance,
+            elementary_hop_distance=self.hop_distance,
             volume=self.volume,
-            mobile_ion_charge=self.q,
+            mobile_ion_charge=self.mobile_charge,
             temperature=self.temperature,
             enabled=self._enabled_builtin_properties,
         )
 
     def _sample_transport_summary(self, step: int, sim_time: float) -> None:
-        """Sample built-in transport metrics when the global schedule is due."""
         if not should_trigger(
             step=step,
             sim_time=sim_time,
@@ -352,87 +254,36 @@ class Tracker:
             last_trigger_time=self._last_summary_trigger_time,
         ):
             return
-
         metrics = self._compute_transport_summary()
-        _append_result_row(self.results, sim_time, metrics)
+        self.series["time"].append(sim_time)
+        for name in BUILTIN_PROPERTY_FIELDS:
+            self.series[name].append(metrics[name])
         self._last_summary_trigger_time = sim_time
 
-    def _handle_callback_error(
-        self,
-        spec: PropertySpec,
-        exc: Exception,
-        step: int,
-        sim_time: float,
-    ) -> None:
-        """Handle callback failures using optional on_error policy."""
+    def _handle_callback_error(self, spec: PropertySpec, exc: Exception, step: int, sim_time: float) -> None:
+        """Handle a failed callback with its ``on_error`` policy."""
         if spec.on_error is None:
             raise CallbackExecutionError(
                 f"Property callback '{spec.name}' failed at step={step}, time={sim_time}"
             ) from exc
-
         try:
             keep_running = bool(spec.on_error(exc, self.state, step, sim_time))
         except Exception as handler_exc:
-            raise CallbackExecutionError(
-                f"Error handler for callback '{spec.name}' failed"
-            ) from handler_exc
-
+            raise CallbackExecutionError(f"Error handler for callback '{spec.name}' failed") from handler_exc
         if not keep_running:
             raise CallbackExecutionError(
                 f"Property callback '{spec.name}' failed and requested termination"
             ) from exc
 
-    def _latest_property_value(self, name: str) -> Any:
-        """Return latest sampled value for a property name."""
-        records = self._property_records.get(name, [])
-        if not records:
-            return float("nan")
-        return records[-1].value
-
-    def sampling_schedules(self) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-        """Everything ``sample_properties`` checks, as ``schedule_due`` arguments.
-
-        Returns ``(intervals, time_intervals, last_trigger_times)`` arrays
-        with one entry per schedule (0, 0.0 and NaN where unset). Compiled
-        KMC steps stop at the first step where one of them is due, so this
-        must follow ``sample_properties``.
-        """
-        schedules = [
-            (self._global_interval, self._global_time_interval, self._last_summary_trigger_time)
-        ]
-        for spec in self._properties.values():
-            if spec.enabled:
-                schedules.append(
-                    (
-                        spec.interval if spec.interval is not None else self._global_interval,
-                        spec.time_interval
-                        if spec.time_interval is not None
-                        else self._global_time_interval,
-                        spec.last_trigger_time,
-                    )
-                )
-        intervals, time_intervals, last_times = zip(*schedules)
-        return (
-            np.array([value or 0 for value in intervals], dtype=np.int64),
-            np.array([value or 0.0 for value in time_intervals], dtype=np.float64),
-            np.array([np.nan if value is None else value for value in last_times], dtype=np.float64),
-        )
-
     def sample_properties(self, step: int, sim_time: float) -> None:
-        """Evaluate schedules and execute all attached property callbacks."""
+        """Run every property (and keyframe) whose schedule is due at this step."""
         self._sample_transport_summary(step=step, sim_time=sim_time)
 
         for spec in list(self._properties.values()):
             if not spec.enabled:
                 continue
-
             interval = spec.interval if spec.interval is not None else self._global_interval
-            time_interval = (
-                spec.time_interval
-                if spec.time_interval is not None
-                else self._global_time_interval
-            )
-
+            time_interval = spec.time_interval if spec.time_interval is not None else self._global_time_interval
             if not should_trigger(
                 step=step,
                 sim_time=sim_time,
@@ -441,7 +292,6 @@ class Tracker:
                 last_trigger_time=spec.last_trigger_time,
             ):
                 continue
-
             try:
                 value = spec.callback(self.state, step, sim_time)
             except Exception as exc:
@@ -449,7 +299,6 @@ class Tracker:
                 spec.last_trigger_step = step
                 spec.last_trigger_time = sim_time
                 continue
-
             if spec.store:
                 append_record(
                     records=self._property_records[spec.name],
@@ -458,43 +307,41 @@ class Tracker:
                     sim_time=sim_time,
                     value=value,
                 )
-
             spec.last_trigger_step = step
             spec.last_trigger_time = sim_time
 
-    def get_property_records(
-        self, name: Optional[str] = None
-    ) -> dict[str, list[dict[str, Any]]] | list[dict[str, Any]]:
-        """Retrieve stored callback records."""
-        if name is not None:
-            if name not in self._property_records:
-                raise ValueError(f"Property '{name}' has no stored records")
-            return [record.__dict__.copy() for record in self._property_records[name]]
+        if self.keyframe_interval is not None and step % self.keyframe_interval == 0:
+            self._record_keyframe(step, sim_time)
 
-        return {
-            key: [record.__dict__.copy() for record in records]
-            for key, records in self._property_records.items()
-        }
+    # ----- trajectory -----------------------------------------------------
+
+    def _record_keyframe(self, step: int, time: float) -> None:
+        if step == self._last_keyframe_step:
+            return
+        occupation = np.asarray(self.state.occupations, dtype=np.int8)
+        if self.writer is not None:
+            self.writer.append_keyframe(step, time, occupation)
+        else:
+            self._keyframes.append((step, time, occupation))
+        self._last_keyframe_step = step
+
+    def record_steps(self, events: np.ndarray, times: np.ndarray) -> None:
+        """Log the event index and the time after each of these production steps."""
+        if self.record_events:
+            self._logged_events.extend(events)
+            self._logged_times.extend(times)
+
+    # ----- ion tracking ---------------------------------------------------
 
     def update(self, event, dt) -> None:
-        """Update trajectory observables using the current pre-event State."""
+        """Move the mobile ion of ``event`` (called before the state changes)."""
         _ = dt
-        occupations = self.state.occupations
-        direction = event_direction(occupations, event)
+        direction = event_direction(self.state.occupations, event)
         if direction == 0:
             logger.error("Proposed event does not match current endpoint occupations")
             return
-
-        logger.debug(
-            "Tracker update: event=%s direction=%d time=%.6f",
-            event.mobile_ion_indices,
-            direction,
-            self.time,
-        )
-
         mobile_ion_index = self._record_mobile_ion_hop(event, direction)
-        displacement = self.hop_displacement(event, direction)
-        self.displacement[mobile_ion_index] += displacement
+        self.displacement[mobile_ion_index] += self.hop_displacement(event, direction)
         self.hop_counter[mobile_ion_index] += 1
 
     def _record_mobile_ion_hop(self, event, direction: int) -> int:
@@ -515,7 +362,6 @@ class Tracker:
                     "Tracker mobile-ion locations are inconsistent with the "
                     f"accepted event source site {source_site}."
                 )
-
         locations[mobile_ion_index] = destination_site
         ion_at_site[source_site] = -1
         ion_at_site[destination_site] = mobile_ion_index
@@ -535,101 +381,120 @@ class Tracker:
         return self._ion_at_site
 
     def hop_displacement(self, event, direction: int) -> np.ndarray:
-        """Return the minimum-image Cartesian displacement for one accepted hop.
+        """Minimum-image Cartesian displacement of one hop, cached per hop and direction.
 
-        The displacement depends only on the hop and its direction, so it is
-        computed once per ``(from_site, to_site, direction)``. Treat the
-        returned array as read-only.
+        Treat the returned array as read-only.
         """
         from_site, to_site = event.mobile_ion_indices
-        frac_coords = self._cached_frac_coords()
-        cache = self._hop_displacement_cache
         key = (from_site, to_site, direction)
-        displacement = cache.get(key)
+        displacement = self._hop_displacement_cache.get(key)
         if displacement is None:
-            displacement_frac = direction * (
-                frac_coords[to_site] - frac_coords[from_site]
-            )
+            displacement_frac = direction * (self.frac_coords[to_site] - self.frac_coords[from_site])
             displacement_frac -= np.round(displacement_frac).astype(int)
-            displacement = np.array(self.latt.get_cartesian_coords(displacement_frac))
-            cache[key] = displacement
+            displacement = np.array(self.lattice.get_cartesian_coords(displacement_frac))
+            self._hop_displacement_cache[key] = displacement
         return displacement
 
-    def _cached_frac_coords(self) -> np.ndarray:
-        """Return fractional coordinates of the (fixed) simulation structure.
+    # ----- passes and output ----------------------------------------------
 
-        ``Structure.frac_coords`` rebuilds an array over every site on each
-        access, and the tracker reads it for every accepted hop. The cache is
-        rebuilt when ``structure`` is replaced.
-        """
-        structure = self.structure
-        cache = self._frac_coords_cache
-        if cache is None or cache[0] is not structure:
-            cache = (structure, np.asarray(self.frac_coords))
-            self._frac_coords_cache = cache
-            self._hop_displacement_cache = {}
-        return cache[1]
-
-    def update_current_pass(self, current_pass: int) -> None:
-        """Update current pass index used in logging/output."""
+    def end_pass(self, current_pass: int) -> None:
+        """Log the latest sample and write what was recorded in this pass."""
         self.current_pass = current_pass
+        self._log_summary()
+        self.flush()
 
-    def show_current_info(self) -> None:
-        """Log current simulation information and latest sampled summary."""
+    def _log_summary(self) -> None:
         if not logger.isEnabledFor(logging.INFO):
-            # Formatting the summary table is costly and runs every pass.
-            return
-        if not self.results["time"]:
+            return  # formatting the table is costly and runs every pass
+        if not self.series["time"]:
             logger.info("Pass %d has no sampled properties yet.", self.current_pass)
             return
+        rows = [["pass", self.current_pass, ""]]
+        rows += [[name, self.series[name][-1], RESULT_UNITS[name]] for name in SERIES_FIELDS]
+        for name, records in self._property_records.items():
+            rows.append([name, records[-1].value if records else float("nan"), "user-defined"])
+        logger.info("Tracker Summary:\n%s", pd.DataFrame(rows, columns=["Property", "Value", "Unit"]).to_string(index=False))
 
-        attached_values = {
-            name: self._latest_property_value(name)
-            for name in self.list_attachments()
-        }
-        logger.info(
-            "Tracker Summary:%s",
-            format_tracker_summary(
-                current_pass=self.current_pass,
-                results=self.results,
-                result_units=self.result_units,
-                attached_values=attached_values,
-            ),
+    def _records(self, name: str, start: int = 0) -> list[dict[str, Any]]:
+        return [
+            {"step": record.step, "time": record.time, "value": record.value}
+            for record in self._property_records[name][start:]
+        ]
+
+    def flush(self) -> None:
+        """Write the samples, records, events and latest state recorded since the last flush."""
+        writer = self.writer
+        if self.record_events and self._logged_events.size:
+            block = (self._logged_events.values().copy(), self._logged_times.values().copy())
+            if writer is not None:
+                writer.append_events(*block)
+            else:
+                self._events_in_memory.append(block)
+            self._logged_events.clear()
+            self._logged_times.clear()
+        if writer is None:
+            return
+        writer.append_series({name: values[self._series_written :] for name, values in self.series.items()})
+        self._series_written = len(self.series["time"])
+        for name, spec in self._properties.items():
+            if spec.max_records is not None:
+                # Old records are dropped, so the stored ones are replaced.
+                writer.write_properties({name: self._records(name)})
+            else:
+                writer.append_property(name, self._records(name, self._records_written[name]))
+                self._records_written[name] = len(self._property_records[name])
+        writer.write_final(
+            np.asarray(self.state.occupations),
+            self.displacement,
+            self.hop_counter,
+            step=self.state.step,
+            time=self.state.time,
         )
+        writer.flush()
 
-    def return_current_info(self) -> tuple[float, float, float, float, float, float, float]:
-        """Return latest sampled summary values for testing/reporting.
+    def results(self, *, settings, simulation, event_sites, lattice_structure, complete: bool = True) -> Results:
+        """Finish the result file and return the run's ``Results``."""
+        self.flush()
+        trajectory = None
+        if self.keyframe_interval is not None:
+            if self.writer is not None:
+                source = _ArraySource(path=self.writer.path)
+            else:
+                arrays = {
+                    "keyframe_step": np.array([frame[0] for frame in self._keyframes], dtype=np.int64),
+                    "keyframe_time": np.array([frame[1] for frame in self._keyframes], dtype=np.float64),
+                    "keyframe_occupation": np.array([frame[2] for frame in self._keyframes], dtype=np.int8),
+                }
+                if self.record_events:
+                    blocks = self._events_in_memory
+                    arrays["event"] = np.concatenate([b[0] for b in blocks]) if blocks else np.zeros(0, np.int32)
+                    arrays["time"] = np.concatenate([b[1] for b in blocks]) if blocks else np.zeros(0)
+                source = _ArraySource(arrays)
+            trajectory = Trajectory(
+                source,
+                keyframe_interval=self.keyframe_interval,
+                start_step=self.start_step,
+                event_sites=event_sites,
+                lattice_structure=lattice_structure,
+            )
+        path = None
+        if self.writer is not None:
+            self.writer.finish(complete=complete)
+            self.writer.close()
+            path = self.writer.path
+        from kmcpy.structure.occupation import Occupation
 
-        Units follow ``Tracker.result_units`` and tuple order is:
-        ``time``, ``msd``, ``jump_diffusivity``, ``tracer_diffusivity``,
-        ``conductivity``, ``havens_ratio``, ``correlation_factor``.
-        """
-        if not self.results["time"]:
-            raise ValueError("No property samples are available. Increase sampling frequency.")
-
-        return (
-            self.results["time"][-1],
-            self.results["msd"][-1],
-            self.results["jump_diffusivity"][-1],
-            self.results["tracer_diffusivity"][-1],
-            self.results["conductivity"][-1],
-            self.results["havens_ratio"][-1],
-            self.results["correlation_factor"][-1],
-        )
-
-    def write_results(self, label: str | None = None, output_dir=None) -> None:
-        """Write trajectory arrays, built-in summaries, and custom-property records.
-
-        Files go to ``output_dir`` (created if needed), or the working directory.
-        """
-        write_tracker_results(
-            label=label,
-            output_dir=output_dir,
-            current_pass=self.current_pass,
-            displacement=self.displacement,
-            hop_counter=self.hop_counter,
-            occupations=self.state.occupations,
-            results=self.results,
-            result_units=self.result_units,
-            property_records=self._property_records,
+        return Results(
+            settings=settings,
+            simulation=simulation,
+            series=self.series,
+            properties={name: self._records(name) for name in self._property_records},
+            final_occupation=Occupation(lattice_structure, list(self.state.occupations)),
+            final_displacement=self.displacement.copy(),
+            final_hop_counter=self.hop_counter.copy(),
+            final_step=self.state.step,
+            final_time=self.state.time,
+            trajectory=trajectory,
+            complete=complete,
+            path=path,
         )

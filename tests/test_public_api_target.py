@@ -24,7 +24,7 @@ REQUIRED = {
         "LocalClusterExpansion", "LocalClusterSpace", "BarrierRule",
         "ExternalDeltaEModel", "ExternalSiteMapping", "FitReport",
     ],
-    "kmcpy.event": ["Event"],
+    "kmcpy.event": ["HopEvent", "register_event_generator"],
     "kmcpy.simulator": ["SimulationSettings", "SimulationState", "Trajectory"],
 }
 
@@ -48,7 +48,7 @@ SETTINGS_FIELDS = {
 
 
 # Modules whose required names are already exported guard the API now.
-REQUIRED_DONE = {"kmcpy.event", "kmcpy.structure"}
+REQUIRED_DONE = {"kmcpy.structure"}
 
 
 def _params(modules, done):
@@ -75,7 +75,6 @@ def test_removed_modules_are_gone(module):
         importlib.import_module(module)
 
 
-@target
 def test_settings_fields():
     from kmcpy.simulator import SimulationSettings
 
@@ -95,8 +94,9 @@ def test_model_contract():
 
 @target
 def test_event_fields():
-    from kmcpy.event import Event
+    from kmcpy.event import Event, HopEvent
 
-    event = Event(mobile_site_indices=(0, 1), local_site_indices=(2, 3))
+    event = HopEvent(mobile_site_indices=(0, 1), local_site_indices=(2, 3))
+    assert isinstance(event, Event)
     assert event.mobile_site_indices == (0, 1)
     assert event.local_site_indices == (2, 3)

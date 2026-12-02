@@ -6,6 +6,7 @@ import pytest
 from pymatgen.core import Lattice, Structure
 
 import kmcpy
+from kmcpy.simulator.engine import KMCEngine
 from kmcpy.structure import LatticeStructure, Occupation
 
 
@@ -174,20 +175,19 @@ def test_ordered_structure_is_an_initial_state(disordered, tmp_path):
     occupations = [index % 2 for index in range(supercell.n_active_sites)]
     settings = dict(
         events=kmcpy.HopEvents(cutoff=4.1),
-        mobile_ion_charge=1.0,
+        mobile_charge=1.0,
         model=kmcpy.LocalBarrierModel.constant_barrier(300.0),
         temperature=300.0,
         kmc_passes=1,
         equilibration_passes=0,
         random_seed=1,
-        output_dir=tmp_path,
     )
 
-    from_structure = kmcpy.Simulation(
-        supercell, state=Occupation(supercell, occupations).as_structure(), **settings
-    ).build()
-    from_list = kmcpy.Simulation(supercell, state=occupations, **settings).build()
-    from_occupation = kmcpy.Simulation(supercell, state=Occupation(supercell, occupations), **settings).build()
+    from_structure = KMCEngine(
+        kmcpy.Simulation(supercell, occupation=Occupation(supercell, occupations).as_structure(), **settings)
+    )
+    from_list = KMCEngine(kmcpy.Simulation(supercell, occupation=occupations, **settings))
+    from_occupation = KMCEngine(kmcpy.Simulation(supercell, occupation=Occupation(supercell, occupations), **settings))
 
     assert list(from_structure.simulation_state.occupations) == occupations
     assert list(from_list.simulation_state.occupations) == occupations
@@ -196,4 +196,4 @@ def test_ordered_structure_is_an_initial_state(disordered, tmp_path):
     unit_cell = LatticeStructure(disordered)
     wrong_cell = Occupation.random(unit_cell, {"Li": 0.5}, seed=1)
     with pytest.raises(ValueError, match="different cell than the simulation"):
-        kmcpy.Simulation(supercell, state=wrong_cell, **settings).build()
+        KMCEngine(kmcpy.Simulation(supercell, occupation=wrong_cell, **settings))
