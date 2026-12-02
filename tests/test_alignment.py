@@ -91,3 +91,17 @@ def test_cells_strained_beyond_five_percent_are_rejected(lattice):
     # Turned, within the strain: accepted.
     turned = _turn(structure, noise=0, strain=1.03)
     CellAlignment.find(lattice, turned).ideal_structure(turned)
+
+
+def test_one_alignment_reads_every_frame_of_a_cell(lattice):
+    """Monte Carlo frames share a cell: align the first, read them all with it."""
+    matcher = StructureMatcher(ltol=1e-3, stol=1e-3, angle_tol=0.1, primitive_cell=False, scale=False)
+    originals = [_configuration(lattice, seed=seed) for seed in range(3)]
+    frames = [_turn(structure, seed=seed) for seed, structure in enumerate(originals)]
+    alignment = CellAlignment.find(lattice, frames[0])
+    site_frac, unit_site = alignment.supercell_sites
+    assert len(site_frac) == len(unit_site) == round(abs(np.linalg.det(alignment.supercell_matrix))) * 2
+    for original, frame in zip(originals, frames):
+        indices = alignment.site_indices(frame)
+        assert len(set(indices.tolist())) == len(frame)
+        assert matcher.fit(alignment.ideal_structure(frame), original)

@@ -188,6 +188,13 @@ one HDF5 file during the run. Runs can record their trajectory.
   an atom that is on no site, or between two, raises. Models record their
   unit cell (`unit_cell` in the model file); models built before 0.5 must be
   rebuilt to read NEB entries.
+- `CellAlignment` builds the sites of its supercell once, with numpy, and
+  reads any number of structures of that cell: `site_indices(structure)`
+  gives the supercell site of every atom (`supercell_sites`), so the frames
+  of a Monte Carlo run are aligned once and then read in about 0.1 s each
+  for a 21,500-atom NASICON cell. Reading NEB entries is about twice as
+  fast. `kmcpy.structure.sites.assign_points_to_sites` is the array form of
+  `assign_atoms_to_sites`.
 
 ### Performance
 

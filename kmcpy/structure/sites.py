@@ -64,10 +64,34 @@ def assign_atoms_to_sites(
         )
     if not structure.is_ordered:
         raise ValueError("The structure has partial occupancies; give an ordered structure.")
-    if len(structure) == 0:
-        return np.empty(0, dtype=np.int64)
+    return assign_points_to_sites(
+        structure.cart_coords,
+        [species_label(site.specie) for site in structure],
+        site_frac_coords,
+        site_species,
+        lattice,
+        tol=tol,
+    )
 
-    labels = [species_label(site.specie) for site in structure]
+
+def assign_points_to_sites(
+    cart_coords,
+    labels: Sequence[str],
+    site_frac_coords,
+    site_species: Sequence[Sequence[str]],
+    lattice_matrix,
+    tol: float = ATOM_SITE_TOLERANCE,
+) -> np.ndarray:
+    """``assign_atoms_to_sites`` on arrays: atoms at ``cart_coords`` with species ``labels``.
+
+    The atoms and the sites (fractional ``site_frac_coords``) are in the same
+    periodic cell ``lattice_matrix`` (rows, Angstrom); no cell is compared.
+    """
+    lattice = np.ascontiguousarray(lattice_matrix, dtype=float)
+    cart_coords = np.ascontiguousarray(np.asarray(cart_coords, dtype=float).reshape(-1, 3))
+    labels = list(labels)
+    if len(labels) == 0:
+        return np.empty(0, dtype=np.int64)
     label_ids = {label: index for index, label in enumerate(dict.fromkeys(labels))}
     allowed = np.zeros((len(site_species), len(label_ids)), dtype=bool)
     for site_index, species in enumerate(site_species):
@@ -83,7 +107,7 @@ def assign_atoms_to_sites(
     # Sites within 2 tol: the nearest must be within tol, the next at least twice as far.
     atoms, sites, _, distances = find_points_in_spheres(
         site_cart,
-        np.ascontiguousarray(structure.cart_coords, dtype=float),
+        cart_coords,
         r=2.0 * float(tol),
         pbc=np.ones(3, dtype=np.int64),
         lattice=lattice,
@@ -104,12 +128,12 @@ def assign_atoms_to_sites(
     atoms, sites, distances = atoms[order], sites[order], distances[order]
 
     def _atom(index: int) -> str:
-        return f"atom {index} ({labels[index]} at fractional {np.round(structure[index].frac_coords, 3).tolist()})"
+        return f"atom {index} ({labels[index]} at fractional {np.round(np.linalg.solve(lattice.T, cart_coords[index]), 3).tolist()})"
 
-    nearest = np.full(len(structure), -1, dtype=np.int64)
+    nearest = np.full(len(labels), -1, dtype=np.int64)
     found_atoms, starts = np.unique(atoms, return_index=True)
     nearest[found_atoms] = starts
-    lost = [index for index in range(len(structure)) if nearest[index] < 0 or distances[nearest[index]] > tol]
+    lost = [index for index in range(len(labels)) if nearest[index] < 0 or distances[nearest[index]] > tol]
     if lost:
         raise ValueError(
             f"{len(lost)} atom(s) are more than {tol} Angstrom from every site that allows them, "

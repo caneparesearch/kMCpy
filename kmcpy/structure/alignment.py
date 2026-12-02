@@ -18,13 +18,15 @@ cluster expansions are), but it does not recover a particular orientation.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from functools import cached_property
 from typing import TYPE_CHECKING
 
 import atommatch
 import numpy as np
 from pymatgen.core import Composition, Lattice, Structure
+from pymatgen.util.coord import lattice_points_in_supercell
 
-from kmcpy.structure.sites import ATOM_SITE_TOLERANCE, CELL_TOLERANCE, assign_atoms_to_sites
+from kmcpy.structure.sites import ATOM_SITE_TOLERANCE, CELL_TOLERANCE, assign_points_to_sites
 from kmcpy.structure.species import species_label
 
 if TYPE_CHECKING:
@@ -44,6 +46,9 @@ class CellAlignment:
     ``(f - translation) @ supercell_matrix`` in fractional coordinates of the
     lattice's unit cell (``lattice_structure.template_structure``), up to a
     whole lattice vector.
+
+    One alignment reads any number of structures of the same cell (e.g. the
+    frames of a Monte Carlo run): the supercell's sites are built once.
     """
 
     lattice_structure: "LatticeStructure"
@@ -66,7 +71,7 @@ class CellAlignment:
         if round(abs(np.linalg.det(supercell))) >= 1:
             direct = cls(lattice_structure, supercell, np.zeros(3))
             try:
-                direct.ideal_structure(structure)
+                direct.site_indices(structure)
                 return direct
             except ValueError:
                 pass
@@ -101,39 +106,56 @@ class CellAlignment:
         deformation = np.linalg.solve(self.ideal_cell().matrix, structure.lattice.matrix)
         return float(np.abs(np.linalg.svd(deformation, compute_uv=False) - 1).max())
 
-    def ideal_structure(self, structure: Structure, tol: float | None = None) -> Structure:
-        """``structure`` with every atom on its lattice site, in the lattice's orientation.
+    @cached_property
+    def supercell_sites(self) -> tuple[np.ndarray, np.ndarray]:
+        """The sites of ``ideal_cell()``: fractional coordinates and the unit-cell site of each."""
+        template = self.lattice_structure.template_structure
+        matrix = np.asarray(self.supercell_matrix)
+        points = lattice_points_in_supercell(matrix)
+        unit_frac = template.frac_coords @ np.linalg.inv(matrix)
+        frac = (points[:, None, :] + unit_frac[None, :, :]).reshape(-1, 3)
+        frac -= np.floor(frac + 1e-8)
+        unit_site = np.tile(np.arange(len(template)), len(points))
+        return frac, unit_site
 
-        Atoms keep their order. Each goes to the nearest site that allows its
-        species within ``tol`` Angstrom (default 1), with the checks of
+    def site_indices(self, structure: Structure, tol: float | None = None) -> np.ndarray:
+        """Index in ``supercell_sites`` of the site each atom of ``structure`` is on.
+
+        Each atom goes to the nearest site that allows its species within
+        ``tol`` Angstrom (default 1), with the checks of
         ``kmcpy.structure.sites.assign_atoms_to_sites``: an atom between two
         sites, two atoms on one site, or an atom on no site raises, and so
         does a cell strained by more than 5% from ``ideal_cell()``.
         """
-        template = self.lattice_structure.template_structure.copy()
-        template.add_site_property("_kmcpy_template_index", list(range(len(template))))
-        supercell = template.copy()
-        supercell.make_supercell(self.supercell_matrix)
-        labels = _allowed_labels(self.lattice_structure)
-        site_species = [labels[int(index)] for index in supercell.site_properties["_kmcpy_template_index"]]
+        cell = self.ideal_cell()
         # The cell may be turned, but not strained by more than CELL_TOLERANCE.
-        cell = Lattice(supercell.lattice.matrix)
         if self.cell_strain(structure) > CELL_TOLERANCE:
             raise ValueError(
                 f"The structure's cell (a, b, c = {np.round(structure.lattice.abc, 2).tolist()} Angstrom) "
                 f"is not this supercell of the lattice (a, b, c = {np.round(cell.abc, 2).tolist()}) "
                 f"within {CELL_TOLERANCE:.0%}, in any orientation."
             )
+        if not structure.is_ordered:
+            raise ValueError("The structure has partial occupancies; give an ordered structure.")
+        site_frac, unit_site = self.supercell_sites
+        labels = _allowed_labels(self.lattice_structure)
         # The structure's fractional coordinates in the ideal cell: strain and rotation are gone.
-        placed = Structure(cell, structure.species, structure.frac_coords - self.translation)
-        site_of_atom = assign_atoms_to_sites(
-            placed,
-            supercell.frac_coords,
-            site_species,
+        return assign_points_to_sites(
+            (structure.frac_coords - self.translation) @ cell.matrix,
+            [species_label(site.specie) for site in structure],
+            site_frac,
+            [labels[index] for index in unit_site],
             cell.matrix,
             tol=ATOM_SITE_TOLERANCE if tol is None else tol,
         )
-        return Structure(cell, structure.species, supercell.frac_coords[site_of_atom])
+
+    def ideal_structure(self, structure: Structure, tol: float | None = None) -> Structure:
+        """``structure`` with every atom on its lattice site, in the lattice's orientation.
+
+        Atoms keep their order; see ``site_indices`` for how they are placed.
+        """
+        site_frac, _ = self.supercell_sites
+        return Structure(self.ideal_cell(), structure.species, site_frac[self.site_indices(structure, tol)])
 
 
 def _allowed_labels(lattice_structure: "LatticeStructure") -> list[tuple[str, ...]]:
