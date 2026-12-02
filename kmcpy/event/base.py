@@ -11,7 +11,6 @@ reversible hop that ``HopEvents`` generates.
 from monty.serialization import dumpfn, loadfn
 import logging
 import numpy as np
-from abc import ABC
 from dataclasses import dataclass
 
 logger = logging.getLogger(__name__)
@@ -74,7 +73,7 @@ class HopEvent(Event):
         return cls(tuple(mobile), tuple(local))
 
 
-class EventLib(ABC):
+class EventLib:
     """
     A library of events, which can be used to store and manage multiple Event objects.
 

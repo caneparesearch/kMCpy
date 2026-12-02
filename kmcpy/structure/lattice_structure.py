@@ -4,7 +4,6 @@ from typing import Any, Mapping, Sequence
 from monty.serialization import dumpfn, loadfn
 from pymatgen.core.structure import Structure
 import numpy as np
-from abc import ABC
 import logging
 import warnings
 from kmcpy.structure.species import (
@@ -18,7 +17,7 @@ from kmcpy.structure.sites import ATOM_SITE_TOLERANCE, assign_atoms_to_sites
 logger = logging.getLogger(__name__) 
 
 
-class LatticeStructure(ABC):
+class LatticeStructure:
     '''The lattice of a kMC study: every site and the species it may hold.
 
     Think of it as the disordered structure: a site that "can be Na or a
