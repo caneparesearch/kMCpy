@@ -108,7 +108,11 @@ class Occupation:
 
     @classmethod
     def from_structure(
-        cls, lattice_structure: "LatticeStructure", structure: Structure, tol: float | None = None
+        cls,
+        lattice_structure: "LatticeStructure",
+        structure: Structure,
+        tol: float | None = None,
+        align: bool = False,
     ) -> "Occupation":
         """Read an ordered structure of the simulated cell, e.g. a relaxed one.
 
@@ -119,9 +123,25 @@ class Occupation:
         ``ValueError`` instead of guessing when an atom is not on a site that
         allows it (for example a structure shifted against the cell), two atoms
         share a site, or a fixed atom is missing.
+
+        With ``align=True`` the structure may also be shifted, turned, or
+        written in another cell with the same periodicity (e.g. a
+        Monte Carlo snapshot from smol or CLEASE, or a cell reduced by a
+        structure tool): it is first placed on the lattice with
+        ``kmcpy.structure.alignment.CellAlignment`` and then mapped onto the
+        simulated cell. A cell built from the lattice keeps its orientation.
+        Any other cell is matched with ``atommatch``, which takes the first
+        of several equally good symmetry operations, so a structure is read
+        as one of its symmetry-equivalent configurations (the same physics,
+        not necessarily the same site indices). A structure whose
+        periodicity differs from the simulated cell (e.g. a larger
+        supercell) raises ``ValueError``.
         """
         order = lattice_structure.active_site_order
-        site_of_atom = order.sites_of_atoms(structure, tol=tol)
+        if align:
+            site_of_atom = _aligned_sites_of_atoms(lattice_structure, structure, tol)
+        else:
+            site_of_atom = order.sites_of_atoms(structure, tol=tol)
         missing = sorted(set(order.fixed_original_indices) - set(site_of_atom.tolist()))
         if missing:
             raise ValueError(
@@ -266,3 +286,41 @@ class Occupation:
     def __repr__(self) -> str:
         counts = ", ".join(f"{label}: {count}" for label, count in sorted(self.counts().items()))
         return f"Occupation({len(self)} active sites; {counts})"
+
+
+def _aligned_sites_of_atoms(lattice_structure: "LatticeStructure", structure: Structure, tol: float | None) -> np.ndarray:
+    """Index (in the full simulated supercell) of the site of each atom, after ``CellAlignment``.
+
+    Each atom's unit-cell site and lattice translation are taken modulo the
+    simulated cell, which needs the same translation lattice.
+    """
+    from kmcpy.structure.alignment import CellAlignment
+    from kmcpy.structure.sites import kmc_supercell_sites
+
+    order = lattice_structure.active_site_order
+    shape = np.array(order.supercell_shape, dtype=int)
+    alignment = CellAlignment.find(lattice_structure, structure)
+    matrix = np.asarray(alignment.supercell_matrix, dtype=int)
+    in_simulated_cell = matrix / shape[None, :]
+    if round(abs(np.linalg.det(matrix))) != int(np.prod(shape)) or not np.allclose(
+        in_simulated_cell, np.round(in_simulated_cell)
+    ):
+        raise ValueError(
+            f"The structure is a {round(abs(np.linalg.det(matrix)))}-cell supercell of the lattice "
+            f"(matrix {matrix.tolist()}), which does not have the periodicity of the simulated "
+            f"cell {shape.tolist()}; give a structure of the simulated cell."
+        )
+    template = lattice_structure.template_structure
+    site_frac, unit_site = alignment.supercell_sites
+    atom_site = alignment.site_indices(structure, tol)
+    # Unit-cell translation of each atom's site, taken modulo the simulated cell.
+    cells = np.rint(site_frac[atom_site] @ matrix - template.frac_coords[unit_site[atom_site]]).astype(int)
+    cells = np.mod(cells, shape)
+    _, _, simulated_unit_site, simulated_cells = kmc_supercell_sites(template, shape)
+    lookup = {
+        (int(site), *map(int, np.mod(cell, shape))): index
+        for index, (site, cell) in enumerate(zip(simulated_unit_site, simulated_cells))
+    }
+    return np.array(
+        [lookup[(int(unit_site[site]), *map(int, cell))] for site, cell in zip(atom_site, cells)], dtype=int
+    )

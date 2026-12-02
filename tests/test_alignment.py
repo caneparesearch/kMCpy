@@ -105,3 +105,31 @@ def test_one_alignment_reads_every_frame_of_a_cell(lattice):
         indices = alignment.site_indices(frame)
         assert len(set(indices.tolist())) == len(frame)
         assert matcher.fit(alignment.ideal_structure(frame), original)
+
+
+def test_from_structure_with_align_reads_a_structure_of_the_simulated_cell_unchanged(lattice):
+    cell = lattice.make_supercell((3, 2, 2), in_place=False)
+    occupation = Occupation.random(cell, {"Li": 0.4, "Na": 0.3}, seed=2)
+    relaxed = occupation.as_structure()
+    relaxed.perturb(0.3)
+    assert Occupation.from_structure(cell, relaxed, align=True).values == occupation.values
+
+
+def test_from_structure_with_align_reads_turned_shifted_cells_as_an_equivalent_configuration(lattice):
+    cell = lattice.make_supercell((3, 2, 2), in_place=False)
+    occupation = Occupation.random(cell, {"Li": 0.4, "Na": 0.3}, seed=3)
+    turned = _turn(occupation.as_structure(), seed=3)  # same periodicity, other cell vectors
+    with pytest.raises(ValueError):
+        Occupation.from_structure(cell, turned)
+    read = Occupation.from_structure(cell, turned, align=True)
+    assert read.counts() == occupation.counts()
+    assert StructureMatcher(ltol=0.05, stol=0.05, angle_tol=1, primitive_cell=False, scale=False).fit(
+        read.as_structure(), occupation.as_structure()
+    )
+
+
+def test_from_structure_with_align_rejects_another_periodicity(lattice):
+    cell = lattice.make_supercell((3, 2, 2), in_place=False)
+    larger = Occupation.random(lattice.make_supercell((3, 2, 4), in_place=False), {"Li": 0.4}, seed=0)
+    with pytest.raises(ValueError, match="does not have the periodicity of the simulated cell"):
+        Occupation.from_structure(cell, larger.as_structure(), align=True)

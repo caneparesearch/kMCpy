@@ -198,6 +198,12 @@ one HDF5 file during the run. Runs can record their trajectory.
 
 ### New features
 
+- `Occupation.from_structure(lattice, structure, align=True)` reads a
+  structure that is shifted, turned or written with other cell vectors of
+  the simulated cell's periodicity (e.g. a smol or CLEASE snapshot): it is
+  placed on the lattice with `CellAlignment` (`atommatch`) first. Where
+  several symmetry operations fit, the structure is read as one of its
+  symmetry-equivalent configurations; another periodicity raises.
 - `ExternalDeltaEModel(energy_fn=...)` takes a function that gives the total
   energy of an external occupation; kMCpy subtracts the energy before the hop
   (cached until the next accepted event). Slower than `delta_fn`, but works
