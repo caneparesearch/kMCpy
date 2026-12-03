@@ -18,6 +18,7 @@ import numba as nb
 import numpy as np
 
 from kmcpy.event.hop import DEFAULT_HOP_STATE_CODES
+from kmcpy.event.periodic import fill_dependents
 from kmcpy.models.base import CompiledRates
 from kmcpy.models.lce_kernels import lce_barrier_rates
 from kmcpy.models.rule_barrier_rates import rule_barrier_rates
@@ -56,9 +57,8 @@ def run_steps(
     rates,
     cumulative_rates,
     rate_tree,
-    dependency_offsets,
-    dependencies,
-    first_dependency,
+    dependency_source,
+    dependent_buffer,
     from_sites,
     to_sites,
     hop_codes,
@@ -86,7 +86,11 @@ def run_steps(
     a sampling schedule is due. Otherwise (equilibration) time advances by 0.
     The index of each event is written to ``executed`` and the time after it
     to ``executed_times``. Rates are summed in
-    ``rate_tree`` when it is not empty, else in ``cumulative_rates``.
+    ``rate_tree`` when it is not empty, else in ``cumulative_rates``. The
+    events to update after each step come from ``fill_dependents`` with the
+    arrays of ``EventLibrary.dependency_source()`` (``dependency_source``),
+    written to ``dependent_buffer``. Keep the number of arguments at 30 or
+    fewer: Python passes more as a tuple, which numba cannot inline.
     """
     use_tree = len(rate_tree) > 0
     done = 0
@@ -126,12 +130,13 @@ def run_steps(
                 ion_at_site[source] = -1
                 ion_at_site[destination] = ion
                 column = 0 if direction == 1 else 1
+                row = event % len(hop_displacement)  # one row per template for periodic events
                 for axis in range(3):
-                    displacement[ion, axis] += hop_displacement[event, column, axis]
+                    displacement[ion, axis] += hop_displacement[row, column, axis]
                 hop_counter[ion] += 1
-                dx = hop_displacement[event, column, 0]
-                dy = hop_displacement[event, column, 1]
-                dz = hop_displacement[event, column, 2]
+                dx = hop_displacement[row, column, 0]
+                dy = hop_displacement[row, column, 1]
+                dz = hop_displacement[row, column, 2]
                 squared_hop_sum[ion] += dx * dx + dy * dy + dz * dz
         else:
             dt = 0.0
@@ -145,18 +150,20 @@ def run_steps(
         executed_times[done] = time
         done += 1
 
-        start = dependency_offsets[event]
-        stop = dependency_offsets[event + 1]
-        if stop > start:
-            updated = dependencies[start:stop]
-            new_rates = rate_buffer[: stop - start]
+        count = fill_dependents(
+            dependent_buffer, event, dependency_source[0], dependency_source[1], dependency_source[2],
+            dependency_source[3], dependency_source[4], dependency_source[5],
+        )
+        if count > 0:
+            updated = dependent_buffer[:count]
+            new_rates = rate_buffer[:count]
             rate_kernel(new_rates, updated, occupations, *rate_arguments)
-            for position in range(stop - start):
+            for position in range(count):
                 rates[updated[position]] = new_rates[position]
             if use_tree:
                 update_rate_tree(rate_tree, rates, updated, node_buffer)
             else:
-                cumulative_sum_from(rates, cumulative_rates, first_dependency[event])
+                cumulative_sum_from(rates, cumulative_rates, updated[0])  # rows are sorted
 
         if track and _sampling_due(step, time, intervals, time_intervals, last_times):
             break
@@ -173,9 +180,8 @@ def run_lce_barrier_steps(
     rates,
     cumulative_rates,
     rate_tree,
-    dependency_offsets,
-    dependencies,
-    first_dependency,
+    dependency_source,
+    dependent_buffer,
     from_sites,
     to_sites,
     hop_codes,
@@ -206,9 +212,8 @@ def run_lce_barrier_steps(
         rates,
         cumulative_rates,
         rate_tree,
-        dependency_offsets,
-        dependencies,
-        first_dependency,
+        dependency_source,
+        dependent_buffer,
         from_sites,
         to_sites,
         hop_codes,
@@ -240,9 +245,8 @@ def run_rule_barrier_steps(
     rates,
     cumulative_rates,
     rate_tree,
-    dependency_offsets,
-    dependencies,
-    first_dependency,
+    dependency_source,
+    dependent_buffer,
     from_sites,
     to_sites,
     hop_codes,
@@ -273,9 +277,8 @@ def run_rule_barrier_steps(
         rates,
         cumulative_rates,
         rate_tree,
-        dependency_offsets,
-        dependencies,
-        first_dependency,
+        dependency_source,
+        dependent_buffer,
         from_sites,
         to_sites,
         hop_codes,
@@ -315,17 +318,12 @@ class CompiledSteps:
             if library.hop_codes is not None
             else np.tile(np.asarray(DEFAULT_HOP_STATE_CODES, dtype=np.int64), (n_events, 1))
         )
-        # The same arrays as the engine's Python steps (cached by the event library).
-        self.dependency_offsets, self.dependencies = library.dependency_arrays()
-        counts = np.diff(self.dependency_offsets)
-        self.first_dependency = np.zeros(n_events, dtype=np.int64)
-        if len(self.dependencies):
-            nonempty = counts > 0
-            self.first_dependency[nonempty] = np.minimum.reduceat(
-                self.dependencies, self.dependency_offsets[:-1][nonempty]
-            )
-        self.rate_buffer = np.empty(int(np.diff(self.dependency_offsets).max(initial=0)), dtype=np.float64)
-        self.node_buffer = np.empty(len(self.rate_buffer), dtype=np.int64)
+        # The same dependencies as the engine's Python steps (CSR arrays or periodic templates).
+        self.dependency_source = library.dependency_source()
+        size = max(library.max_dependents(), 1)
+        self.dependent_buffer = np.empty(size, dtype=np.int64)
+        self.rate_buffer = np.empty(size, dtype=np.float64)
+        self.node_buffer = np.empty(size, dtype=np.int64)
         self._hop_displacement = None
 
     @classmethod
@@ -351,7 +349,7 @@ class CompiledSteps:
         )
 
     def _tracked_hop_displacement(self, tracker: "Tracker") -> np.ndarray:
-        """Displacement of every event in each direction (the tracker's ``hop_displacement``)."""
+        """Displacement of the events in each direction (the tracker's ``hop_displacement``; row ``event % len``)."""
         if self._hop_displacement is None:
             vectors = self.kmc.hop_vectors
             self._hop_displacement = np.ascontiguousarray(np.stack([vectors, -vectors], axis=1))
@@ -417,9 +415,8 @@ class CompiledSteps:
                 kmc.prob_list,
                 kmc.rate_sums.cumulative,
                 kmc.rate_sums.tree,
-                self.dependency_offsets,
-                self.dependencies,
-                self.first_dependency,
+                self.dependency_source,
+                self.dependent_buffer,
                 self.from_sites,
                 self.to_sites,
                 self.hop_codes,

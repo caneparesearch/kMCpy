@@ -280,9 +280,9 @@ def test_python_steps_for_tracker_subclasses(lattice, tmp_path, monkeypatch):
     updates = []
 
     class RecordingTracker(Tracker):
-        def update(self, event, dt):
+        def update(self, event, dt, *args):
             updates.append(dt)
-            super().update(event, dt)
+            super().update(event, dt, *args)
 
     monkeypatch.setattr(engine_module, "Tracker", RecordingTracker)
     kmc = KMCEngine(_simulation(lattice))

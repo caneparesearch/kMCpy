@@ -21,8 +21,8 @@ uv run python scripts/benchmark_scale.py --model constant --events hop --shapes 
 | | Large systems (millions of atoms) |
 |---|---|
 | Time per KMC step | 0.4 to 1.5 µs (compiled models, see below) |
-| Setup (structure, events, engine) | about 0.5 µs per atom |
-| Peak memory | about 0.25 KB per atom, plus about 250 MB for Python and the libraries |
+| Setup (structure, events, engine) | about 0.1 µs per atom |
+| Peak memory | about 50 bytes per atom, plus about 250 MB for Python and the libraries |
 | Result file | about 40 bytes per mobile ion, plus what you choose to record |
 
 A pass is one step per mobile-capable site (Na sites here), so the wall
@@ -41,17 +41,18 @@ included here.
 
 | Model, events | Supercell | Atoms | Events | Events generated | Engine setup | Peak memory | Time per step |
 |---|---|---:|---:|---:|---:|---:|---:|
-| Fitted LCE (`model.json`), `site="Na1"` | 8x8x8 | 21,504 | 6,144 | 0.08 s | 0.08 s | 0.3 GB | 0.64 µs |
-| | 24x24x24 | 580,608 | 165,888 | 0.11 s | 0.29 s | 0.4 GB | 0.73 µs |
-| | 64x64x64 | 11,010,048 | 3,145,728 | 0.66 s | 4.9 s | 2.7 GB | 1.5 µs |
-| Constant barrier, `hop=("Na1", "Na2")` | 8x8x8 | 21,504 | 6,144 | 0.02 s | 0.07 s | 0.3 GB | 0.44 µs |
-| | 24x24x24 | 580,608 | 165,888 | 0.07 s | 0.29 s | 0.4 GB | 0.53 µs |
-| | 64x64x64 | 11,010,048 | 3,145,728 | 1.2 s | 5.2 s | 2.9 GB | 1.2 µs |
-| Constant barrier, `site="Na1"` | 64x64x64 | 11,010,048 | 3,145,728 | 0.67 s | 5.0 s | 2.7 GB | 0.98 µs |
+| Fitted LCE (`model.json`), `site="Na1"` | 8x8x8 | 21,504 | 6,144 | 0.14 s | 0.03 s | 0.30 GB | 0.80 µs |
+| | 24x24x24 | 580,608 | 165,888 | 0.14 s | 0.05 s | 0.33 GB | 0.88 µs |
+| | 64x64x64 | 11,010,048 | 3,145,728 | 0.18 s | 0.57 s | 0.75 GB | 1.4 µs |
+| Constant barrier, `hop=("Na1", "Na2")` | 8x8x8 | 21,504 | 6,144 | 0.07 s | 0.01 s | 0.30 GB | 0.40 µs |
+| | 24x24x24 | 580,608 | 165,888 | 0.07 s | 0.03 s | 0.33 GB | 0.48 µs |
+| | 64x64x64 | 11,010,048 | 3,145,728 | 0.11 s | 0.56 s | 0.76 GB | 0.92 µs |
+| Constant barrier, `site="Na1"` | 64x64x64 | 11,010,048 | 3,145,728 | 0.18 s | 0.52 s | 0.75 GB | 0.88 µs |
 
-A step gets a little slower in larger systems (the rates no longer fit in
-the processor caches, and the rate tree is deeper), but the cost per step
-does not grow with the number of events.
+A step gets a little slower in larger systems: the event picked at each
+step can be anywhere in the system, so its data is rarely in the
+processor caches, and the rate tree is deeper. The cost per step does not
+grow with the number of events otherwise.
 
 ### Compiled And Python Steps
 
@@ -86,18 +87,21 @@ products. An 8 Å environment around a Na site (48 sites) costs about
 
 ## Event Generation
 
-Events are found in the unit cell and then translated to every cell of the
-supercell by index arithmetic, so generating them costs little more than
-writing the arrays (see the table above). Hop-centered events
-(`hop=`) place the hops of one unit cell in a small supercell, just large
-enough for their environments.
+`HopEvents` finds the events of one unit cell (hop-centered events, `hop=`,
+are placed in a small supercell just large enough for their environments)
+and keeps them as templates: every other event is a lattice translation of
+one of them. The library stores only the two end sites of each event (8
+bytes); the engine computes an event's local sites, and the events whose
+rates change when it happens, from the templates when it needs them. Per
+event, a run then holds the end sites, the hop state codes (4 bytes), the
+rate (8 bytes) and its place in the rate tree (16 bytes), about 40 bytes.
 
-Each event takes 4 bytes per site (its two end sites and its local sites)
-for supercells below 2<sup>31</sup> sites. The engine also stores, for
-every event, the events whose rates change when it happens (4 bytes each);
-for the NASICON events above that is 12 to 17 events per event, about as
-much as the events themselves. Together they are most of the memory of a
-large run.
+The local sites (4 bytes each) and the dependencies (4 bytes per dependent
+event, 7 to 17 per event for the NASICON events above) are stored as
+arrays only where the templates do not apply: event files, events added by
+hand, and supercells smaller than twice the environment along some axis.
+`EventLibrary.local_sites` and `dependency_arrays()` write them out when
+you read them.
 
 ## Building An LCE
 
@@ -160,4 +164,5 @@ along the run.
   combine the files with `EnsembleResults.from_files`.
 - Pass events as a generator (`HopEvents(...)`) or an event file rather
   than an `EventLibrary` object when you do not need the object: the
-  result file then records the generator instead of every event.
+  result file then records the generator instead of every event (and the
+  local sites of every event are not written out for it).

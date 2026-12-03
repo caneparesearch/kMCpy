@@ -14,6 +14,7 @@ from kmcpy.simulator.settings import SimulationSettings
 from tests.helpers import make_state
 from kmcpy.structure.active_site_order import ActiveSiteOrder
 from kmcpy.units import BOLTZMANN_CONSTANT_MEV_PER_K
+from kmcpy.event.periodic import EMPTY_CELLS, EMPTY_INDEX
 
 
 class FixedLCE(LocalClusterExpansion):
@@ -297,8 +298,10 @@ def test_engine_update_commits_model_hook_after_state_update(hop_event):
     kmc.model = model
     kmc.event_lib = MinimalEventLib(hop_event)
     kmc.settings = SimulationSettings(temperature=300.0, kmc_passes=1)
-    kmc._dependency_offsets = np.array([0, 1], dtype=np.int64)
-    kmc._dependencies = np.array([0], dtype=np.int64)
+    kmc._dependency_source = (
+        np.array([0, 1], dtype=np.int64), np.array([0], dtype=np.int64), EMPTY_INDEX, EMPTY_INDEX, EMPTY_INDEX, EMPTY_CELLS,
+    )
+    kmc._dependent_buffer = np.empty(1, dtype=np.int64)
     kmc.prob_list = np.array([1.0])
     kmc.rate_sums = RateSums(kmc.prob_list)
 

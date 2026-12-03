@@ -110,8 +110,12 @@ class Tracker:
         write_interval: float = 0.0,
         kmc_passes: int | None = None,
         n_blocks: int = 10,
+        hop_vectors: np.ndarray | None = None,
     ) -> None:
         self.structure = structure
+        # The engine's hop vectors (event i: row i % len), so Python and
+        # compiled steps add the same displacements.
+        self.hop_vectors = hop_vectors
         self.state = initial_state
         self.mobile_species = mobile_species
         self.mobile_charge = float(mobile_charge)
@@ -374,15 +378,23 @@ class Tracker:
 
     # ----- ion tracking ---------------------------------------------------
 
-    def update(self, event, dt) -> None:
-        """Move the mobile ion of ``event`` (called before the state changes)."""
+    def update(self, event, dt, event_index: int | None = None) -> None:
+        """Move the mobile ion of ``event`` (called before the state changes).
+
+        With ``event_index`` and the engine's ``hop_vectors`` the hop is
+        read from them, as the compiled steps do.
+        """
         _ = dt
         direction = event_direction(self.state.occupations, event)
         if direction == 0:
             logger.error("Proposed event does not match current endpoint occupations")
             return
         mobile_ion_index = self._record_mobile_ion_hop(event, direction)
-        hop = self.hop_displacement(event, direction)
+        if event_index is not None and self.hop_vectors is not None:
+            hop = self.hop_vectors[event_index % len(self.hop_vectors)]
+            hop = hop if direction == 1 else -hop
+        else:
+            hop = self.hop_displacement(event, direction)
         self.displacement[mobile_ion_index] += hop
         self.hop_counter[mobile_ion_index] += 1
         # Summed as in the compiled steps, so both give the same bits.

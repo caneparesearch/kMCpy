@@ -23,6 +23,7 @@ from typing import TYPE_CHECKING
 import numpy as np
 
 from kmcpy.callables import resolve_callable_reference
+from kmcpy.event.base import fill_dependents_py
 from kmcpy.event.hop import INVALID_STATE, HopStateLookup
 from kmcpy.models.base import RateModel
 from kmcpy.simulator.compiled_steps import CompiledSteps
@@ -67,8 +68,14 @@ class KMCEngine:
         self.mobile_species = settings.mobile_species or _mobile_species(lattice_structure)
         self.mobile_charge = settings.mobile_charge or _mobile_charge(lattice_structure, self.mobile_species)
         # Every event's hop (Cartesian, Angstrom, first end site to second): fixed by the
-        # lattice and the events, so computed once.
-        self.hop_vectors = order.active_site_vectors(self.event_lib.mobile_site_indices, check_unique=True)
+        # lattice and the events, so computed once. Event i's vector is row
+        # i % len(hop_vectors): one row per template for periodic events, whose
+        # translations have the same vector.
+        periodic = self.event_lib.periodic
+        mobile = self.event_lib.mobile_site_indices
+        self.hop_vectors = order.active_site_vectors(
+            mobile[: periodic.n_templates] if periodic is not None else mobile, check_unique=True
+        )
 
         self.active_sites = order.active_sites()
         self.hop_state_lookup = HopStateLookup.from_active_site_order(order, self.mobile_species)
@@ -84,7 +91,8 @@ class KMCEngine:
         self.event_lib.generate_event_dependencies(
             self.model.extra_sites(self.event_lib), local_sites=self.model.uses_local_sites
         )
-        self._dependency_offsets, self._dependencies = self.event_lib.dependency_arrays()
+        self._dependency_source = self.event_lib.dependency_source()
+        self._dependent_buffer = np.empty(max(self.event_lib.max_dependents(), 1), dtype=np.int64)
 
         # Rates of all events, through the same batched call that refreshes
         # them after each step, so a rate does not depend on which call
@@ -140,10 +148,9 @@ class KMCEngine:
         # Keep model-side state, such as external CE occupancy caches,
         # aligned with the accepted event before future rates use it.
         self.model.apply_event(event=event, state=self.state)
-        start = self._dependency_offsets[event_index]
-        stop = self._dependency_offsets[event_index + 1]
-        if stop > start:
-            updated = self._dependencies[start:stop]
+        count = fill_dependents_py(self._dependent_buffer, int(event_index), *self._dependency_source)
+        if count > 0:
+            updated = self._dependent_buffer[:count].copy()
             self.prob_list[updated] = self.model.compute_rates(
                 events=self.event_lib.events,
                 event_indices=updated,
@@ -188,7 +195,7 @@ class KMCEngine:
             if tracker is None:
                 self.update(event_index, 0.0)
             else:
-                tracker.update(events[event_index], dt)
+                tracker.update(events[event_index], dt, event_index)
                 self.update(event_index, dt)
                 if tracker.record_events:
                     tracker.record_steps(np.array([event_index]), np.array([state.time]))
@@ -237,6 +244,7 @@ class KMCEngine:
                 write_interval=settings.write_interval,
                 kmc_passes=settings.kmc_passes,
                 n_blocks=settings.n_blocks,
+                hop_vectors=self.hop_vectors,
             )
             self._active_tracker = tracker
             for current_pass in range(settings.kmc_passes):

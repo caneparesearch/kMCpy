@@ -24,6 +24,8 @@ import math
 import numba as nb
 import numpy as np
 
+from kmcpy.event.periodic import fill_periodic_sites
+
 
 class LCEKernelInputs(NamedTuple):
     """Arrays describing one ``LocalClusterExpansion`` for the rate kernel.
@@ -257,6 +259,10 @@ def lce_barrier_rates(
     hop_codes,
     env_offsets,
     env_sites,
+    template_unit_bases,
+    template_offset_index,
+    neighbor_cells,
+    env_buffer,
     kra_correlation_count,
     kra_orbit_offsets,
     kra_cluster_offsets,
@@ -296,8 +302,16 @@ def lce_barrier_rates(
     ``code`` reads the environment occupations as digits in base
     ``code_base`` after subtracting ``code_min``. Every event must then have
     the same environment length and ``code_base ** length`` rows.
+
+    The environment sites are ``env_sites[env_offsets[e]:env_offsets[e + 1]]``,
+    or, when ``template_unit_bases`` has rows, columns ``2..`` of the event's
+    ``PeriodicEventLayout`` template (see ``kmcpy.event.periodic``), read in
+    place for the table and written to ``env_buffer`` (the dtype of
+    ``env_sites``) for the correlations.
     """
     use_table = rate_table.shape[0] > 0
+    n_templates = template_unit_bases.shape[0]
+    periodic = n_templates > 0
     kra_corr = np.empty(kra_correlation_count)
     kra_values = np.empty((kra_site_basis_values.shape[0], kra_site_basis_values.shape[2]))
     site_corr = kra_corr if shared_correlations else np.empty(site_correlation_count)
@@ -314,14 +328,26 @@ def lce_barrier_rates(
             rates[position] = 0.0
             continue
 
-        start = env_offsets[event_index]
-        stop = env_offsets[event_index + 1]
+        if periodic:
+            cell = event_index // n_templates
+            template = event_index - cell * n_templates
+            start = 2
+            stop = template_unit_bases.shape[1]
+        else:
+            cell = 0
+            template = 0
+            start = env_offsets[event_index]
+            stop = env_offsets[event_index + 1]
         code = 0
         column = 0 if direction == 1 else 1
         in_table = use_table
         if use_table:
             for offset in range(start, stop):
-                digit = occupations[env_sites[offset]] - code_min
+                if periodic:
+                    site = template_unit_bases[template, offset] + neighbor_cells[cell, template_offset_index[template, offset]]
+                else:
+                    site = env_sites[offset]
+                digit = occupations[site] - code_min
                 if digit < 0 or digit >= code_base:
                     in_table = False  # outside the range the table was sized for
                     break
@@ -334,8 +360,18 @@ def lce_barrier_rates(
             else:
                 in_table = False
 
+        if periodic:
+            env = env_buffer
+            env_start = 0
+            env_stop = fill_periodic_sites(
+                env_buffer, event_index, 2, template_unit_bases, template_offset_index, neighbor_cells
+            )
+        else:
+            env = env_sites
+            env_start = start
+            env_stop = stop
         event_correlation(
-            kra_corr, kra_values, occupations, env_sites, start, stop,
+            kra_corr, kra_values, occupations, env, env_start, env_stop,
             kra_orbit_offsets, kra_cluster_offsets, kra_sites, kra_basis,
             kra_site_basis_values, kra_cluster_masks,
         )
@@ -344,7 +380,7 @@ def lce_barrier_rates(
         if has_delta_e_model:
             if not shared_correlations:
                 event_correlation(
-                    site_corr, site_values, occupations, env_sites, start, stop,
+                    site_corr, site_values, occupations, env, env_start, env_stop,
                     site_orbit_offsets, site_cluster_offsets, site_sites, site_basis,
                     site_site_basis_values, site_cluster_masks,
                 )

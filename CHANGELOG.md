@@ -604,6 +604,21 @@ run instead of the last sample.
   sites: for NASICON Na1-Na2 hops, 7 dependent events per event instead
   of 17, and a constant-barrier step on 48x48x48 takes 1.0 instead of
   1.2 us. Seeded results are unchanged.
+- Events from `HopEvents` are stored as unit-cell templates
+  (`EventLibrary.periodic`, a `PeriodicEventLayout`): the engine and the
+  compiled kernels compute each event's local sites and dependent events
+  from the templates instead of storing them, and hop vectors are kept
+  per template. The tracker uses only the active sites' coordinates
+  instead of caching those of every atom of the supercell. A
+  64x64x64 NASICON run (11 million atoms) now peaks at 0.75 GB instead of
+  2.7 GB, its engine setup takes 0.6 instead of 5 s, and steps are as
+  fast as before (slightly faster in large systems, about 5% slower for
+  the LCE in small ones). The events, rates and seeded trajectories are
+  unchanged; ion displacements can differ in the last bits (a few
+  1e-14 Angstrom), as every translation of a hop now has the vector of
+  its template. Event files, events added by hand and supercells too small
+  for the templates keep the arrays; `local_sites` and
+  `dependency_arrays()` write them out when read.
 
 ### Internal
 

@@ -15,6 +15,15 @@ import numpy as np
 from collections.abc import Sequence
 from dataclasses import dataclass
 
+from kmcpy.event.periodic import (
+    EMPTY_CELLS,
+    EMPTY_INDEX,
+    EMPTY_UNITS,
+    PeriodicEventLayout,
+    dependency_csr,
+    fill_dependents,
+)
+
 
 def index_dtype(size: int) -> type:
     """``int32`` for indices ``0..size-1`` below 2**31, else ``int64``."""
@@ -93,9 +102,13 @@ class EventLibrary:
     ``dependency_arrays()`` gives, for each event, the events whose rates
     change when it happens.
 
-    Build a library with ``from_arrays`` (generators) or ``add_event`` (a few
-    events by hand); events read from ``events`` are views and changing them
-    does not change the library.
+    Build a library with ``from_arrays``, ``from_periodic`` (generators) or
+    ``add_event`` (a few events by hand); events read from ``events`` are
+    views and changing them does not change the library. A library made with
+    ``from_periodic`` keeps its ``PeriodicEventLayout`` (``periodic``): the
+    simulator then computes local sites and dependencies from the unit-cell
+    templates, and ``local_offsets``/``local_sites``/``dependency_arrays``
+    are written out only when read.
     """
 
     def __init__(self):
@@ -107,6 +120,8 @@ class EventLibrary:
         self.hop_codes: np.ndarray | None = None
         self._dependency_offsets: np.ndarray | None = None
         self._dependencies: np.ndarray | None = None
+        self._dependency_templates: tuple | None = None
+        self._periodic: PeriodicEventLayout | None = None
         self.index_metadata = None
 
     @classmethod
@@ -124,12 +139,39 @@ class EventLibrary:
         library._mobile, library._local_offsets, library._local_sites = mobile, offsets, sites
         return library
 
+    @classmethod
+    def from_periodic(cls, layout: PeriodicEventLayout) -> "EventLibrary":
+        """A library of the events of ``layout`` (see ``kmcpy.event.periodic``)."""
+        library = cls()
+        dtype = index_dtype(int(layout.units.max(initial=0) + 1) * layout.n_cells)
+        library._mobile = layout.mobile_site_indices(dtype)
+        library._local_offsets = library._local_sites = None
+        library._periodic = layout
+        return library
+
+    @property
+    def periodic(self) -> PeriodicEventLayout | None:
+        """The unit-cell templates of the events, or ``None`` for events stored as arrays."""
+        self._flush()
+        return self._periodic
+
+    def _write_local_arrays(self) -> None:
+        """Write out the local-site arrays of a periodic library (kept for later reads)."""
+        if self._local_sites is None:
+            logger.debug("Writing out the local sites of %d periodic events", len(self._mobile))
+            _, self._local_offsets, self._local_sites = self._periodic.arrays(self._mobile.dtype)
+
     def _flush(self) -> None:
         """Move events added with ``add_event`` into the arrays."""
         pending = self._pending
         if not pending:
             return
         self._pending = []
+        if self._periodic is not None:
+            # Events added by hand do not follow the templates.
+            self._write_local_arrays()
+            self._periodic = None
+            self._dependency_templates = None
         mobile = np.array([event.mobile_site_indices for event in pending], dtype=np.int64).reshape(-1, 2)
         lengths = np.array([len(event.local_site_indices) for event in pending], dtype=np.int64)
         sites = np.fromiter(
@@ -160,17 +202,43 @@ class EventLibrary:
     @property
     def local_offsets(self) -> np.ndarray:
         self._flush()
+        if self._local_offsets is None:
+            self._write_local_arrays()
         return self._local_offsets
 
     @property
     def local_sites(self) -> np.ndarray:
         self._flush()
+        if self._local_sites is None:
+            self._write_local_arrays()
         return self._local_sites
 
     def local_site_indices(self, index: int) -> tuple:
         """The local sites of event ``index``."""
-        offsets = self.local_offsets
+        self._flush()
+        if self._local_sites is None:
+            index = int(index)
+            return tuple(self._periodic.site_rows(index, index + 1)[0, 2:].tolist())
+        offsets = self._local_offsets
         return tuple(self._local_sites[offsets[index]:offsets[index + 1]].tolist())
+
+    def site_source(self) -> tuple:
+        """Where compiled kernels read local sites: ``kmcpy.event.periodic.fill_event_sites`` arguments after ``event``."""
+        if self.periodic is not None:
+            return (EMPTY_INDEX, EMPTY_INDEX, *self._periodic.site_source())
+        return (self.local_offsets, self.local_sites, EMPTY_UNITS, EMPTY_UNITS, EMPTY_CELLS)
+
+    def max_local_sites(self) -> int:
+        """The largest number of local sites of an event."""
+        if self.periodic is not None:
+            return self._periodic.width - 2
+        return int(np.diff(self.local_offsets).max(initial=0))
+
+    def representative_events(self) -> np.ndarray:
+        """Events whose checks hold for the whole library: one per template of a periodic library, else all."""
+        if self.periodic is not None:
+            return np.arange(min(self._periodic.n_templates, len(self)), dtype=np.int64)
+        return np.arange(len(self), dtype=np.int64)
 
     def take(self, order) -> "EventLibrary":
         """A new library with events ``order`` (indices into this one), in that order.
@@ -221,6 +289,12 @@ class EventLibrary:
 
     def _validate_event_indices(self, active_site_order):
         count = active_site_order.active_site_count
+        if self.periodic is not None:
+            # Every site of a translated template is a unit-cell site in some cell.
+            layout = self._periodic
+            if layout.units.min(initial=0) < 0 or (layout.units.max(initial=-1) + 1) * layout.n_cells > count:
+                raise IndexError("Periodic event templates use sites outside the active-site range")
+            return
         for field_name, flat, owner in (
             ("mobile_site_indices", self.mobile_site_indices.ravel(), np.repeat(np.arange(len(self)), 2)),
             ("local_site_indices", self.local_sites, np.repeat(np.arange(len(self)), np.diff(self.local_offsets))),
@@ -259,6 +333,12 @@ class EventLibrary:
         """
         n_events = len(self)
         mobile = self.mobile_site_indices
+        self._dependency_templates = None
+        if rate_sites is None and self.periodic is not None:
+            self._dependency_templates = self._periodic.dependency_source(local_sites)
+            self._dependency_offsets = self._dependencies = None
+            logger.info("Event dependencies of %d periodic events from %d templates", n_events, self._periodic.n_templates)
+            return
         if rate_sites is None and not local_sites:
             lengths = np.full(n_events, 2, dtype=np.int64)
             uses = mobile.ravel()
@@ -292,7 +372,26 @@ class EventLibrary:
     def has_event_dependencies(self):
         """Whether ``generate_event_dependencies`` has run (since the events last changed)."""
         self._flush()
-        return self._dependencies is not None
+        return self._dependencies is not None or self._dependency_templates is not None
+
+    def dependency_source(self) -> tuple:
+        """Where the dependencies are read: ``kmcpy.event.periodic.fill_dependents`` arguments after ``event``.
+
+        Generated with the default sites on first use if
+        ``generate_event_dependencies`` has not run.
+        """
+        if not self.has_event_dependencies():
+            self.generate_event_dependencies()
+        if self._dependency_templates is not None:
+            return (EMPTY_INDEX, EMPTY_INDEX, *self._dependency_templates)
+        return (self._dependency_offsets, self._dependencies, EMPTY_INDEX, EMPTY_INDEX, EMPTY_INDEX, EMPTY_CELLS)
+
+    def max_dependents(self) -> int:
+        """The largest number of events in one row of the dependencies."""
+        source = self.dependency_source()
+        if len(source[2]):
+            return int(np.diff(source[2]).max(initial=0))
+        return int(np.diff(source[0]).max(initial=0))
 
     def dependency_arrays(self) -> tuple[np.ndarray, np.ndarray]:
         """Dependencies as ``(offsets, indices)`` arrays (CSR; ``int32`` when they fit, else ``int64``).
@@ -301,14 +400,25 @@ class EventLibrary:
         ``indices[offsets[i]:offsets[i + 1]]``. Generated with the default
         sites on first use if ``generate_event_dependencies`` has not run.
         """
-        if not self.has_event_dependencies():
-            self.generate_event_dependencies()
+        source = self.dependency_source()
+        if self._dependencies is None:
+            # Written out from the templates (and kept); the simulator does not need them.
+            offsets, indices = dependency_csr(
+                len(self), max(self.max_dependents(), 1), *source, np.empty(0, dtype=index_dtype(len(self)))
+            )
+            self._dependency_offsets = offsets.astype(index_dtype(int(offsets[-1]) + 1), copy=False)
+            self._dependencies = indices
         return self._dependency_offsets, self._dependencies
 
     def get_dependent_events(self, event_index):
         """The events whose rates change when event ``event_index`` happens."""
-        offsets, indices = self.dependency_arrays()
-        return indices[offsets[event_index]:offsets[event_index + 1]].tolist()
+        source = self.dependency_source()
+        event_index = int(event_index)
+        if not 0 <= event_index < len(self):
+            raise IndexError(f"event index {event_index} out of range for {len(self)} events")
+        buffer = np.empty(max(self.max_dependents(), 1), dtype=np.int64)
+        count = fill_dependents_py(buffer, event_index, *source)
+        return buffer[:count].tolist()
 
     def as_dict(self):
         """The events as arrays (lists) with their active-site order metadata.
@@ -399,6 +509,12 @@ class EventList(Sequence):
         codes = self.library.hop_codes
         for index, event in self._made.items():
             event.hop_state_codes = tuple(codes[index].tolist())
+
+
+@nb.njit(cache=True)
+def fill_dependents_py(buffer, event, dependency_offsets, dependencies, template_offsets, templates, delta_index, neighbors):
+    """``fill_dependents`` as a compiled function callable from Python."""
+    return fill_dependents(buffer, event, dependency_offsets, dependencies, template_offsets, templates, delta_index, neighbors)
 
 
 @nb.njit(cache=True)

@@ -16,6 +16,7 @@ from pymatgen.util.coord import lattice_points_in_supercell
 from pymatgen.core import Structure
 
 from kmcpy.event.base import EventLibrary, index_dtype
+from kmcpy.event.periodic import PeriodicEventLayout
 from kmcpy.structure.active_site_order import ActiveSiteOrder
 from kmcpy.structure.species import AllowedSpecies, species_label
 from kmcpy.structure.local_lattice_structure import LocalLatticeStructure
@@ -72,6 +73,38 @@ def _active_site_cells(lattice_structure: LatticeStructure) -> tuple[np.ndarray,
     index_of = np.full((len(lattice_structure.template_structure), *shape), -1, dtype=np.int64)
     index_of[unit_of, cells[:, 0], cells[:, 1], cells[:, 2]] = np.arange(len(original))
     return unit_of, cells, index_of
+
+
+def _active_unit_ranks(lattice_structure: LatticeStructure, n_units: int) -> np.ndarray | None:
+    """Each unit-cell site's rank among the active ones (-1: fixed), if active site ``rank * n_cells + cell`` holds.
+
+    That is the layout ``PeriodicEventLayout`` needs; ``None`` when the
+    active sites are ordered otherwise.
+    """
+    order = lattice_structure.active_site_order
+    n_cells = int(np.prod(lattice_structure.supercell_shape))
+    original = np.asarray(order.active_to_original, dtype=np.int64)
+    active_units = original[::n_cells] // n_cells if len(original) else original
+    expected = (active_units[:, None] * n_cells + np.arange(n_cells, dtype=np.int64)[None, :]).ravel()
+    if len(expected) != len(original) or not np.array_equal(expected, original):
+        return None
+    ranks = np.full(n_units, -1, dtype=np.int64)
+    ranks[active_units] = np.arange(len(active_units))
+    return ranks
+
+
+def _periodic_library(lattice_structure, units, offsets, order=None) -> EventLibrary | None:
+    """A periodic library of these templates (compact unit sites), or ``None`` if the supercell is too small.
+
+    ``order`` is the active-site order the indices refer to (by default the
+    lattice structure's).
+    """
+    shape = np.asarray(lattice_structure.supercell_shape, dtype=np.int64)
+    if not len(units) or not PeriodicEventLayout.fits(shape, offsets):
+        return None
+    library = EventLibrary.from_periodic(PeriodicEventLayout(shape, units, offsets))
+    library.set_index_metadata(order if order is not None else lattice_structure.active_site_order)
+    return library
 
 
 # ``type`` names usable in input files for the events slot.
@@ -188,7 +221,7 @@ class HopEvents:
         start_label, end_label = self.hop
 
         shape = np.asarray(lattice_structure.supercell_shape, dtype=int)
-        unit_of, cells, index_of = _active_site_cells(lattice_structure)
+        full_cells = None  # the supercell's (unit_of, cells, index_of), made only if needed
         labels = [site.properties.get("label") for site in template]
 
         # The hops starting in cell (0, 0, 0) are placed in a supercell just
@@ -200,7 +233,8 @@ class HopEvents:
         place_shape = np.minimum(shape, 2 * reach + 1)
         if np.array_equal(place_shape, shape):
             place = lattice_structure
-            place_unit_of, place_cells, place_index_of = unit_of, cells, index_of
+            full_cells = _active_site_cells(lattice_structure)
+            place_unit_of, place_cells, place_index_of = full_cells
         else:
             place = type(lattice_structure)(
                 template, lattice_structure.site_mapping, supercell_shape=tuple(int(n) for n in place_shape)
@@ -232,10 +266,32 @@ class HopEvents:
                 hop_sites = np.asarray([start, end, *sites])
                 templates.append((place_unit_of[hop_sites], place_cells[hop_sites]))
 
-        # ... and translate them to every other cell, a block of cells at a
-        # time so the translated cell coordinates never all exist at once.
         if not templates:
             raise ValueError(f"No {start_label}-{end_label} hop found in the cell")
+        # ... and translate them to every other cell: as templates when the
+        # supercell is large enough, ...
+        ranks = _active_unit_ranks(lattice_structure, len(template))
+        if ranks is not None:
+            template_units = np.stack([units for units, _ in templates])
+            template_offsets = np.stack([offsets for _, offsets in templates]).astype(np.int64)
+            half = shape // 2
+            template_offsets = np.where(template_offsets > half, template_offsets - shape, template_offsets)
+            if start_label == end_label:
+                # A hop is listed from one end only: the end whose (unit, cell) sorts higher.
+                ends = np.concatenate([template_units[:, 1:2], template_offsets[:, 1]], axis=1)
+                starts = np.concatenate([template_units[:, 0:1], template_offsets[:, 0]], axis=1)
+                keep = [tuple(end) > tuple(start) for end, start in zip(ends.tolist(), starts.tolist())]
+                template_units, template_offsets = template_units[keep], template_offsets[keep]
+            event_lib = _periodic_library(lattice_structure, ranks[template_units], template_offsets)
+            if event_lib is not None:
+                logger.info(
+                    "Generated %d hop-centered events for hop %s (%d templates)",
+                    len(event_lib), self.hop, event_lib.periodic.n_templates,
+                )
+                return event_lib
+        # ... or as arrays, a block of cells at a time so the translated cell
+        # coordinates never all exist at once.
+        unit_of, _, index_of = full_cells if full_cells is not None else _active_site_cells(lattice_structure)
         index_of = index_of.astype(index_dtype(len(unit_of)))
         shifts = np.array(list(np.ndindex(*shape)), dtype=np.int32).reshape(-1, 3)
         units = np.stack([units for units, _ in templates])  # (template, site)
@@ -320,9 +376,26 @@ class HopEvents:
             environments[start] = [neighbors[index] for index in match.reference_to_candidate]
         logger.info("%d start sites, %d kinds of local environment", len(starts), len(references))
 
-        # Broadcast to the supercell by index arithmetic: environments related
-        # by a lattice translation are identical, and a supercell site's index
-        # is (unit-cell site) * (number of cells) + (cell index).
+        # Environments related by a lattice translation are identical, and a
+        # supercell site's index is (unit-cell site) * (number of cells) +
+        # (cell index): as templates when the supercell is large enough, ...
+        template_units, template_offsets = [], []
+        for start in starts:
+            neighbors = environments[start]
+            neighbor_sites = [int(info["site_index"]) for info in neighbors]
+            neighbor_images = np.asarray([info["image"] for info in neighbors], dtype=np.int64).reshape(-1, 3)
+            for target in (index for index, site in enumerate(neighbor_sites) if is_target[site]):
+                template_units.append([int(start), neighbor_sites[target], *neighbor_sites])
+                template_offsets.append(np.vstack([np.zeros((1, 3), dtype=np.int64), neighbor_images[target:target + 1], neighbor_images]))
+        regular = template_units and len({len(row) for row in template_units}) == 1
+        if regular and _active_unit_ranks(lattice_structure, len(lattice_structure.template_structure)) is not None:
+            event_lib = _periodic_library(
+                lattice_structure, np.asarray(template_units), np.stack(template_offsets), event_order
+            )
+            if event_lib is not None:
+                logger.info("Generated %d site-centered events (%d templates)", len(event_lib), len(template_units))
+                return event_lib
+        # ... or as arrays, by index arithmetic.
         scale_matrix = np.diag(shape)
         cell_array = np.rint(lattice_points_in_supercell(scale_matrix) @ scale_matrix).astype(int).reshape(-1, 3)
         cell_count = len(cell_array)

@@ -207,8 +207,17 @@ class ActiveSiteOrder(MSONable):
         """Fractional coordinates of the active sites in the supercell, or ``None`` without geometry."""
         if self.template_structure is None and self.unit_frac_coords is None:
             return None
-        _, frac_coords, _ = self.supercell_sites()
-        return frac_coords[self.active_to_original]
+        return self._active_frac_coords()
+
+    def _active_frac_coords(self) -> np.ndarray:
+        """``supercell_sites()`` coordinates of the active sites only (the same numbers), in blocks."""
+        unit_cell = self._unit_cell()
+        original = np.asarray(self.active_to_original, dtype=np.int64)
+        frac = np.empty((len(original), 3))
+        for first in range(0, len(original), 1 << 20):
+            part = original[first:first + (1 << 20)]
+            frac[first:first + len(part)] = kmc_supercell_frac_coords(unit_cell, self.supercell_shape, part)
+        return frac
 
     @cached_property
     def legacy_fingerprint(self) -> str:
@@ -440,10 +449,9 @@ class ActiveSiteOrder(MSONable):
 
     def active_sites(self) -> "ActiveSites":
         """The active sites as arrays (cell, fractional coordinates, species labels), without a ``Structure``."""
-        lattice, frac_coords, unit_site = self.supercell_sites()
-        original = np.asarray(self.active_to_original, dtype=np.int64)
+        lattice = Lattice(np.dot(np.diag(self.supercell_shape), self._unit_cell().lattice.matrix))
         labels = np.asarray(self.species_by_primitive_site, dtype=object)
-        return ActiveSites(lattice, frac_coords[original], labels[unit_site[original]])
+        return ActiveSites(lattice, self._active_frac_coords(), labels[np.asarray(self.active_to_original, dtype=np.int64) // self.n_cells])
 
     def active_structure(self) -> Structure:
         """Return active sites only, ordered by compact active index (a new copy)."""

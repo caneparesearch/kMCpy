@@ -617,7 +617,14 @@ class LocalClusterSpace:
             lattice = np.asarray(active_site_order.supercell_lattice, dtype=float)
             frac = np.asarray(active_site_order.active_site_frac_coords, dtype=float)
         library = _as_event_library(event_lib)
-        lengths = np.diff(library.local_offsets)
+        layout = library.periodic
+        # A periodic library's events are translations of its templates, so
+        # checking one event per template checks them all.
+        if layout is not None:
+            rows = layout.site_rows(0, min(layout.n_templates, len(library)))
+            lengths = np.full(len(rows), layout.width - 2)
+        else:
+            lengths = np.diff(library.local_offsets)
         wrong = np.flatnonzero(lengths != len(offsets))
         if len(wrong):
             index = int(wrong[0])
@@ -629,8 +636,11 @@ class LocalClusterSpace:
             )
         if not geometry or not len(library):
             return
-        sites = library.local_sites.reshape(len(library), len(offsets))
-        mobile = library.mobile_site_indices
+        if layout is not None:
+            sites, mobile = rows[:, 2:], rows[:, :2]
+        else:
+            sites = library.local_sites.reshape(len(library), len(offsets))
+            mobile = library.mobile_site_indices
         if hop_vector is not None:
             sites = np.concatenate([sites, mobile], axis=1)
         # In chunks, to bound the (events, sites, sites) distance arrays.

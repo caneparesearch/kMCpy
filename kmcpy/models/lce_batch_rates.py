@@ -87,14 +87,17 @@ class LCEBatchRates:
             if event_library.hop_codes is not None
             else np.tile(np.asarray(DEFAULT_HOP_STATE_CODES, dtype=np.int8), (self.event_count, 1))
         )
-        self.env_offsets = event_library.local_offsets
-        self.env_sites = event_library.local_sites
-        env_lengths = np.diff(self.env_offsets)
-        self.env_length = (
-            int(env_lengths[0])
-            if len(env_lengths) and np.all(env_lengths == env_lengths[0])
-            else None
-        )
+        self.site_source = event_library.site_source()
+        self.env_buffer = np.empty(max(event_library.max_local_sites(), 1), dtype=self.site_source[1].dtype)
+        if event_library.periodic is not None:
+            self.env_length = event_library.periodic.width - 2
+        else:
+            env_lengths = np.diff(event_library.local_offsets)
+            self.env_length = (
+                int(env_lengths[0])
+                if len(env_lengths) and np.all(env_lengths == env_lengths[0])
+                else None
+            )
         self._inputs_key = None
         self._sync_occupations(state)
 
@@ -200,8 +203,8 @@ class LCEBatchRates:
             self.from_sites,
             self.to_sites,
             self.hop_codes,
-            self.env_offsets,
-            self.env_sites,
+            *self.site_source,
+            self.env_buffer,
             *self._kernel_arguments(settings),
         )
         return CompiledRates(lce_barrier_rates, arguments, self.occupations, self._steps_applied)

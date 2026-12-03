@@ -15,6 +15,7 @@ import numba as nb
 import numpy as np
 
 from kmcpy.event.hop import DEFAULT_HOP_STATE_CODES
+from kmcpy.event.periodic import fill_event_sites
 from kmcpy.models.base import CompiledRates
 from kmcpy.models.lce_kernels import arrhenius_rate
 from kmcpy.units import BOLTZMANN_CONSTANT_MEV_PER_K
@@ -40,6 +41,9 @@ def rule_barrier_rates(
     hop_codes,
     local_offsets,
     local_sites,
+    template_unit_bases,
+    template_offset_index,
+    neighbor_cells,
     rule_kinds,
     rule_groups,
     rule_min_counts,
@@ -55,8 +59,19 @@ def rule_barrier_rates(
     (``species_match[r, unit-cell site, state]``) and matches when the count
     is within ``rule_min_counts[r]..rule_max_counts[r]``; an allowed event
     gets the rate ``rule_rates[r]`` of its first matching rule. The last rule
-    is a constant, so every event matches a rule.
+    is a constant, so every event matches a rule. Local sites are
+    ``local_sites[local_offsets[e]:local_offsets[e + 1]]``, or, when
+    ``template_unit_bases`` has rows, columns ``2..`` of the event's
+    ``PeriodicEventLayout`` template (see ``kmcpy.event.periodic``).
     """
+    n_templates = template_unit_bases.shape[0]
+    periodic = n_templates > 0
+    reads_local = False  # whether a reachable rule counts local sites
+    for rule in range(len(rule_kinds)):
+        if rule_kinds[rule] == RULE_CONSTANT:
+            break
+        if rule_groups[rule] != GROUP_MOBILE:
+            reads_local = True
     for position in range(len(event_indices)):
         event = event_indices[position]
         start = from_sites[event]
@@ -70,6 +85,16 @@ def rule_barrier_rates(
             rates[position] = 0.0
             continue
         matched = len(rule_kinds) - 1
+        if periodic and reads_local:
+            cell = event // n_templates
+            template = event - cell * n_templates
+            first_local = 2
+            stop_local = template_unit_bases.shape[1]
+        else:
+            cell = 0
+            template = 0
+            first_local = local_offsets[event]
+            stop_local = local_offsets[event + 1]
         for rule in range(len(rule_kinds)):
             if rule_kinds[rule] == RULE_CONSTANT:
                 matched = rule
@@ -80,8 +105,13 @@ def rule_barrier_rates(
                 count += _counted(species_match, rule, unit_of_site, occupations, start)
                 count += _counted(species_match, rule, unit_of_site, occupations, end)
             if group != GROUP_MOBILE:
-                for offset in range(local_offsets[event], local_offsets[event + 1]):
-                    site = local_sites[offset]
+                for offset in range(first_local, stop_local):
+                    if periodic:
+                        site = template_unit_bases[template, offset] + neighbor_cells[
+                            cell, template_offset_index[template, offset]
+                        ]
+                    else:
+                        site = local_sites[offset]
                     if group == GROUP_ALL and (site == start or site == end):
                         continue  # "all" counts each site once
                     count += _counted(species_match, rule, unit_of_site, occupations, site)
@@ -92,13 +122,13 @@ def rule_barrier_rates(
 
 
 @nb.njit(cache=True)
-def _local_sites_are_distinct(local_offsets, local_sites):
-    """Whether no event lists a local site twice (``"all"`` then counts sites as the Python path)."""
-    for event in range(len(local_offsets) - 1):
-        start, stop = local_offsets[event], local_offsets[event + 1]
-        for first in range(start, stop):
-            for second in range(first + 1, stop):
-                if local_sites[first] == local_sites[second]:
+def _local_sites_are_distinct(events, site_buffer, local_offsets, local_sites, unit_bases, offset_index, neighbor_cells):
+    """Whether none of ``events`` lists a local site twice (``"all"`` then counts sites as the Python path)."""
+    for event in events:
+        count = fill_event_sites(site_buffer, event, local_offsets, local_sites, unit_bases, offset_index, neighbor_cells)
+        for first in range(count):
+            for second in range(first + 1, count):
+                if site_buffer[first] == site_buffer[second]:
                     return False
     return True
 
@@ -123,8 +153,7 @@ class RuleBatchRates:
             if event_library.hop_codes is not None
             else np.tile(np.asarray(DEFAULT_HOP_STATE_CODES, dtype=np.int8), (len(event_library), 1))
         )
-        self.local_offsets = event_library.local_offsets
-        self.local_sites = event_library.local_sites
+        self.site_source = event_library.site_source()
         self.rule_arrays = rule_arrays
 
     @staticmethod
@@ -145,7 +174,8 @@ class RuleBatchRates:
         rule_arrays = cls._rule_arrays(model, lattice_structure)
         if rule_arrays is None:
             return None
-        if not _local_sites_are_distinct(event_library.local_offsets, event_library.local_sites):
+        buffer = np.empty(max(event_library.max_local_sites(), 1), dtype=np.int64)
+        if not _local_sites_are_distinct(event_library.representative_events(), buffer, *event_library.site_source()):
             return None
         return cls(
             model, event_library, lattice_structure, event_library.events,
@@ -225,8 +255,7 @@ class RuleBatchRates:
             self.from_sites,
             self.to_sites,
             self.hop_codes,
-            self.local_offsets,
-            self.local_sites,
+            *self.site_source,
             kinds, groups, low, high, rule_rates, species_match, unit_of_site,
         )
         return CompiledRates(rule_barrier_rates, arguments, state.occupations, lambda state: None)
