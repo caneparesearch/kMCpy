@@ -1,8 +1,8 @@
 cff-version: 1.2.0
 message: If you use this work, please cite the following publications.
 title: kMCpy
-version: 0.4.0
-date-released: '2026-12-02'
+version: 0.5.0
+date-released: '2026-12-03'
 authors:
 - family-names: Deng
   given-names: Zeyu

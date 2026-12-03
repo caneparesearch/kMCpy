@@ -1,11 +1,46 @@
 # Changelog
 
-## Unreleased
+## 0.5.0 - 2026-12-03
 
 This release describes a run separately from running it: a `Simulation`
 (lattice structure, events, model, initial occupation and
 `SimulationSettings`) runs and returns `Results`, which are also written to
 one HDF5 file during the run. Runs can record their trajectory.
+Transport values come with error bars, and several seeds can be run and
+combined.
+
+### Migrating from 0.4
+
+The common changes; the entries below give the details. Input files of 0.3
+and 0.4 are converted when read (`kmcpy convert` writes the converted file),
+and model, event and initial-state files from before still load.
+
+| 0.4 | 0.5 |
+|---|---|
+| `Configuration(...)`, `KMC.from_config(config)`, `kmcpy.simulator.run(config)` | `kmcpy.Simulation(lattice, events=, model=, occupation=, **settings)`, `simulation.run()` |
+| `Simulation(..., state=...)`, input section `state:` | `occupation=...`, `occupation:` |
+| `run(output_dir="results")`, CSV/JSON result files | `run(output="run.h5")`, one HDF5 file; `kmcpy.Results.from_file` |
+| `tracker = run(...)`, `tracker.return_current_info()` | `results = simulation.run()`, `results.conductivity`, `results.conductivity_error`, `results.transport()` |
+| `tracker.get_property_records(name)` | `results.properties[name]` |
+| `kmc.attach(...)` | `simulation.attach(...)` |
+| `mobile_ion_specie`, `mobile_ion_charge` | `mobile_species`, `mobile_charge` (usually not needed) |
+| `elementary_hop_distance` | removed (hop lengths come from the structure) |
+| `builtin_property_enabled={...}` | `builtin_properties=[...]` |
+| `CompositeLCEModel(site_model=...)` | `LCEBarrierModel(delta_e_model=...)` |
+| `LocalBarrierModel` | `RuleBarrierModel` |
+| `SiteEnergyModel(compute_fn=, site_mapping=)` | `ExternalDeltaEModel(delta_fn=, external_sites=)` |
+| `BaseModel`, `compute_probabilities(...)` | `Model` / `RateModel` / `BarrierModel`, `compute_rates(...)` / `compute_barriers(...)` |
+| `model.compute(...)` (LCE, site energy) | `model.predict(events=, event_indices=, state=)` |
+| `initialize_state(simulation_state, event_lib, structure, config, ...)` | `initialize_state(state, event_library, settings)` |
+| `Event`, `mobile_ion_indices`, `local_env_indices` | `HopEvent`, `mobile_site_indices`, `local_site_indices` |
+| `EventLib` | `EventLibrary` |
+| `LocalClusterExpansion.fit(corr_fname=, ekra_fname=, ...)` | `LCEBarrierModel.fit(entries)` with `NEBEntry` objects, or `fit_data(...)` |
+| `State`, `state.occupations` (a list) | `SimulationState`, `state.occupation` (an `Occupation`), `state.occupations` (an `int8` array) |
+| `LocalSiteOrder`, `LocalEnvironmentEnumerator`, `OccupationBasis`, `BasisOccupation`, `SiteMapping`, `LCEModelParameters` | `LocalOrderingConvention`, `LocalStructureEnumerator`, `IndicatorBasis`, `EncodedOccupation`, `AllowedSpecies`, `LCEParameters` |
+
+Seeded runs give other trajectories than in 0.4 (events are numbered in
+spatial order), and the transport attributes are estimates over the whole
+run instead of the last sample.
 
 ### Breaking API changes
 
