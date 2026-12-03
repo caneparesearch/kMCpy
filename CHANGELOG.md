@@ -493,6 +493,10 @@ run instead of the last sample.
 
 ### Performance
 
+- A new documentation page, Reference > Performance, gives the time per
+  step, setup time, memory, event generation, LCE build time and
+  result-file size as the system grows (NASICON up to 11 million atoms),
+  and which models run their steps in compiled code.
 - Faster compiled LCE rates for large local environments. For sites with
   two species (values -1/+1) each cluster is a 64-bit mask of its sites,
   and its value is the parity of the sites in state 0 (a popcount); for

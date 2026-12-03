@@ -38,3 +38,8 @@ An input file has the sections `lattice_structure`, `events`, `model`,
 [Prepare Input And Run kMC](../tutorial/run_kmc.md#write-and-run-an-input-file)).
 `kmcpy init` writes a commented template; `kmcpy convert` converts files of
 kMCpy 0.3 and 0.4.
+
+## Performance
+
+Time per step, setup time, memory and result-file size as the system
+grows: see [Performance](performance.md).

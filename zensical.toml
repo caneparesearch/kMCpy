@@ -45,6 +45,7 @@ nav = [
   ] },
   { "Reference" = [
     "reference/index.md",
+    "reference/performance.md",
   ] },
   { "About" = "about.md" },
 ]
