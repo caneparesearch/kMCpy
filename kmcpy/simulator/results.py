@@ -25,6 +25,9 @@ the file is marked ``complete`` at the end.
     │                         hop_counter (int64), squared_hop_sum (float64 [ions]),
     │                         step, time
     ├── events/sites          int32 [n_events, 2]: the two sites of each event
+    ├── events/library/       the index arrays of an EventLibrary given as events
+                              (mobile_site_indices, local_offsets, local_sites; the
+                              simulation JSON refers to them with "arrays_in")
     └── trajectory/           only with trajectory_keyframe_interval;
         │                     attrs keyframe_interval, start_step, includes_equilibration
         ├── keyframe_step         int64 [k]
@@ -91,6 +94,8 @@ RESULT_UNITS = {
 }
 
 _COMPRESSION = {"compression": "gzip", "compression_opts": 4}
+# Index arrays of an EventLibrary in the simulation record, stored as datasets.
+EVENT_LIBRARY_ARRAYS = ("mobile_site_indices", "local_offsets", "local_sites")
 
 
 def _versions() -> dict[str, str]:
@@ -498,6 +503,10 @@ class Results:
                     f"{RESULTS_FORMAT_VERSION}. Update kMCpy."
                 )
             simulation = json.loads(handle["simulation"][()])
+            events = simulation.get("events")
+            if isinstance(events, dict) and "arrays_in" in events:
+                group = handle[events.pop("arrays_in")]
+                events.update({name: group[name][()] for name in EVENT_LIBRARY_ARRAYS})
             units = {key: str(value) for key, value in handle["units"].attrs.items()}
             versions = {
                 name: str(handle.attrs[f"{name}_version"])
@@ -661,7 +670,19 @@ class ResultsWriter:
             handle.attrs[f"{name}_version"] = version
         handle.attrs["random_seed"] = -1 if settings.random_seed is None else settings.random_seed
         handle.attrs["complete"] = False
-        handle["simulation"] = json.dumps(jsanitize(dict(simulation), strict=False, allow_bson=False))
+        simulation = dict(simulation)
+        events = simulation.get("events")
+        if isinstance(events, Mapping) and events.get("@class") == "EventLibrary" and all(
+            name in events for name in EVENT_LIBRARY_ARRAYS
+        ):
+            # Millions of events are far smaller (and faster) as compressed datasets than as JSON.
+            for name in EVENT_LIBRARY_ARRAYS:
+                handle.create_dataset(f"events/library/{name}", data=np.asarray(events[name]), **_COMPRESSION)
+            simulation["events"] = {
+                **{key: value for key, value in events.items() if key not in EVENT_LIBRARY_ARRAYS},
+                "arrays_in": "events/library",
+            }
+        handle["simulation"] = json.dumps(jsanitize(simulation, strict=False, allow_bson=False))
         unit_group = handle.create_group("units")
         for quantity, unit in (units or RESULT_UNITS).items():
             unit_group.attrs[quantity] = unit

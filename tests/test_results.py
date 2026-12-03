@@ -185,6 +185,28 @@ def test_recorded_simulation_runs_again_the_same_way(supercell, tmp_path):
     assert again.final_occupation == results.final_occupation
 
 
+
+@pytest.mark.integration
+def test_an_event_library_is_stored_as_datasets_and_runs_again(supercell, tmp_path):
+    import json
+
+    library = kmcpy.HopEvents(**EVENTS).generate(supercell)
+    simulation = _simulation(supercell)
+    simulation.events = library
+    results = simulation.run(output=tmp_path / "run.h5")
+    with h5py.File(tmp_path / "run.h5") as handle:
+        assert json.loads(handle["simulation"][()])["events"]["arrays_in"] == "events/library"
+        np.testing.assert_array_equal(handle["events/library/local_sites"][()], library.local_sites)
+    loaded = kmcpy.Results.from_file(tmp_path / "run.h5")
+    again = kmcpy.Simulation.from_dict(loaded.simulation)
+    np.testing.assert_array_equal(again.events.mobile_site_indices, library.mobile_site_indices)
+    np.testing.assert_array_equal(again.events.local_offsets, library.local_offsets)
+    rerun = again.run()
+    assert rerun.series.equals(results.series)
+    assert rerun.final_occupation == results.final_occupation
+    loaded.to(tmp_path / "copy.h5")  # written again from the loaded arrays
+    assert kmcpy.Results.from_file(tmp_path / "copy.h5").simulation["events"].keys() == loaded.simulation["events"].keys()
+
 @pytest.mark.integration
 def test_simulation_input_file_round_trip(supercell, tmp_path):
     simulation = _simulation(supercell, builtin_properties=["msd", "conductivity"])

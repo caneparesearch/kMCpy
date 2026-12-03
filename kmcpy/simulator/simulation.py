@@ -276,6 +276,22 @@ class Simulation:
         out (the lattice structure with its template structure, models with
         their parameters, occupations as species indices).
         """
+        return self._sections(_events_spec(self.events))
+
+    def input_record(self, initial_occupation: Sequence[int]) -> dict[str, Any]:
+        """``as_dict`` with the initial occupation actually used, for result files.
+
+        An ``EventLibrary`` keeps its index arrays as arrays (the result file
+        stores them as datasets, not in the JSON text).
+        """
+        events = (
+            event_library_record(self.events) if isinstance(self.events, EventLibrary) else _events_spec(self.events)
+        )
+        data = self._sections(events)
+        data["occupation"] = {"occupations": [int(value) for value in initial_occupation]}
+        return data
+
+    def _sections(self, events: Any) -> dict[str, Any]:
         run = self.settings.as_dict()
         if self.output is not None:
             run["output"] = str(self.output)
@@ -283,17 +299,11 @@ class Simulation:
             "@module": type(self).__module__,
             "@class": type(self).__name__,
             "lattice_structure": lattice_structure_spec(self.lattice_structure),
-            "events": _events_spec(self.events),
+            "events": events,
             "model": _model_spec(self.model),
             "occupation": _occupation_spec(self.occupation),
             "run": run,
         }
-
-    def input_record(self, initial_occupation: Sequence[int]) -> dict[str, Any]:
-        """``as_dict`` with the initial occupation actually used, for result files."""
-        data = self.as_dict()
-        data["occupation"] = {"occupations": [int(value) for value in initial_occupation]}
-        return data
 
     def to(self, filename: str | Path) -> None:
         """Write the simulation as an input file (YAML or JSON, by suffix)."""
@@ -547,6 +557,18 @@ def _registered_name(component: Any, registry: Mapping[str, type]) -> str | None
 
 def _not_reloadable(component: Any) -> dict[str, Any]:
     return {"not_reloadable": repr(component)}
+
+
+def event_library_record(library: EventLibrary) -> dict[str, Any]:
+    """``_events_spec`` of an ``EventLibrary`` with its index arrays as NumPy arrays."""
+    return {
+        "@module": type(library).__module__,
+        "@class": type(library).__name__,
+        "mobile_site_indices": library.mobile_site_indices,
+        "local_offsets": library.local_offsets,
+        "local_sites": library.local_sites,
+        "index_metadata": library.index_metadata,
+    }
 
 
 def _events_spec(events: Any) -> Any:

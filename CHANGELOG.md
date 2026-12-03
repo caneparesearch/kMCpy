@@ -502,6 +502,10 @@ run instead of the last sample.
   rates are bit-identical to before. NASICON with an 8 A environment
   (48 sites, too large for the rate table): 4.1 -> 0.41 us per rate, and a
   5x5x5 seeded run 38.7 s -> 6.7 s with the same result.
+- A result file stores the index arrays of an `EventLibrary` given as
+  `events` as compressed datasets (`events/library/`) instead of JSON text
+  in `simulation`; `Results.simulation` reads them back as arrays. NASICON
+  24x24x24 (166k events): file 23.7 -> 6.1 MB, run 6.8 -> 2.2 s.
 - `RuleBarrierModel` with constant and count rules has a compiled rate
   kernel (`kmcpy.models.rule_barrier_rates`), so its KMC steps run in
   compiled code like the LCE model's, and `initialize_state` no longer
