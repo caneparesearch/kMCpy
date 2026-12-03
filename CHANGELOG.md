@@ -266,6 +266,14 @@ one HDF5 file during the run. Runs can record their trajectory.
   transport functions (`jump_diffusivity`, `tracer_diffusivity`,
   `conductivity`, `correlation_factor`, `estimate_from_sums`) are in
   `kmcpy.simulator.transport`.
+- `Simulation.run_seeds(seeds, output=...)` runs the same simulation once
+  per seed (serially; one result file per run in a folder, or a file name
+  with `{seed}`) and returns an `EnsembleResults`: the per-run `Results` and
+  transport values over all runs as ratios of sums, with jackknife errors
+  over runs (`"runs"`) or over the pooled blocks (`"blocks"`).
+  `EnsembleResults.from_files` reads the runs back. `Results` keeps each
+  ion's sum of squared hop lengths (`final_squared_hop_sum`, also in the
+  result file).
 - `ExternalDeltaEModel(energy_fn=...)` takes a function that gives the total
   energy of an external occupation; kMCpy subtracts the energy before the hop
   (cached until the next accepted event). Slower than `delta_fn`, but works

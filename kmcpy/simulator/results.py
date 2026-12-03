@@ -22,7 +22,8 @@ the file is marked ``complete`` at the end.
     ├── properties/<name>/    step (int64), time (float64), value (numeric, or
     │                         JSON text for other values)
     ├── final/                occupation (int8), displacement (float64 [ions, 3]),
-    │                         hop_counter (int64), step, time
+    │                         hop_counter (int64), squared_hop_sum (float64 [ions]),
+    │                         step, time
     ├── events/sites          int32 [n_events, 2]: the two sites of each event
     └── trajectory/           only with trajectory_keyframe_interval;
         │                     attrs keyframe_interval, start_step, includes_equilibration
@@ -309,6 +310,7 @@ class Results:
         path: Path | None = None,
         blocks: Mapping[str, Sequence[float]] | None = None,
         transport_system: TransportSystem | None = None,
+        final_squared_hop_sum: np.ndarray | None = None,
     ) -> None:
         self.settings = settings
         self.simulation = dict(simulation)
@@ -317,6 +319,10 @@ class Results:
         self.final_occupation = final_occupation
         self.final_displacement = np.asarray(final_displacement, dtype=np.float64)
         self.final_hop_counter = np.asarray(final_hop_counter, dtype=np.int64)
+        # Sum of squared hop lengths of each ion (Angstrom^2), for the correlation factor.
+        self.final_squared_hop_sum = (
+            np.asarray(final_squared_hop_sum, dtype=np.float64) if final_squared_hop_sum is not None else None
+        )
         self.final_step = int(final_step)
         self.final_time = float(final_time)
         self.trajectory = trajectory
@@ -465,6 +471,7 @@ class Results:
                 self.final_hop_counter,
                 step=self.final_step,
                 time=self.final_time,
+                squared_hop_sum=self.final_squared_hop_sum,
             )
             writer.finish(complete=self.complete)
         finally:
@@ -507,6 +514,7 @@ class Results:
             occupation = final["occupation"][()].astype(np.int64)
             displacement = final["displacement"][()]
             hop_counter = final["hop_counter"][()]
+            squared_hop_sum = final["squared_hop_sum"][()] if "squared_hop_sum" in final else None
             final_step = int(final.attrs["step"])
             final_time = float(final.attrs["time"])
             event_sites = handle["events/sites"][()]
@@ -546,6 +554,7 @@ class Results:
             path=path,
             blocks=blocks,
             transport_system=transport_system,
+            final_squared_hop_sum=squared_hop_sum,
         )
 
 
@@ -780,6 +789,7 @@ class ResultsWriter:
         *,
         step: int,
         time: float,
+        squared_hop_sum: np.ndarray | None = None,
     ) -> None:
         """Write (or overwrite) the latest occupation, displacements and hop counts."""
         if "final" in self.handle:
@@ -788,6 +798,8 @@ class ResultsWriter:
         group.create_dataset("occupation", data=np.asarray(occupation, dtype=np.int8), **_COMPRESSION)
         group.create_dataset("displacement", data=np.asarray(displacement, dtype=np.float64).reshape(-1, 3))
         group.create_dataset("hop_counter", data=np.asarray(hop_counter, dtype=np.int64))
+        if squared_hop_sum is not None:
+            group.create_dataset("squared_hop_sum", data=np.asarray(squared_hop_sum, dtype=np.float64))
         group.attrs["step"] = int(step)
         group.attrs["time"] = float(time)
 

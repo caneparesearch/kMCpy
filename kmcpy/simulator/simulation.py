@@ -75,6 +75,7 @@ from kmcpy.structure.lattice_structure import LatticeStructure
 from kmcpy.structure.occupation import Occupation
 
 if TYPE_CHECKING:
+    from kmcpy.simulator.ensemble import EnsembleResults
     from kmcpy.simulator.results import Results
 
 # Names that are not settings, with where the value goes instead.
@@ -208,6 +209,36 @@ class Simulation:
 
         return KMCEngine(self).run(output=output if output is not None else self.output)
 
+    def run_seeds(self, seeds: Sequence[int], output: str | Path | None = None) -> "EnsembleResults":
+        """Run the simulation once per seed and return an ``EnsembleResults``.
+
+        ``seeds`` are the random seeds, one per run (the ``random_seed``
+        setting is ignored), so the same seeds give the same runs whatever
+        order or machine they run on. ``output`` is a folder, which gets one
+        result file per run, ``<name>_seed<seed>.h5``, or a file name with
+        ``{seed}`` in it (e.g. ``"runs/nasicon_{seed}.h5"``); ``None`` keeps the
+        results in memory. Runs one after another.
+        """
+        from dataclasses import replace
+
+        from kmcpy.simulator.engine import KMCEngine
+        from kmcpy.simulator.ensemble import EnsembleResults
+
+        seeds = [int(seed) for seed in seeds]
+        if not seeds:
+            raise ValueError("run_seeds needs at least one seed")
+        if len(set(seeds)) != len(seeds):
+            raise ValueError(f"Seeds must be different, got {seeds}")
+        original = self.settings
+        results = []
+        try:
+            for seed in seeds:
+                self.settings = replace(original, random_seed=seed)
+                results.append(KMCEngine(self).run(output=_seed_output(output, original.name, seed)))
+        finally:
+            self.settings = original
+        return EnsembleResults(results)
+
     # ----- the parts, resolved once -----------------------------------------
 
     def _resolved_events(self) -> EventLibrary:
@@ -320,6 +351,16 @@ _FLAT_RUNTIME_FIELDS = {
     "rate_sum", "name", "property_sampling_interval", "property_sampling_time_interval",
     "builtin_property_enabled", "property_callbacks",
 }
+
+
+def _seed_output(output: str | Path | None, name: str, seed: int) -> Path | None:
+    """The result file of the run with ``seed`` (see ``Simulation.run_seeds``)."""
+    if output is None:
+        return None
+    text = str(output)
+    if "{seed}" in text:
+        return Path(text.format(seed=seed))
+    return Path(output) / f"{name}_seed{seed}.h5"
 
 
 def is_simulation_input(data: Any) -> bool:

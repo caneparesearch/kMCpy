@@ -73,6 +73,26 @@ use it with `results.transport("name")` or `transport_estimator="name"`.
 (`jump_diffusivity`, `tracer_diffusivity`, `conductivity`,
 `correlation_factor`, `estimate_from_sums`).
 
+## Several Runs
+
+Independent runs give the most reliable errors. `Simulation.run_seeds`
+runs the same simulation once per seed (one after another) and returns an
+[`EnsembleResults`][kmcpy.simulator.ensemble.EnsembleResults]:
+
+```python
+ensemble = simulation.run_seeds(range(1, 9), output="runs")  # runs/kmc_seed1.h5, ...
+print(ensemble.conductivity, "+/-", ensemble.conductivity_error)
+print(ensemble.transport("blocks"))   # the blocks of all runs pooled
+ensemble[0]                           # the Results of the first run
+```
+
+The default estimator `"runs"` treats each run as one sample over its whole
+production run: $|R|^2$ and the other sums are added over runs before
+dividing (a ratio of sums, not a mean of per-run values), and the errors are
+jackknife errors over runs. Seeds are given explicitly, so the same seeds
+give the same runs. `EnsembleResults.from_files(paths)` reads the result
+files back.
+
 ## Time Series
 
 `results.series` is a pandas DataFrame with one row per sample, measured from

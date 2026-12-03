@@ -533,6 +533,7 @@ class Tracker:
             self.hop_counter,
             step=self.state.step,
             time=self.state.time,
+            squared_hop_sum=self.squared_hop_sum,
         )
         writer.flush()
 
@@ -585,4 +586,5 @@ class Tracker:
             path=path,
             blocks=self.blocks,
             transport_system=self.transport_system,
+            final_squared_hop_sum=self.squared_hop_sum.copy(),
         )

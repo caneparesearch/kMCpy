@@ -17,6 +17,7 @@ __all__ = [
     "Simulation",
     "SimulationSettings",
     "Results",
+    "EnsembleResults",
     "Trajectory",
     "SimulationState",
     "TransportEstimate",
@@ -34,4 +35,8 @@ def __getattr__(name):
         from kmcpy.simulator import results
 
         return getattr(results, name)
+    if name == "EnsembleResults":
+        from kmcpy.simulator.ensemble import EnsembleResults
+
+        return EnsembleResults
     raise AttributeError(f"module 'kmcpy.simulator' has no attribute {name!r}")
