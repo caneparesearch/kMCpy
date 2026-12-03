@@ -294,3 +294,109 @@ def test_exact_rule_fixture_file_gives_the_tabulated_barriers(nasicon):
         expected = 300.0 + 10 * related.index(True) if any(related) else 500.0
         assert barrier == expected
     assert sum(barrier != 500.0 for barrier in barriers) > 8
+
+
+COMPILED_RULE_MODELS = {
+    "constant": lambda: RuleBarrierModel.constant_barrier(300.0),
+    "count local": lambda: RuleBarrierModel(
+        rules=[{"species": "Na", "min_count": 5, "barrier": 420.0}, {"species": "X", "max_count": 2, "barrier": 250.0}],
+        default_barrier=330.0,
+    ),
+    "count all and mobile": lambda: RuleBarrierModel(
+        rules=[
+            {"species": ["X", "P"], "sites": "all", "min_count": 6, "max_count": 7, "barrier": 410.0},
+            {"species": [0], "sites": "all", "count": 8, "barrier": 260.0},
+            {"species": "Na", "sites": "mobile", "count": 1, "barrier": 280.0},  # every possible hop
+        ],
+        default_barrier=350.0,
+    ),
+    "constant rule ends the list": lambda: RuleBarrierModel(
+        rules=[{"species": "P", "min_count": 2, "barrier": 380.0}, {"type": "constant", "barrier": 310.0},
+               {"species": "Na", "min_count": 0, "barrier": 1.0}],
+    ),
+}
+
+
+@pytest.fixture(scope="module", params=[("site", (3, 3, 2)), ("hop", (3, 3, 2))], ids=["site", "hop"])
+def rule_lattice(request):
+    kind, shape = request.param
+    lattice = kmcpy.LatticeStructure.from_cif(
+        FILES / "EntryWithCollCode15546_Na4Zr2Si3O12_573K.cif",
+        {"Na": ["Na", "X"], "Si": ["Si", "P"]}, primitive=True,
+    ).make_supercell(shape)
+    events = (kmcpy.HopEvents(cutoff=4.0, site="Na1") if kind == "site"
+              else kmcpy.HopEvents(cutoff=4.0, hop=("Na1", "Na2"))).generate(lattice)
+    return lattice, events
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("name", list(COMPILED_RULE_MODELS))
+def test_compiled_rule_rates_equal_the_python_rules(rule_lattice, name):
+    from kmcpy.models.base import BarrierModel
+    from kmcpy.simulator.engine import KMCEngine
+
+    lattice, events = rule_lattice
+    model = COMPILED_RULE_MODELS[name]()
+    simulation = kmcpy.Simulation(
+        lattice, events=events, model=model,
+        occupation=Occupation.random(lattice, {"Na": 0.7, "P": 0.4}, seed=3),
+        temperature=600.0, attempt_frequency=1e13, kmc_passes=1, random_seed=1,
+    )
+    kmc = KMCEngine(simulation)
+    assert model._batch_rates is not None
+    assert model.compiled_rates(events=kmc.event_lib.events, settings=kmc.settings, state=kmc.state) is not None
+    indices = np.arange(len(kmc.event_lib))
+    rng = np.random.default_rng(0)
+    seen = set()
+    for _ in range(5):
+        rng.shuffle(kmc.state.occupations[:])  # other occupations, same composition
+        compiled = model.compute_rates(events=kmc.event_lib.events, event_indices=indices, settings=kmc.settings, state=kmc.state)
+        python = BarrierModel.compute_rates(model, events=kmc.event_lib.events, event_indices=indices, settings=kmc.settings, state=kmc.state)
+        np.testing.assert_array_equal(compiled, python)
+        seen.update(np.unique(compiled[compiled > 0]).tolist())
+    if name.startswith("count"):
+        assert len(seen) >= 3  # several rules matched
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize("name", ["constant", "count all and mobile"])
+def test_compiled_rule_steps_match_python_steps(rule_lattice, name, monkeypatch):
+    from kmcpy.models.base import BarrierModel
+    from kmcpy.simulator.compiled_steps import CompiledSteps
+
+    lattice, events = rule_lattice
+    finals = []
+    for compiled in (True, False):
+        model = COMPILED_RULE_MODELS[name]()
+        if not compiled:
+            # Python steps with the Python rules.
+            monkeypatch.setattr(CompiledSteps, "for_kmc", classmethod(lambda cls, kmc: None))
+            monkeypatch.setattr(type(model), "compute_rates", BarrierModel.compute_rates)
+        simulation = kmcpy.Simulation(
+            lattice, events=events, model=model,
+            occupation=Occupation.random(lattice, {"Na": 0.7, "P": 0.4}, seed=3),
+            temperature=600.0, attempt_frequency=1e13, equilibration_passes=1, kmc_passes=4, random_seed=5,
+        )
+        results = simulation.run()
+        monkeypatch.undo()
+        finals.append(results)
+    compiled_results, python_results = finals
+    assert compiled_results.final_step == python_results.final_step
+    assert compiled_results.final_time == python_results.final_time
+    np.testing.assert_array_equal(compiled_results.final_displacement, python_results.final_displacement)
+    assert compiled_results.final_occupation == python_results.final_occupation
+
+
+@pytest.mark.unit
+def test_exact_rules_stay_in_python_and_share_geometry_matches(nasicon):
+    supercell, state, events, _ = nasicon
+    entry = RuleBarrierModel.entry_from_event_state(events[0], state, {"barrier": 123.0})
+    model = RuleBarrierModel.from_exact_entries([entry], default_barrier=300.0)
+    library = kmcpy.HopEvents(cutoff=4.0, hop=("Na1", "Na2")).generate(supercell)
+    model.initialize_state(state=state, event_library=library)
+    assert model._batch_rates is None
+    # Lattice translations share a geometry: far fewer matches than events.
+    assert 0 < len(model._geometry_cache) < len(library) / 4
+    values = [model.rule_value(event=event, state=state) for event in library.events]
+    assert values == [model.rule_value(event=event, state=state) for event in events]
+    assert 123.0 in values

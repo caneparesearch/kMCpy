@@ -240,8 +240,12 @@ def test_compiled_steps_load_from_the_numba_cache_in_a_new_process(tmp_path):
 
 @pytest.mark.unit
 def test_python_steps_for_models_and_subclasses_without_a_kernel(lattice):
-    rules = KMCEngine(_simulation(lattice, model=kmcpy.RuleBarrierModel.constant_barrier(300.0)))
+    class OwnRules(kmcpy.RuleBarrierModel):
+        """A subclass may change how barriers are found: its steps run in Python."""
+
+    rules = KMCEngine(_simulation(lattice, model=OwnRules(default_barrier=300.0)))
     assert rules.compiled_steps() is None
+    assert KMCEngine(_simulation(lattice, model=kmcpy.RuleBarrierModel.constant_barrier(300.0))).compiled_steps() is not None
 
     kmc = KMCEngine(_simulation(lattice))
     assert kmc.compiled_steps() is not None

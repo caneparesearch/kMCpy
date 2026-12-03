@@ -20,6 +20,7 @@ import numpy as np
 from kmcpy.event.hop import DEFAULT_HOP_STATE_CODES
 from kmcpy.models.base import CompiledRates
 from kmcpy.models.lce_kernels import lce_barrier_rates
+from kmcpy.models.rule_barrier_rates import rule_barrier_rates
 from kmcpy.simulator.property import schedule_due
 from kmcpy.simulator.rate_sums import cumulative_sum_from, select_from_rate_tree, update_rate_tree
 from kmcpy.simulator.tracker import Tracker, index_ions_by_site
@@ -43,7 +44,7 @@ def _sampling_due(step, time, intervals, time_intervals, last_times):
 
 # Not cached: numba's cache key would include the kernel object, which is new
 # in every process, so each run would compile again and add a cache file.
-# Inlined into run_lce_barrier_steps, where the kernel is a direct call.
+# Inlined into run_lce_barrier_steps and run_rule_barrier_steps, where the kernel is a direct call.
 @nb.njit(inline="always")
 def run_steps(
     rate_kernel,
@@ -229,8 +230,75 @@ def run_lce_barrier_steps(
     )
 
 
+@nb.njit(cache=True)
+def run_rule_barrier_steps(
+    rate_arguments,
+    max_steps,
+    track,
+    rng,
+    occupations,
+    rates,
+    cumulative_rates,
+    rate_tree,
+    dependency_offsets,
+    dependencies,
+    first_dependency,
+    from_sites,
+    to_sites,
+    hop_codes,
+    time,
+    step,
+    intervals,
+    time_intervals,
+    last_times,
+    ion_at_site,
+    ion_locations,
+    displacement,
+    hop_counter,
+    squared_hop_sum,
+    hop_displacement,
+    executed,
+    executed_times,
+    rate_buffer,
+    node_buffer,
+):
+    """``run_steps`` with the built-in rule-barrier kernel, cached between processes."""
+    return run_steps(
+        rule_barrier_rates,
+        rate_arguments,
+        max_steps,
+        track,
+        rng,
+        occupations,
+        rates,
+        cumulative_rates,
+        rate_tree,
+        dependency_offsets,
+        dependencies,
+        first_dependency,
+        from_sites,
+        to_sites,
+        hop_codes,
+        time,
+        step,
+        intervals,
+        time_intervals,
+        last_times,
+        ion_at_site,
+        ion_locations,
+        displacement,
+        hop_counter,
+        squared_hop_sum,
+        hop_displacement,
+        executed,
+        executed_times,
+        rate_buffer,
+        node_buffer,
+    )
+
+
 # Kernels with a cached steps function; other kernels use run_steps.
-CACHED_STEPS = {lce_barrier_rates: run_lce_barrier_steps}
+CACHED_STEPS = {lce_barrier_rates: run_lce_barrier_steps, rule_barrier_rates: run_rule_barrier_steps}
 
 
 class CompiledSteps:

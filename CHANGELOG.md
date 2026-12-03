@@ -496,6 +496,14 @@ run instead of the last sample.
   rates are bit-identical to before. NASICON with an 8 A environment
   (48 sites, too large for the rate table): 4.1 -> 0.41 us per rate, and a
   5x5x5 seeded run 38.7 s -> 6.7 s with the same result.
+- `RuleBarrierModel` with constant and count rules has a compiled rate
+  kernel (`kmcpy.models.rule_barrier_rates`), so its KMC steps run in
+  compiled code like the LCE model's, and `initialize_state` no longer
+  builds a Python object per event. With exact rules the steps stay in
+  Python, and events with the same environment geometry (lattice
+  translations) share one match. Rates and seeded results are unchanged.
+  NASICON 64x64x64 (11M atoms, 3.1M hop events), constant barrier: 22 ->
+  1.1 us per step, engine setup 26 -> 8.6 s, peak memory 8.4 -> 2.7 GB.
 - `HopEvents(hop=...)` translates the hops to the other cells a block of
   cells at a time, with `int32` indices: NASICON 64x64x64 (11M atoms, 3.1M
   events) peaks at 2.6 GB instead of 4.1 GB. The events are unchanged.

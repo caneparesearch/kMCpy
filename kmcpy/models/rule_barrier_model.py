@@ -42,8 +42,9 @@ from typing import Any, Optional, Sequence
 
 import numpy as np
 
-from kmcpy.event import Event
-from kmcpy.models.base import BarrierModel
+from kmcpy.event import Event, EventLibrary
+from kmcpy.models.base import BarrierModel, CompiledRates
+from kmcpy.models.rule_barrier_rates import RuleBatchRates
 from kmcpy.structure.cluster import Cluster, ClusterMatcher
 from kmcpy.structure.species import normalize_species, species_equivalent
 from kmcpy.structure.state import SimulationState
@@ -614,15 +615,45 @@ class RuleBarrierModel(BarrierModel):
             plan.append(_ExactTable.from_rules(exact))
         self._plan = plan
         self._event_cache: dict[int, tuple] = {}
+        self._geometry_cache: dict[tuple, list] = {}
         self._species_tables: dict[int, Any] = {}
 
     def initialize_state(self, *, state, event_library=None, settings=None) -> None:
-        """Match every event's environment against the exact rules once, before the run."""
+        """Prepare the rates of ``event_library``.
+
+        Without exact rules the rules become arrays for a compiled kernel
+        (``RuleBatchRates``). With exact rules every event's environment is
+        matched against them once, before the run; events with the same
+        geometry (for example, lattice translations of each other) share
+        one match.
+        """
         self._event_cache = {}
+        self._geometry_cache = {}
         self._species_tables = {}
-        if event_library is not None:
+        self._batch_rates = None
+        if event_library is None:
+            return
+        if type(self) is RuleBarrierModel and isinstance(event_library, EventLibrary):
+            self._batch_rates = RuleBatchRates.build(
+                self, event_library=event_library, lattice_structure=state.lattice_structure
+            )
+        if any(isinstance(item, _ExactTable) for item in self._plan):
             for event in event_library.events:
                 self._event_data(event, state.lattice_structure)
+
+    def compute_rates(self, *, events, event_indices, settings, state) -> np.ndarray:
+        """Rates in Hz (see ``BarrierModel.compute_rates``), compiled when ``initialize_state`` could."""
+        batch = getattr(self, "_batch_rates", None)
+        if batch is not None and batch.can_evaluate(self, events, state):
+            return batch.compute(event_indices=event_indices, settings=settings, state=state)
+        return super().compute_rates(events=events, event_indices=event_indices, settings=settings, state=state)
+
+    def compiled_rates(self, *, events, settings, state) -> CompiledRates | None:
+        """The compiled rate kernel, when ``compute_rates`` uses it (see ``RateModel``)."""
+        batch = getattr(self, "_batch_rates", None)
+        if batch is None or type(self) is not RuleBarrierModel or not batch.can_evaluate(self, events, state):
+            return None
+        return batch.compiled_rates(settings, state)
 
     def _event_data(self, event: Event, lattice_structure) -> tuple:
         """Site groups of ``event`` and, per exact table, its geometry and site orders (cached).
@@ -645,16 +676,28 @@ class RuleBarrierModel(BarrierModel):
         tables = [item for item in self._plan if isinstance(item, _ExactTable)]
         if tables:
             sites = groups["all"]
-            cluster = environment_cluster(*_environment_geometry(event, lattice_structure))
-            for table in tables:
-                match = None
-                for geometry, reference in enumerate(table.references):
-                    permutations = environment_permutations(reference, cluster)
-                    if permutations:
-                        orders = [tuple(sites[index] for index in order) for order in permutations]
-                        match = (geometry, orders)
-                        break
-                exact.append(match)
+            coords, allowed, roles = _environment_geometry(event, lattice_structure)
+            # Per table: the matching geometry and the orders of the environment's positions.
+            key = (np.round(coords, 6).tobytes(), tuple(allowed), tuple(roles))
+            matches = self._geometry_cache.get(key)
+            if matches is None:
+                cluster = environment_cluster(coords, allowed, roles)
+                matches = []
+                for table in tables:
+                    match = None
+                    for geometry, reference in enumerate(table.references):
+                        permutations = environment_permutations(reference, cluster)
+                        if permutations:
+                            match = (geometry, permutations)
+                            break
+                    matches.append(match)
+                self._geometry_cache[key] = matches
+            for match in matches:
+                if match is None:
+                    exact.append(None)
+                    continue
+                geometry, permutations = match
+                exact.append((geometry, [tuple(sites[index] for index in order) for order in permutations]))
         data = (groups, exact)
         self._event_cache[id(event)] = (event, mobile, local, data)
         return data
