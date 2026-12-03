@@ -583,12 +583,6 @@ class LocalClusterSpace:
                 f.write(f"{cluster.type}\t{i}\t{cluster.max_length:.3f}\t{cluster.min_length:.3f}\t{cluster.sym}\t{orbit.multiplicity}\n")
         logger.info(f"Representative clusters written to {filename}")
 
-    def _orbit_count(self) -> int:
-        return len(self.orbits) if self.orbits is not None else 0
-
-    def _local_site_count(self) -> int:
-        return len(self.local_env_structure) if self.local_env_structure is not None else 0
-
     def _build(self, local_lattice_structure: LocalLatticeStructure, cutoff_cluster=(6, 6, 6)) -> None:
         """
         Set up the local environment and its clusters.

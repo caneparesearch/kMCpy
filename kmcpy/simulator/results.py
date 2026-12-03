@@ -53,7 +53,6 @@ from monty.json import jsanitize
 from kmcpy.simulator.transport import (
     BLOCK_FIELDS,
     TRANSPORT_ESTIMATORS,
-    TRANSPORT_QUANTITIES,
     TransportEstimate,
     TransportSystem,
 )

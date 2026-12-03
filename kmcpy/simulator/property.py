@@ -261,16 +261,6 @@ class PropertyPlan:
         """Return a copy of built-in property enablement flags."""
         return self._enabled_builtin_properties.copy()
 
-    def set_frequency(
-        self,
-        interval: Optional[int] = None,
-        time_interval: Optional[float] = None,
-    ) -> None:
-        """Set the global sampling cadence for built-ins and callbacks."""
-        validate_schedule(interval=interval, time_interval=time_interval)
-        self._global_interval = interval
-        self._global_time_interval = time_interval
-
     def attach(
         self,
         func: Callable[["SimulationState", int, float], Any],
@@ -296,27 +286,6 @@ class PropertyPlan:
         )
         self._attached_properties[spec.name] = spec
         return spec.name
-
-    def detach(self, name: str) -> None:
-        """Remove a custom property callback from the plan."""
-        if name not in self._attached_properties:
-            raise ValueError(f"Callback '{name}' is not attached")
-        del self._attached_properties[name]
-
-    def clear_attachments(self) -> None:
-        """Remove all custom callbacks while preserving built-in settings."""
-        self._attached_properties.clear()
-
-    def list_attachments(self) -> list[str]:
-        """Return registered custom callback names."""
-        return list(self._attached_properties.keys())
-
-    def list_property_calculations(self) -> dict[str, list[str]]:
-        """Return enabled/disabled built-ins and custom callbacks."""
-        return describe_property_calculations(
-            builtin_enabled=self._enabled_builtin_properties,
-            attached_properties=self._attached_properties,
-        )
 
     def set_property_enabled(self, name: str, enabled: bool) -> None:
         """Enable or disable one built-in field or custom callback."""

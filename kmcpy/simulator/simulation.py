@@ -63,7 +63,7 @@ from typing import TYPE_CHECKING, Any, Callable, Mapping, Sequence
 
 from pymatgen.core import Structure
 
-from kmcpy.event import EventLibrary, HopEvents
+from kmcpy.event import EventLibrary
 from kmcpy.event.generators import EVENT_GENERATORS
 from kmcpy.io.files import load_raw_data
 from kmcpy.models.base import Model, RateModel
@@ -361,13 +361,6 @@ def _seed_output(output: str | Path | None, name: str, seed: int) -> Path | None
     if "{seed}" in text:
         return Path(text.format(seed=seed))
     return Path(output) / f"{name}_seed{seed}.h5"
-
-
-def is_simulation_input(data: Any) -> bool:
-    """Whether loaded input-file data is a simulation input (any kMCpy version)."""
-    return isinstance(data, Mapping) and (
-        "lattice_structure" in data or "kmc" in data or bool(_FLAT_SYSTEM_FIELDS & set(data))
-    )
 
 
 def upgrade_input(data: Mapping[str, Any]) -> dict[str, Any]:

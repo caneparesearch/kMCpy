@@ -661,24 +661,6 @@ class ClusterMatcher:
         )
 
 
-def match_clusters(
-    reference: Cluster,
-    candidate: Cluster,
-    *,
-    rtol: float = 1e-3,
-    atol: float = 1e-3,
-    require_unique: bool = False,
-    find_nearest_if_fail: bool = False,
-) -> ClusterMatch:
-    """Match a candidate cluster to a reference cluster."""
-    matcher = ClusterMatcher(reference, rtol=rtol, atol=atol)
-    return matcher.match(
-        candidate,
-        require_unique=require_unique,
-        find_nearest_if_fail=find_nearest_if_fail,
-    )
-
-
 def local_site_lookup(offsets: np.ndarray):
     """A function giving the index of the site at a Cartesian offset (within ``SITE_MATCH_TOL``)."""
     tree = cKDTree(offsets)

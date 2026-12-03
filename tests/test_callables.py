@@ -3,7 +3,6 @@
 import pytest
 
 from kmcpy.callables import (
-    accepts_keyword,
     call_with_supported_keywords,
     resolve_callable_reference,
     supported_keyword_names,
@@ -30,13 +29,6 @@ class _UnhashableCallable:
 
 
 @pytest.mark.unit
-def test_accepts_keyword():
-    assert accepts_keyword(_event_only, "event")
-    assert not accepts_keyword(_event_only, "state")
-    assert accepts_keyword(_keyword_only, "state")
-    assert accepts_keyword(_any_keywords, "anything")
-    assert not accepts_keyword(object(), "event")
-
 
 @pytest.mark.unit
 def test_supported_keyword_names_and_filtered_calls():

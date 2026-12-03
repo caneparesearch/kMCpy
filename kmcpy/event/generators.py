@@ -12,9 +12,9 @@ from typing import TYPE_CHECKING, Any, Dict, List, Mapping, Optional, Sequence, 
 
 import numpy as np
 from pymatgen.util.coord import lattice_points_in_supercell
-from pymatgen.core import Lattice, Structure
+from pymatgen.core import Structure
 
-from kmcpy.event.base import EventLibrary, HopEvent
+from kmcpy.event.base import EventLibrary
 from kmcpy.io.cif import load_labeled_structure_from_cif
 from kmcpy.structure.active_site_order import ActiveSiteOrder
 from kmcpy.structure.species import AllowedSpecies, species_label
@@ -26,9 +26,6 @@ if TYPE_CHECKING:
 from kmcpy.structure.neighbors import (
     get_cutoff_neighbor_info,
     prepare_cutoff_neighbor_lookup,
-)
-from kmcpy.structure.sites import (
-    PeriodicSiteLocator,
 )
 
 logger = logging.getLogger(__name__) 
@@ -476,7 +473,6 @@ class EventGenerator:
             for translation in lattice_points_in_supercell(scale_matrix)
         ]
         cell_count = len(cells)
-        cell_index = {cell: index for index, cell in enumerate(cells)}
         cell_array = np.asarray(cells, dtype=int)
 
         # Cell of each (cell number, neighbor offset) as a cell number, by array lookup.
@@ -588,38 +584,6 @@ def find_atom_indices(
 
     return matching_indices
 
-
-
-def normalize_supercell_tuple(
-    site_belongs_to_supercell=[5, 1, 7],
-    image_of_site=(0, -1, 1),
-    supercell_shape=[5, 6, 7],
-    additional_input=False,
-):
-    """finding the equivalent position in periodic supercell considering the periodic boundary condition. i.e., normalize the supercell tuple to make sure that each component of supercell is greater than zero
-
-
-    for example,
-
-        # 5 1 7 with image 0 -1 1 -> 5 0 8 -> in periodic 567 supercell should change to 561, suppose supercell start with index1
-
-    input:
-    site_belongs_to_supercell: site belongs to which supercell
-
-    Returns:
-        tuple: supercell tuple
-    """
-    logger.debug(f"equivalent position: {site_belongs_to_supercell}, {image_of_site}")
-
-    supercell = np.array(site_belongs_to_supercell) + np.array(image_of_site)
-
-    supercell = np.mod(supercell, supercell_shape)
-
-    supercell = supercell.tolist()
-    if additional_input is not False:
-        supercell.append(additional_input)
-
-    return tuple(supercell)
 
 
 # ``type`` names usable in input files for the events slot.

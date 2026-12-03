@@ -189,13 +189,6 @@ class EventLibrary:
         library.index_metadata = self.index_metadata
         return library
 
-    def local_site_array(self) -> np.ndarray | None:
-        """Local sites as an ``(n, k)`` array when every event has ``k`` of them, else ``None``."""
-        lengths = np.diff(self.local_offsets)
-        if len(lengths) and np.all(lengths == lengths[0]):
-            return self._local_sites.reshape(len(lengths), int(lengths[0]))
-        return None
-
     @property
     def events(self) -> "EventList":
         """The events as ``HopEvent`` objects, made when first read."""
@@ -242,9 +235,6 @@ class EventLibrary:
                 raise IndexError(
                     f"events[{event_index}].{field_name} contains indices outside the active-site range: {invalid}"
                 )
-
-    def get_event(self, index):
-        return self.events[index]
 
     def __len__(self):
         self._flush()

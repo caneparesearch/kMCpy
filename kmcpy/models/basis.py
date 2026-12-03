@@ -458,28 +458,6 @@ class EncodedOccupation:
         """Check inequality with another Occupation object."""
         return not self.__eq__(other)
     
-    def equivalent_to(self, other: 'EncodedOccupation') -> bool:
-        """
-        Check if two Occupation objects represent the same occupation pattern,
-        regardless of basis type.
-        
-        This is useful for comparing occupations that might be in different bases
-        but represent the same physical state.
-        
-        Args:
-            other: Another Occupation object to compare with
-            
-        Returns:
-            True if both objects represent the same occupation pattern
-        """
-        if not isinstance(other, EncodedOccupation):
-            return False
-        
-        # Convert both to occupation basis for comparison
-        self_occ = self.to_basis('occupation')
-        other_occ = other.to_basis('occupation')
-        return np.array_equal(self_occ._data, other_occ._data)
-    
     def array_equal(self, array: Union[List, Tuple, np.ndarray]) -> bool:
         """
         Check if the underlying data array equals the given array.
@@ -504,14 +482,6 @@ class EncodedOccupation:
         return f"{self._basis_name.title()} occupation: {self.values}"
     
     # Convenience methods for common operations using basis objects
-    def count_mismatch(self) -> int:
-        """Count sites with mismatch (specie doesn't match template)."""
-        return int(np.sum(self._data == self._basis_obj.mismatch_value))
-
-    def count_match(self) -> int:
-        """Count sites with match (specie matches template)."""
-        return int(np.sum(self._data == self._basis_obj.match_value))
-
     # Physical occupation counts (use basis object's definitions)
     def count_occupied(self) -> int:
         """Count sites with occupied state."""
@@ -520,14 +490,6 @@ class EncodedOccupation:
     def count_vacant(self) -> int:
         """Count sites with vacant state."""
         return int(np.sum(self._data == self._basis_obj.vacant_value))
-
-    def get_mismatch_indices(self) -> List[int]:
-        """Get indices of sites with mismatch (specie doesn't match template)."""
-        return np.where(self._data == self._basis_obj.mismatch_value)[0].tolist()
-
-    def get_match_indices(self) -> List[int]:
-        """Get indices of sites with match (specie matches template)."""
-        return np.where(self._data == self._basis_obj.match_value)[0].tolist()
 
     def get_occupied_indices(self) -> List[int]:
         """Get indices of occupied sites."""

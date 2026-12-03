@@ -40,20 +40,6 @@ def resolve_callable_reference(callable_ref: str) -> Callable[..., Any]:
     return obj
 
 
-def accepts_keyword(func: Callable[..., Any], keyword: str) -> bool:
-    """Return whether ``func`` can be called with ``keyword=...``.
-
-    Returns ``False`` when the signature cannot be inspected.
-    """
-    parameters = _signature_parameters(func)
-    if parameters is None:
-        return False
-    return keyword in parameters or any(
-        parameter.kind == inspect.Parameter.VAR_KEYWORD
-        for parameter in parameters.values()
-    )
-
-
 def supported_keyword_names(func: Callable[..., Any]) -> frozenset[str] | None:
     """Return the keyword names ``func`` accepts, or ``None`` if it accepts any.
 

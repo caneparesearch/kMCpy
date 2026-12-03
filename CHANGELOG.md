@@ -234,6 +234,13 @@ one HDF5 file during the run. Runs can record their trajectory.
   returns an index of the template structure). `ActiveSiteOrder` is internal
   (`kmcpy.structure.active_site_order`, no longer exported from
   `kmcpy.structure`). `FitReport` is exported from `kmcpy.models`.
+- Removed unused helpers: `LocalLatticeStructure.match_with_reference`,
+  `is_equivalent_to` and `ordered_neighbor_info_from_finder`;
+  `EncodedOccupation.equivalent_to`, `count_match`, `count_mismatch`,
+  `get_match_indices` and `get_mismatch_indices`;
+  `EventLibrary.get_event` (use `events[i]`); `kmcpy.structure.cluster.match_clusters`
+  (use `ClusterMatcher`); `kmcpy.callables.accepts_keyword`;
+  `kmcpy.event.generators.normalize_supercell_tuple`.
 - Generated events are in spatial order: by the cell of the start site,
   then migrating ion and target (`site=` and default events; `hop=` events
   already were). The events and dependencies are the same as before, but

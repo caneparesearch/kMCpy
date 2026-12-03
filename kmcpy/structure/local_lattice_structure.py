@@ -5,7 +5,7 @@ from typing import List, Dict, Any
 
 from kmcpy.structure.lattice_structure import LatticeStructure
 from kmcpy.structure.active_site_order import ActiveSiteOrder
-from kmcpy.structure.cluster import Cluster, ClusterMatcher
+from kmcpy.structure.cluster import Cluster
 from kmcpy.structure.neighbors import within_cutoff
 from kmcpy.structure.species import species_label
 from kmcpy.structure.sites import PeriodicSiteLocator, nearest_image_vectors
@@ -143,71 +143,12 @@ class LocalLatticeStructure(LatticeStructure):
         order = LocalOrderingConvention.from_name(EVENT_SITE_ORDER)
         return sorted(neighbor_info, key=lambda x: order._sort_key(x["site"]))
 
-    @classmethod
-    def ordered_neighbor_info_from_finder(
-        cls,
-        structure: Structure,
-        center_index: int,
-        local_env_finder,
-    ) -> List[Dict[str, Any]]:
-        """
-        Fetch near-neighbor dictionaries from a finder and return deterministic order.
-
-        This keeps keys such as image/local_index/label intact for downstream
-        primitive-to-supercell mapping.
-        """
-        return cls.sort_neighbor_info(local_env_finder.get_nn_info(structure, center_index))
-    
     def to_cluster(self):
         """Return this local environment as a finite structural cluster."""
         return Cluster.from_sites(
             self.structure,
             site_indices=self.site_indices,
         )
-    
-    def match_with_reference(
-        self,
-        reference_local_env: 'LocalLatticeStructure',
-        rtol: float = 1e-3,
-        atol: float = 1e-3,
-        find_nearest_if_fail: bool = False
-    ) -> 'LocalLatticeStructure':
-        """
-        Create a new LocalLatticeStructure with neighbors reordered to match reference.
-        
-        Args:
-            reference_local_env: Reference local environment to match
-            rtol: Relative tolerance for matching
-            atol: Absolute tolerance for matching
-            find_nearest_if_fail: Find approximate match if exact match fails
-            
-        Returns:
-            New LocalLatticeStructure with reordered neighbors
-        """
-        match = ClusterMatcher(
-            reference_local_env.to_cluster(),
-            rtol=rtol,
-            atol=atol,
-        ).match(
-            self.to_cluster(),
-            find_nearest_if_fail=find_nearest_if_fail,
-        )
-
-        matched_local_env = self.__class__.__new__(self.__class__)
-        matched_local_env.__dict__.update(self.__dict__.copy())
-        matched_local_env.structure = Molecule.from_sites(
-            [self.structure[index] for index in match.reference_to_candidate]
-        )
-        matched_local_env.site_indices = [
-            self.site_indices[index] for index in match.reference_to_candidate
-        ]
-        matched_local_env.local_environment_signature = ordered_site_signature(
-            matched_local_env.structure
-        )
-        matched_local_env.local_environment_hash = ordered_site_hash(
-            matched_local_env.local_environment_signature
-        )
-        return matched_local_env
     
     def get_environment_signature(self) -> tuple:
         """Get a signature that uniquely identifies the environment type."""
@@ -221,33 +162,6 @@ class LocalLatticeStructure(LatticeStructure):
         """Get an order-sensitive hash for this local environment."""
         return ordered_site_hash(self.get_ordered_site_signature())
     
-    def is_equivalent_to(
-        self,
-        other_local_env: 'LocalLatticeStructure',
-        rtol: float = 1e-3,
-        atol: float = 1e-3
-    ) -> bool:
-        """
-        Check if this local environment is equivalent to another.
-        
-        Args:
-            other_local_env: Other local environment to compare
-            rtol: Relative tolerance for comparison
-            atol: Absolute tolerance for comparison
-            
-        Returns:
-            True if environments are equivalent
-        """
-        try:
-            ClusterMatcher(
-                self.to_cluster(),
-                rtol=rtol,
-                atol=atol,
-            ).match(other_local_env.to_cluster())
-        except ValueError:
-            return False
-        return True
-
     @classmethod
     def from_lattice_structure(cls, lattice_structure: LatticeStructure, center, cutoff,
                                site_mapping=None,

@@ -11,7 +11,6 @@ building blocks (the basis functions are in ``kmcpy.models``).
 (``kmcpy.structure.sites``, ``.neighbors``, ...).
 """
 
-import importlib
 
 from .cluster import Cluster, ClusterMatcher, Orbit
 from .lattice_structure import LatticeStructure
