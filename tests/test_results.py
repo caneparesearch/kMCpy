@@ -352,3 +352,20 @@ def test_convert_command_writes_a_current_input(tmp_path):
     assert converted["occupation"] == "s.json" and converted["run"]["output"] == "conv.h5"
     with pytest.raises(FileExistsError):
         kmcpy_main(["convert", str(old), "-o", str(tmp_path / "new.yaml")])
+
+
+@pytest.mark.unit
+def test_shared_writer_has_no_lattice_parts(tmp_path):
+    from kmcpy.simulator import SimulationSettings
+    from kmcpy.simulator.results import ResultsWriter
+
+    writer = ResultsWriter(tmp_path / "shared.h5", settings=SimulationSettings(temperature=300, kmc_passes=1), simulation={})
+    writer.append_series({"time": [1.0], "msd": [2.0]})
+    writer.write_final_displacements(np.zeros((2, 3)), np.zeros(2), step=3, time=1.0, squared_hop_sum=np.ones(2))
+    writer.finish()
+    writer.close()
+    with h5py.File(tmp_path / "shared.h5") as handle:
+        assert handle.attrs["complete"]
+        assert "events" not in handle and "trajectory" not in handle
+        assert sorted(handle["final"]) == ["displacement", "hop_counter", "squared_hop_sum"]
+        assert handle["series/msd"][()].tolist() == [2.0]

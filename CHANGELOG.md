@@ -446,6 +446,12 @@ one HDF5 file during the run. Runs can record their trajectory.
 
 ### Internal
 
+- The result-file writer is split: `ResultsWriter` writes what any KMC run
+  has (settings, input, units, versions, series, properties, transport
+  blocks, final displacements, `complete`), and `LatticeResultsWriter` adds
+  the event sites, occupations and trajectory, so an off-lattice code can
+  reuse the shared part.
+
 - One numba predicate, `kmcpy.simulator.property.schedule_due`, decides when
   a property is due in both Python (`should_trigger`) and compiled steps, so
   they cannot drift apart.

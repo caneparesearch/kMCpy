@@ -28,7 +28,7 @@ from kmcpy.models.base import RateModel
 from kmcpy.simulator.compiled_steps import CompiledSteps
 from kmcpy.simulator.property import PropertyPlan
 from kmcpy.simulator.rate_sums import RateSums
-from kmcpy.simulator.results import Results, ResultsWriter
+from kmcpy.simulator.results import LatticeResultsWriter, Results
 from kmcpy.simulator.tracker import Tracker
 
 if TYPE_CHECKING:
@@ -215,7 +215,7 @@ class KMCEngine:
         event_sites = self.event_lib.mobile_site_indices
         writer = None
         if output is not None:
-            writer = ResultsWriter(output, settings=settings, simulation=record, event_sites=event_sites)
+            writer = LatticeResultsWriter(output, settings=settings, simulation=record, event_sites=event_sites)
         tracker = None
         try:
             tracker = Tracker(

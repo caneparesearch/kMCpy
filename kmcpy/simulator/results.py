@@ -441,7 +441,7 @@ class Results:
     def to(self, path: str | Path) -> None:
         """Write everything to one HDF5 result file."""
         trajectory = self.trajectory
-        writer = ResultsWriter(
+        writer = LatticeResultsWriter(
             path,
             settings=self.settings,
             simulation=self.simulation,
@@ -636,7 +636,15 @@ def _json_text(value: Any) -> str:
 
 
 class ResultsWriter:
-    """Writes a result file block by block (internal; see the module docstring)."""
+    """Writes the parts of a result file that any KMC run has (internal).
+
+    Settings, input, units, versions, the ``series``, attached properties,
+    the transport blocks, the final per-ion displacements and the
+    ``complete`` flag, block by block (see the module docstring). Lattice
+    runs use ``LatticeResultsWriter``, which adds the event sites,
+    occupations and trajectory; an off-lattice code can write the shared
+    part with this class.
+    """
 
     def __init__(
         self,
@@ -644,7 +652,6 @@ class ResultsWriter:
         *,
         settings: "SimulationSettings",
         simulation: Mapping[str, Any],
-        event_sites: np.ndarray,
         versions: Mapping[str, str] | None = None,
         units: Mapping[str, str] | None = None,
     ) -> None:
@@ -665,7 +672,6 @@ class ResultsWriter:
         series = handle.create_group("series")
         for name in SERIES_FIELDS:
             series.create_dataset(name, shape=(0,), maxshape=(None,), dtype=np.float64, chunks=(4096,))
-        handle.create_dataset("events/sites", data=np.asarray(event_sites, dtype=np.int32), **_COMPRESSION)
         handle.create_group("properties")
         self._property_modes: dict[str, str] = {}
         handle.flush()
@@ -740,6 +746,57 @@ class ResultsWriter:
             self._property_modes.pop(name, None)
             self.append_property(name, records)
 
+    def write_blocks(self, blocks: Mapping[str, Sequence[float]], system: TransportSystem) -> None:
+        """Write (or overwrite) the block records and the transport constants."""
+        if "blocks" in self.handle:
+            del self.handle["blocks"]
+        group = self.handle.create_group("blocks")
+        for name in BLOCK_FIELDS:
+            group.create_dataset(name, data=np.asarray(blocks.get(name, ()), dtype=np.float64))
+        for key, value in system.as_dict().items():
+            group.attrs[key] = value
+
+    def write_final_displacements(
+        self,
+        displacement: np.ndarray,
+        hop_counter: np.ndarray,
+        *,
+        step: int,
+        time: float,
+        squared_hop_sum: np.ndarray | None = None,
+    ) -> h5py.Group:
+        """Write (or overwrite) the ``final`` group: per-ion displacements and hop counts."""
+        if "final" in self.handle:
+            del self.handle["final"]
+        group = self.handle.create_group("final")
+        group.create_dataset("displacement", data=np.asarray(displacement, dtype=np.float64).reshape(-1, 3))
+        group.create_dataset("hop_counter", data=np.asarray(hop_counter, dtype=np.int64))
+        if squared_hop_sum is not None:
+            group.create_dataset("squared_hop_sum", data=np.asarray(squared_hop_sum, dtype=np.float64))
+        group.attrs["step"] = int(step)
+        group.attrs["time"] = float(time)
+        return group
+
+    def flush(self) -> None:
+        self.handle.flush()
+
+    def finish(self, complete: bool = True) -> None:
+        self.handle.attrs["complete"] = bool(complete)
+        self.handle.flush()
+
+    def close(self) -> None:
+        if self.handle.id.valid:
+            self.handle.close()
+
+
+class LatticeResultsWriter(ResultsWriter):
+    """``ResultsWriter`` plus the lattice parts: event sites, occupations, trajectory (internal)."""
+
+    def __init__(self, path: str | Path, *, event_sites: np.ndarray, **options: Any) -> None:
+        super().__init__(path, **options)
+        self.handle.create_dataset("events/sites", data=np.asarray(event_sites, dtype=np.int32), **_COMPRESSION)
+        self.handle.flush()
+
     def start_trajectory(self, *, keyframe_interval: int, start_step: int, n_sites: int, events: bool) -> None:
         group = self.handle.create_group("trajectory")
         group.attrs["keyframe_interval"] = int(keyframe_interval)
@@ -771,16 +828,6 @@ class ResultsWriter:
         self._append(group["event"], np.asarray(events, dtype=np.int32))
         self._append(group["time"], np.asarray(times, dtype=np.float64))
 
-    def write_blocks(self, blocks: Mapping[str, Sequence[float]], system: TransportSystem) -> None:
-        """Write (or overwrite) the block records and the transport constants."""
-        if "blocks" in self.handle:
-            del self.handle["blocks"]
-        group = self.handle.create_group("blocks")
-        for name in BLOCK_FIELDS:
-            group.create_dataset(name, data=np.asarray(blocks.get(name, ()), dtype=np.float64))
-        for key, value in system.as_dict().items():
-            group.attrs[key] = value
-
     def write_final(
         self,
         occupation: np.ndarray,
@@ -792,24 +839,7 @@ class ResultsWriter:
         squared_hop_sum: np.ndarray | None = None,
     ) -> None:
         """Write (or overwrite) the latest occupation, displacements and hop counts."""
-        if "final" in self.handle:
-            del self.handle["final"]
-        group = self.handle.create_group("final")
+        group = self.write_final_displacements(
+            displacement, hop_counter, step=step, time=time, squared_hop_sum=squared_hop_sum
+        )
         group.create_dataset("occupation", data=np.asarray(occupation, dtype=np.int8), **_COMPRESSION)
-        group.create_dataset("displacement", data=np.asarray(displacement, dtype=np.float64).reshape(-1, 3))
-        group.create_dataset("hop_counter", data=np.asarray(hop_counter, dtype=np.int64))
-        if squared_hop_sum is not None:
-            group.create_dataset("squared_hop_sum", data=np.asarray(squared_hop_sum, dtype=np.float64))
-        group.attrs["step"] = int(step)
-        group.attrs["time"] = float(time)
-
-    def flush(self) -> None:
-        self.handle.flush()
-
-    def finish(self, complete: bool = True) -> None:
-        self.handle.attrs["complete"] = bool(complete)
-        self.handle.flush()
-
-    def close(self) -> None:
-        if self.handle.id.valid:
-            self.handle.close()
