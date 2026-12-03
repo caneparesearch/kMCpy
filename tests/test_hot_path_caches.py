@@ -12,7 +12,7 @@ from kmcpy.models.lce_kernels import (
     decorated_correlation,
     event_correlation,
     flatten_cluster_indices,
-    typed_nested_indices,
+    nested_indices,
 )
 from kmcpy.models.local_cluster_expansion import LocalClusterExpansion
 from kmcpy.models.local_cluster_space import LocalClusterSpace
@@ -20,8 +20,7 @@ from kmcpy.models.external.delta_e import ExternalDeltaEModel
 from tests.helpers import make_state
 
 
-# Ragged orbits, including an empty orbit, to exercise the flat offsets. Plain
-# lists are used because numba typed lists cannot represent an empty orbit.
+# Ragged orbits, including an empty orbit, to exercise the flat offsets.
 CLUSTER_SITE_INDICES = [
     [[0]],
     [[1], [2], [3]],
@@ -160,8 +159,8 @@ def _set_clusters(space, clusters):
 
     States 0..3 take the values -1, 1, 2, 3 (0 and 1 as in the binary Chebyshev basis).
     """
-    space.cluster_site_indices = typed_nested_indices(clusters)
-    space.correlation_basis_indices = typed_nested_indices(
+    space.cluster_site_indices = nested_indices(clusters)
+    space.correlation_basis_indices = nested_indices(
         [[[0] * len(cluster) for cluster in orbit] for orbit in clusters]
     )
     space.site_basis_values = np.tile(np.array([[-1.0], [1.0], [2.0], [3.0]]), (8, 1, 1))

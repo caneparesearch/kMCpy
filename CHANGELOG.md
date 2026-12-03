@@ -487,6 +487,19 @@ run instead of the last sample.
   rates are bit-identical to before. NASICON with an 8 A environment
   (48 sites, too large for the rate table): 4.1 -> 0.41 us per rate, and a
   5x5x5 seeded run 38.7 s -> 6.7 s with the same result.
+- Faster cluster generation for `LocalClusterSpace` / `LCEBarrierModel.build`.
+  Clusters are grown site by site from the distance matrix, not tested
+  over every combination of sites. Shape orbits compare a cluster only with
+  representatives of the same size, species and sorted distances before
+  the full match. Symmetry images of all sites are looked up once per
+  build. The point group of each orbit is found only when the INFO line
+  that shows it is logged. `cluster_site_indices` and
+  `correlation_basis_indices` are plain nested lists (were nested
+  `numba.typed.List` objects, slow to build and to iterate).
+  `kmcpy.models.lce_kernels.typed_nested_indices` is now `nested_indices`.
+  The clusters, orbits and model files are unchanged. NASICON, 8 A
+  environment: site-centered 1.4 -> 0.09 s (pairs 6 A, triplets 5 A),
+  hop-centered 1.1 -> 0.08 s.
 - Setting up large simulations no longer builds pymatgen structures of the
   supercell or anything quadratic in its size. Hop-centered events find each
   site's unit-cell site and cell from the supercell arrays (before, by

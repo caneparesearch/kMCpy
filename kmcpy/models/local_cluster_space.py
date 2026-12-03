@@ -20,7 +20,7 @@ from kmcpy.models.basis import ChebyshevBasis
 from kmcpy.models.lce_kernels import (
     decorated_correlation,
     flatten_cluster_indices,
-    typed_nested_indices,
+    nested_indices,
 )
 from kmcpy.structure.cluster import (
     Cluster,
@@ -90,7 +90,7 @@ class LocalClusterSpace:
         self.orbits: list[Orbit] | None = None
         self.orbit_fingerprints: list[str] | None = None
         self.basis_site_state_counts: list[int] | None = None
-        self.cluster_site_indices = None  # numba typed List: [feature][cluster][site]
+        self.cluster_site_indices = None  # nested lists: [feature][cluster][site]
         self.correlation_basis_indices = None  # same shape, decorated features only
         self.site_basis_values: np.ndarray | None = None
         self.correlation_feature_metadata: list[dict] | None = None
@@ -445,8 +445,8 @@ class LocalClusterSpace:
                     self._decorated_feature_fingerprint(orbit, metadata)
                 )
 
-        self.cluster_site_indices = typed_nested_indices(cluster_site_indices)
-        self.correlation_basis_indices = typed_nested_indices(
+        self.cluster_site_indices = nested_indices(cluster_site_indices)
+        self.correlation_basis_indices = nested_indices(
             cluster_basis_indices
         )
         self.correlation_feature_metadata = feature_metadata
@@ -504,10 +504,8 @@ class LocalClusterSpace:
         Returns ``(orbit_offsets, cluster_offsets, sites, basis)`` from
         ``cluster_site_indices`` and ``correlation_basis_indices``.
 
-        Passing nested ``numba.typed.List`` objects into an ``njit`` function
-        costs more than the correlation calculation itself, so the nested
-        indices are flattened once per assignment of ``cluster_site_indices``
-        or ``correlation_basis_indices``.
+        The nested indices are flattened once per assignment of
+        ``cluster_site_indices`` or ``correlation_basis_indices``.
         """
         cluster_site_indices = self.cluster_site_indices
         correlation_basis_indices = self.correlation_basis_indices
@@ -693,11 +691,11 @@ class LocalClusterSpace:
             obj.local_env_structure = structure_class.from_dict(structure_data)
 
         if "cluster_site_indices" in data:
-            obj.cluster_site_indices = typed_nested_indices(
+            obj.cluster_site_indices = nested_indices(
                 data["cluster_site_indices"]
             )
         if data.get("correlation_basis_indices") is not None:
-            obj.correlation_basis_indices = typed_nested_indices(
+            obj.correlation_basis_indices = nested_indices(
                 data["correlation_basis_indices"]
             )
         if data.get("site_basis_values") is not None:

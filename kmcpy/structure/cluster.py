@@ -108,6 +108,9 @@ class Orbit(MSONable):
         self.clusters[0].to_xyz(fname)
 
     def show_representative_cluster(self):
+        # The point group (``sym``) is slow to find: only when the line is logged.
+        if not logger.isEnabledFor(logging.INFO):
+            return
         logger.info(
             "{0:5s}\t{1:10s}\t{2:8.3f}\t{3:8.3f}\t{4:5s}\t{5:5d}".format(
                 self.clusters[0].type,
@@ -434,6 +437,10 @@ class Cluster(MSONable):
         return cluster
 
 
+# Default distance tolerances of ``ClusterMatcher`` (``np.isclose`` style).
+_MATCH_RTOL = 1e-3
+_MATCH_ATOL = 1e-3
+
 @dataclass(frozen=True)
 class ClusterMatch:
     """Permutation returned by matching a candidate cluster to a reference."""
@@ -452,8 +459,8 @@ class ClusterMatcher:
     def __init__(
         self,
         reference: Cluster,
-        rtol: float = 1e-3,
-        atol: float = 1e-3,
+        rtol: float = _MATCH_RTOL,
+        atol: float = _MATCH_ATOL,
     ) -> None:
         self.reference = reference
         self.rtol = rtol
@@ -674,6 +681,23 @@ def local_site_lookup(offsets: np.ndarray):
     return site_at
 
 
+def site_images(offsets: np.ndarray, rotations, site_indices: Sequence[int] | None = None) -> np.ndarray:
+    """``images[r, k]``: the site at ``rotations[r] @ offsets[site_indices[k]]`` (all sites by default).
+
+    Sites are matched within ``SITE_MATCH_TOL``; raises ``KeyError`` if an
+    image is not a site.
+    """
+    offsets = np.asarray(offsets, dtype=float)
+    rotations = np.asarray(rotations, dtype=float).reshape(-1, 3, 3)
+    points = offsets if site_indices is None else offsets[np.asarray(site_indices, dtype=int)]
+    rotated = np.einsum("rij,kj->rki", rotations, points).reshape(-1, 3)
+    distance, index = cKDTree(offsets).query(rotated, distance_upper_bound=SITE_MATCH_TOL)
+    missing = ~np.isfinite(distance)
+    if missing.any():
+        raise KeyError(f"No local site at offset {np.round(rotated[missing][0], 3).tolist()} Angstrom")
+    return index.reshape(len(rotations), len(points))
+
+
 def enumerate_clusters(structure, cutoffs: Sequence[float]) -> list[Cluster]:
     """Every point, pair, triplet and quadruplet of ``structure``'s sites smaller than its cutoff.
 
@@ -685,29 +709,65 @@ def enumerate_clusters(structure, cutoffs: Sequence[float]) -> list[Cluster]:
     logger.info(
         "Cutoffs: pair = %s Angst, triplet = %s Angst, quadruplet = %s Angst", *limits[1:4]
     )
-    # Check the size from the site distances first and only build the
-    # clusters that are kept (building one is far slower than the check).
+    # Grow the kept clusters one site at a time from the site distances, in
+    # the order of ``combinations`` (building a Cluster is far slower).
     coords = np.asarray(structure.cart_coords, dtype=float)
+    n_sites = len(coords)
     distances = np.linalg.norm(coords[:, None, :] - coords[None, :, :], axis=-1)
-    clusters = []
-    for size in (1, 2, 3, 4):
-        for site_indices in combinations(range(len(structure)), size):
-            longest = max((distances[i, j] for i, j in combinations(site_indices, 2)), default=0.0)
-            if longest >= limits[size - 1]:
-                continue
-            clusters.append(Cluster(site_indices, [structure[index] for index in site_indices]))
+    clusters = [_cluster_of(structure, [index], distances) for index in range(n_sites)]
+    for size in (2, 3, 4):
+        if n_sites < size:
+            break
+        close = distances < limits[size - 1]
+        tuples = np.arange(n_sites)[:, None]
+        for _ in range(size - 1):
+            # Add a later site within the cutoff of every site so far.
+            allowed = np.logical_and.reduce([close[tuples[:, k]] for k in range(tuples.shape[1])])
+            allowed &= np.arange(n_sites)[None, :] > tuples[:, -1:]
+            rows, added = np.nonzero(allowed)
+            tuples = np.column_stack([tuples[rows], added])
+        for site_indices in tuples.tolist():
+            clusters.append(_cluster_of(structure, site_indices, distances))
     return clusters
+
+
+def _cluster_of(structure, site_indices, distances) -> Cluster:
+    """The cluster of ``structure``'s sites ``site_indices``.
+
+    In a ``Molecule`` the site distances are the plain norms in
+    ``distances``, so the matrix is taken from there.
+    """
+    sites = [structure[index] for index in site_indices]
+    if not isinstance(structure, Molecule):
+        return Cluster(site_indices, sites)
+    return Cluster(site_indices, sites, distance_matrix=distances[np.ix_(site_indices, site_indices)])
 
 
 def orbits_by_shape(clusters: Sequence[Cluster]) -> list[Orbit]:
     """Group clusters of the same shape (equal ``Cluster``: species and distances), in first-seen order."""
+    # A cluster equals a representative only with the same size and species
+    # counts and, as multisets, the same distances: the sorted distances
+    # then agree within the matcher's tolerance. Checking that first keeps
+    # the slow match for a few candidates; representatives are still tried
+    # in order, so each cluster joins the same orbit as with a plain scan.
     groups: list[list[Cluster]] = []
-    representatives: list[Cluster] = []
+    buckets: dict[tuple, list[int]] = {}
     for cluster in clusters:
-        if cluster in representatives:
-            groups[representatives.index(cluster)].append(cluster)
+        bucket = buckets.setdefault((len(cluster.site_indices), cluster.signature), [])
+        lengths = np.asarray(cluster.bond_distances, dtype=float)
+        for index in bucket:
+            representative = groups[index][0]
+            reference = np.asarray(representative.bond_distances, dtype=float)
+            if len(lengths):
+                largest = max(lengths[-1], reference[-1])
+                tolerance = (_MATCH_ATOL + _MATCH_RTOL * largest) * (1 + 1e-9)
+                if np.any(np.abs(lengths - reference) > tolerance):
+                    continue
+            if representative == cluster:
+                groups[index].append(cluster)
+                break
         else:
-            representatives.append(cluster)
+            bucket.append(len(groups))
             groups.append([cluster])
     orbits = []
     for group in groups:
@@ -726,22 +786,22 @@ def orbits_by_symmetry(clusters: Sequence[Cluster], structure, operations) -> li
     lists its clusters with their sites in the order of the representative's
     image, so decorations of multicomponent sites line up.
     """
-    offsets = np.asarray(structure.cart_coords)
-    site_at = local_site_lookup(offsets)
-    rotations = [np.asarray(operation) for operation in operations]
+    images = site_images(structure.cart_coords, operations)
+    coords = np.asarray(structure.cart_coords, dtype=float)
+    distances = np.linalg.norm(coords[:, None, :] - coords[None, :, :], axis=-1)
     orbits = []
     seen = set()
     for cluster in clusters:
         if tuple(sorted(cluster.site_indices)) in seen:
             continue
         members = {}
-        for rotation in rotations:
-            image = tuple(site_at(rotation @ offsets[index]) for index in cluster.site_indices)
+        for image in images[:, list(cluster.site_indices)].tolist():
+            image = tuple(image)
             members.setdefault(tuple(sorted(image)), image)
         orbit = Orbit()
         for sorted_sites, image in members.items():
             seen.add(sorted_sites)
-            orbit.attach_cluster(Cluster(image, [structure[index] for index in image]))
+            orbit.attach_cluster(_cluster_of(structure, image, distances))
         orbits.append(orbit)
     return orbits
 
@@ -758,12 +818,9 @@ def cluster_orientations(orbit: Orbit, structure, operations=None) -> list[list[
     """
     representative = orbit.clusters[0]
     if operations is not None:
-        offsets = np.asarray(structure.cart_coords)
-        site_at = local_site_lookup(offsets)
         images: dict[tuple[int, ...], set[tuple[int, ...]]] = {}
-        for rotation in operations:
-            rotation = np.asarray(rotation)
-            image = tuple(site_at(rotation @ offsets[int(index)]) for index in representative.site_indices)
+        for image in site_images(structure.cart_coords, operations, representative.site_indices).tolist():
+            image = tuple(image)
             images.setdefault(tuple(sorted(image)), set()).add(image)
         return [sorted(images[tuple(sorted(int(i) for i in cluster.site_indices))]) for cluster in orbit.clusters]
     matcher = ClusterMatcher(representative)

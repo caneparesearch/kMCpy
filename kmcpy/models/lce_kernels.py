@@ -1,8 +1,7 @@
 """Numba kernels for local cluster expansion correlations and composite rates.
 
 Cluster indices are passed as flat CSR-style arrays built by
-``flatten_cluster_indices``, because passing nested ``numba.typed.List``
-objects into ``njit`` functions costs more than the calculation itself.
+``flatten_cluster_indices``; the nested lists stay in Python.
 ``LCEKernelInputs`` bundles one model's arrays for the batched composite
 rate kernel.
 
@@ -91,15 +90,13 @@ def binary_cluster_masks(cluster_offsets, sites, basis, site_basis_values) -> np
     return masks
 
 
-def typed_nested_indices(nested):
-    """``[feature][cluster][index]`` integers as nested ``numba.typed.List`` objects.
+def nested_indices(nested) -> list[list[list[int]]]:
+    """``[feature][cluster][index]`` integers as nested lists of ``int``.
 
     The form stored in ``LocalClusterSpace.cluster_site_indices`` and
     ``correlation_basis_indices``.
     """
-    from numba.typed import List
-
-    return List([List([List([int(index) for index in cluster]) for cluster in group]) for group in nested])
+    return [[[int(index) for index in cluster] for cluster in group] for group in nested]
 
 
 def flatten_cluster_indices(cluster_site_indices, cluster_basis_indices=None):

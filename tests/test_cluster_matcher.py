@@ -157,3 +157,54 @@ def test_nearest_match_recovers_a_distorted_large_environment():
     match = ClusterMatcher(reference).match(candidate, find_nearest_if_fail=True)
     assert [int(shuffle[i]) for i in match.reference_to_candidate] == list(range(14))
     assert match.score > 0
+
+
+def _grid_molecule(seed):
+    """A small cubic grid of two species (many clusters of equal shape), slightly shuffled."""
+    from pymatgen.core import Molecule
+
+    rng = np.random.default_rng(seed)
+    coords = np.array([[x, y, z] for x in range(3) for y in range(3) for z in range(2)], dtype=float) * 2.0
+    coords = coords[rng.permutation(len(coords))]
+    species = rng.choice(["Na", "Si"], len(coords)).tolist()
+    return Molecule(species, coords)
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("cutoffs", [(4.1, 3.0, 2.9), (2.1, 4.1, 4.1), (3.0, 0, 3.0)])
+def test_enumerate_clusters_keeps_combinations_below_their_cutoff(cutoffs):
+    from itertools import combinations
+
+    from kmcpy.structure.cluster import enumerate_clusters
+
+    molecule = _grid_molecule(0)
+    distances = molecule.distance_matrix
+    limits = [np.inf, *cutoffs]
+    expected = [
+        indices
+        for size in (1, 2, 3, 4)
+        for indices in combinations(range(len(molecule)), size)
+        if max((distances[i, j] for i, j in combinations(indices, 2)), default=0.0) < limits[size - 1]
+    ]
+    clusters = enumerate_clusters(molecule, cutoffs)
+    assert [cluster.site_indices for cluster in clusters] == expected
+    for cluster in clusters[-5:]:
+        reference = Cluster(cluster.site_indices, [molecule[i] for i in cluster.site_indices])
+        np.testing.assert_array_equal(cluster.distance_matrix, reference.distance_matrix)
+
+
+@pytest.mark.unit
+def test_orbits_by_shape_groups_like_a_plain_scan():
+    from kmcpy.structure.cluster import enumerate_clusters, orbits_by_shape
+
+    clusters = enumerate_clusters(_grid_molecule(1), (4.1, 3.0, 2.9))
+    representatives, groups = [], []
+    for cluster in clusters:
+        if cluster in representatives:
+            groups[representatives.index(cluster)].append(cluster.site_indices)
+        else:
+            representatives.append(cluster)
+            groups.append([cluster.site_indices])
+    orbits = orbits_by_shape(clusters)
+    assert [[c.site_indices for c in orbit.clusters] for orbit in orbits] == groups
+    assert len(groups) < len(clusters) / 3

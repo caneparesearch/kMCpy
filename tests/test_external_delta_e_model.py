@@ -171,12 +171,12 @@ def test_composite_lce_accepts_external_site_difference_model(hop_event):
 
 @pytest.mark.unit
 def test_a_delta_e_lce_gives_the_energy_change_for_the_events_direction():
-    from kmcpy.models.lce_kernels import typed_nested_indices
+    from kmcpy.models.lce_kernels import nested_indices
 
     event = HopEvent(mobile_site_indices=(0, 1), local_site_indices=(0, 1))
     delta_e = LocalClusterExpansion(LocalClusterSpace(), target="delta_e")
-    delta_e.cluster_space.cluster_site_indices = typed_nested_indices([[[0]]])
-    delta_e.cluster_space.correlation_basis_indices = typed_nested_indices([[[0]]])
+    delta_e.cluster_space.cluster_site_indices = nested_indices([[[0]]])
+    delta_e.cluster_space.correlation_basis_indices = nested_indices([[[0]]])
     delta_e.cluster_space.site_basis_values = np.array([[[-1.0], [1.0]]] * 2)
     delta_e.keci = [0.0]
     delta_e.empty_cluster = 40.0
