@@ -98,8 +98,6 @@ uv run kmcpy init --output input.yaml
 uv run kmcpy run --input input.yaml        # writes run.output, else <name>.h5
 ```
 
-`run_kmc --input input.yaml` does the same.
-
 To write concrete starter files instead of a commented template:
 
 ```shell

@@ -1,13 +1,12 @@
 import pytest
 
-from kmcpy.cli import run_kmc as run_kmc_module
 from kmcpy.cli.main import main as kmcpy_main
 
 
 @pytest.mark.unit
-def test_run_kmc_help_mentions_modern_workflow(capsys):
+def test_kmcpy_run_help_mentions_modern_workflow(capsys):
     with pytest.raises(SystemExit) as exc_info:
-        run_kmc_module.main(["--help"])
+        kmcpy_main(["run", "--help"])
 
     assert exc_info.value.code == 0
     output = capsys.readouterr().out
@@ -20,14 +19,14 @@ def test_run_kmc_help_mentions_modern_workflow(capsys):
 
 
 @pytest.mark.unit
-def test_kmcpy_run_alias_dispatches_to_run_kmc(monkeypatch):
+def test_kmcpy_run_dispatches_to_the_run_command(monkeypatch):
     captured = {}
 
-    def fake_run_kmc(args):
+    def fake_run(args):
         captured["input"] = args.input
         captured["command"] = args.command
 
-    monkeypatch.setattr("kmcpy.cli.main.run_kmc", fake_run_kmc)
+    monkeypatch.setattr("kmcpy.cli.main.run_simulation_command", fake_run)
 
     exit_code = kmcpy_main(["run", "--input", "input.yaml"])
 
@@ -39,13 +38,13 @@ def test_kmcpy_run_alias_dispatches_to_run_kmc(monkeypatch):
 @pytest.mark.parametrize(
     "argv",
     [
-        ["--input", "input.yaml", "--cluster_expansion_file", "legacy.json"],
-        ["--input", "input.yaml", "--output_dir", "results"],
-        ["--structure_file", "x.cif", "--model_file", "model.json"],
+        ["run", "--input", "input.yaml", "--cluster_expansion_file", "legacy.json"],
+        ["run", "--input", "input.yaml", "--output_dir", "results"],
+        ["run", "--structure_file", "x.cif", "--model_file", "model.json"],
     ],
 )
-def test_run_kmc_cli_rejects_removed_flags(argv):
+def test_kmcpy_run_rejects_removed_flags(argv):
     with pytest.raises(SystemExit) as exc_info:
-        run_kmc_module.main(argv)
+        kmcpy_main(argv)
 
     assert exc_info.value.code == 2

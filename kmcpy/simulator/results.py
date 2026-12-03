@@ -587,7 +587,7 @@ def _lattice_from_simulation(simulation: Mapping[str, Any]):
 
 
 def default_output(settings: "SimulationSettings") -> Path:
-    """The result file ``run_kmc`` writes when given no output: ``<name>.h5`` in the working directory."""
+    """The result file ``kmcpy run`` writes when given no output: ``<name>.h5`` in the working directory."""
     return Path(f"{settings.name}.h5")
 
 

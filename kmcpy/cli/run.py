@@ -1,9 +1,7 @@
-#!/usr/bin/env python
-"""``kmcpy run`` / ``run_kmc``: run a simulation input file."""
+"""``kmcpy run``: run a simulation input file."""
 
 import argparse
 
-from kmcpy.logo import get_logo
 from kmcpy.simulator.results import default_output
 from kmcpy.simulator.simulation import Simulation
 
@@ -36,23 +34,7 @@ def configure_parser(parser: argparse.ArgumentParser) -> argparse.ArgumentParser
     return parser
 
 
-def build_parser(prog: str = "run_kmc") -> argparse.ArgumentParser:
-    """Build the parser shared by ``run_kmc`` and ``kmcpy run``."""
-    parser = argparse.ArgumentParser(
-        prog=prog,
-        description=get_logo(),
-        epilog=RUN_HELP_EPILOG,
-        formatter_class=argparse.RawDescriptionHelpFormatter,
-    )
-    return configure_parser(parser)
-
-
-def main(argv=None) -> None:
-    """Entry point of ``run_kmc``."""
-    run_kmc(build_parser().parse_args(argv))
-
-
-def run_kmc(args) -> None:
+def run_simulation_command(args) -> None:
     """Run the simulation in ``args.input`` and write its results file."""
     simulation = Simulation.from_file(args.input)
     output = args.output or simulation.output or default_output(simulation.settings)
@@ -61,6 +43,3 @@ def run_kmc(args) -> None:
     print(f"Done: {results.time:.6g} s simulated; conductivity {results.conductivity:.6g} mS/cm")
     print(f"Results written to {output}")
 
-
-if __name__ == "__main__":
-    main()

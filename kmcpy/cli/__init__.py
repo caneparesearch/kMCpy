@@ -1,1 +1,1 @@
-"""Command-line entry points: ``kmcpy``, ``run_kmc``, and ``start_kmcpy_gui``."""
+"""Command-line entry points: ``kmcpy`` and ``start_kmcpy_gui``."""

@@ -1,9 +1,7 @@
 # Command Line Interface
 
-kMCpy installs two commands:
-
-- `kmcpy`: `init`, `sample`, `run` and `convert`;
-- `run_kmc`: the same as `kmcpy run`.
+kMCpy installs the `kmcpy` command with the subcommands `init`, `sample`,
+`run` and `convert`.
 
 A typical workflow:
 
@@ -60,8 +58,7 @@ kmcpy run --input input.yaml --output results/run1.h5
 The result file is `--output`, else `run.output` of the input file, else
 `<name>.h5` in the working directory. It holds everything the run recorded;
 read it with `kmcpy.Results.from_file` (see
-[Analyze Results](tutorial/analysis.md)). `run_kmc --input input.yaml` is
-the same command.
+[Analyze Results](tutorial/analysis.md)).
 
 ## Convert Old Input Files
 

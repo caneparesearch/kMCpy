@@ -131,5 +131,5 @@ jobs:
               run: |
                   python -c "import kmcpy; print(kmcpy.__version__)"
                   kmcpy --help
-                  run_kmc --help
+                  kmcpy run --help
               shell: bash -el {0}

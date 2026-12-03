@@ -9,9 +9,8 @@ from kmcpy.cli.convert import CONVERT_DESCRIPTION, run_convert_command
 from kmcpy.cli.convert import configure_parser as configure_convert_parser
 from kmcpy.cli.init import INIT_DESCRIPTION, INIT_EPILOG, run_init_command
 from kmcpy.cli.init import configure_parser as configure_init_parser
-from kmcpy.cli.run_kmc import RUN_HELP_EPILOG
-from kmcpy.cli.run_kmc import configure_parser as configure_run_parser
-from kmcpy.cli.run_kmc import run_kmc
+from kmcpy.cli.run import RUN_HELP_EPILOG, run_simulation_command
+from kmcpy.cli.run import configure_parser as configure_run_parser
 from kmcpy.cli.sample import configure_parser as configure_sample_parser
 from kmcpy.cli.sample import run_sample_command
 
@@ -25,8 +24,7 @@ def build_parser() -> argparse.ArgumentParser:
             "Common workflow:\n"
             "  kmcpy init --output input.yaml\n"
             "  # or: kmcpy sample all --output-dir kmcpy_sample\n"
-            "  kmcpy run --input input.yaml\n\n"
-            "The standalone `run_kmc --input input.yaml` command is also supported."
+            "  kmcpy run --input input.yaml"
         ),
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
@@ -44,10 +42,7 @@ def build_parser() -> argparse.ArgumentParser:
     run_parser = subparsers.add_parser(
         "run",
         help="Run a kMC simulation from an input file.",
-        description=(
-            "Run a kMC simulation. The preferred interface is "
-            "`kmcpy run --input input.yaml`."
-        ),
+        description="Run the kMC simulation of an input file and write its HDF5 result file.",
         epilog=RUN_HELP_EPILOG,
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
@@ -80,7 +75,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         return 0
 
     if args.command == "run":
-        run_kmc(args)
+        run_simulation_command(args)
         return 0
 
     if args.command == "sample":

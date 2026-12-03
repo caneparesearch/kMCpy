@@ -23,6 +23,7 @@ and model, event and initial-state files from before still load.
 | `tracker = run(...)`, `tracker.return_current_info()` | `results = simulation.run()`, `results.conductivity`, `results.conductivity_error`, `results.transport()` |
 | `tracker.get_property_records(name)` | `results.properties[name]` |
 | `kmc.attach(...)` | `simulation.attach(...)` |
+| `run_kmc --input input.yaml` | `kmcpy run --input input.yaml` |
 | `mobile_ion_specie`, `mobile_ion_charge` | `mobile_species`, `mobile_charge` (usually not needed) |
 | `elementary_hop_distance` | removed (hop lengths come from the structure) |
 | `builtin_property_enabled={...}` | `builtin_properties=[...]` |
@@ -69,7 +70,8 @@ run instead of the last sample.
   `builtin_property_enabled={...}` is `builtin_properties=[...]` (the
   properties to compute). Unknown or misplaced settings raise an error that
   names the replacement.
-- `run_kmc` / `kmcpy run` only run input files (`--input`, plus `--output`);
+- The `run_kmc` command is removed; use `kmcpy run`, which only runs input
+  files (`--input`, plus `--output`);
   the flags that described a run on the command line are removed.
   `kmcpy init` writes only the sectioned template; `--format configuration`
   is removed.

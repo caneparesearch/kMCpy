@@ -203,8 +203,7 @@ kmcpy run --input kmcpy_sample/input.yaml
 ```
 
 The results go to the HDF5 file in `run.output` (or `--output results.h5`).
-Relative paths in the input are resolved from its folder. The standalone
-`run_kmc --input ...` command is also supported.
+Relative paths in the input are resolved from its folder.
 
 Input files of kMCpy 0.3/0.4 are converted when they are read;
 `kmcpy convert old.yaml -o input.yaml` writes the converted file.
