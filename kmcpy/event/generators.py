@@ -14,7 +14,7 @@ import numpy as np
 from pymatgen.util.coord import lattice_points_in_supercell
 from pymatgen.core import Structure
 
-from kmcpy.event.base import EventLibrary
+from kmcpy.event.base import EventLibrary, index_dtype
 from kmcpy.io.cif import load_labeled_structure_from_cif
 from kmcpy.structure.active_site_order import ActiveSiteOrder
 from kmcpy.structure.species import AllowedSpecies, species_label
@@ -29,6 +29,11 @@ from kmcpy.structure.neighbors import (
 )
 
 logger = logging.getLogger(__name__) 
+
+# Translated (hop, site) entries made at once by HopEvents(hop=...); bounds
+# the temporary memory (about 30 bytes each).
+HOP_TRANSLATIONS_PER_BLOCK = 2_000_000
+
 
 class EventGenerator:
     """
@@ -734,19 +739,31 @@ class HopEvents:
                 hop_sites = np.asarray([start, end, *sites])
                 templates.append((unit_of[hop_sites], cells[hop_sites]))
 
-        # ... and translate them to every other cell.
+        # ... and translate them to every other cell, a block of cells at a
+        # time so the translated cell coordinates never all exist at once.
         if not templates:
             raise ValueError(f"No {start_label}-{end_label} hop found in the cell")
-        shifts = np.array(list(np.ndindex(*shape)), dtype=np.int64).reshape(-1, 3)
+        index_of = index_of.astype(index_dtype(len(original)))
+        shifts = np.array(list(np.ndindex(*shape)), dtype=np.int32).reshape(-1, 3)
         units = np.stack([units for units, _ in templates])  # (template, site)
-        offsets = np.stack([offsets for _, offsets in templates])  # (template, site, 3)
-        moved = np.mod(offsets[None] + shifts[:, None, None, :], shape)  # (shift, template, site, 3)
-        indices = index_of[units[None], moved[..., 0], moved[..., 1], moved[..., 2]].reshape(-1, units.shape[1])
-        if start_label == end_label:
-            indices = indices[indices[:, 1] >= indices[:, 0]]  # a hop is listed from its lower end only
-        width = indices.shape[1] - 2
+        offsets = np.stack([offsets for _, offsets in templates]).astype(np.int32)  # (template, site, 3)
+        shape = shape.astype(np.int32)
+        block = max(1, HOP_TRANSLATIONS_PER_BLOCK // units.size)
+        mobile_blocks, local_blocks = [], []
+        for first in range(0, len(shifts), block):
+            moved = offsets[None] + shifts[first:first + block, None, None, :]  # (shift, template, site, 3)
+            np.mod(moved, shape, out=moved)
+            indices = index_of[units[None], moved[..., 0], moved[..., 1], moved[..., 2]].reshape(-1, units.shape[1])
+            del moved
+            if start_label == end_label:
+                indices = indices[indices[:, 1] >= indices[:, 0]]  # a hop is listed from its lower end only
+            mobile_blocks.append(indices[:, :2].copy())  # not a view: frees the block
+            local_blocks.append(indices[:, 2:].ravel())
+        mobile = np.concatenate(mobile_blocks)
+        del mobile_blocks
+        width = units.shape[1] - 2
         event_lib = EventLibrary.from_arrays(
-            indices[:, :2], np.arange(len(indices) + 1, dtype=np.int64) * width, indices[:, 2:].ravel()
+            mobile, np.arange(len(mobile) + 1, dtype=np.int64) * width, np.concatenate(local_blocks)
         )
         event_lib.set_index_metadata(order)
         logger.info("Generated %d hop-centered events for hop %s", len(event_lib), self.hop)

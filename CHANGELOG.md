@@ -489,6 +489,9 @@ run instead of the last sample.
   rates are bit-identical to before. NASICON with an 8 A environment
   (48 sites, too large for the rate table): 4.1 -> 0.41 us per rate, and a
   5x5x5 seeded run 38.7 s -> 6.7 s with the same result.
+- `HopEvents(hop=...)` translates the hops to the other cells a block of
+  cells at a time, with `int32` indices: NASICON 64x64x64 (11M atoms, 3.1M
+  events) peaks at 2.6 GB instead of 4.1 GB. The events are unchanged.
 - Faster cluster generation for `LocalClusterSpace` / `LCEBarrierModel.build`.
   Clusters are grown site by site from the distance matrix, not tested
   over every combination of sites. Shape orbits compare a cluster only with
