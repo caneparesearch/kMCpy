@@ -126,7 +126,9 @@ mapping dictionaries for every proposed hop.
 
 ## Build The External Site Mapping
 
-Build `external_sites` after the external code has finalized its site order. The
+Build `external_sites` after the external code has finalized its site order.
+kMCpy's side is the simulated lattice's active-site order,
+`active_site_order = lattice.active_site_order` (after `make_supercell`). The
 dictionary direction is always:
 
 ```python
@@ -211,13 +213,13 @@ resulting dictionary in the `ExternalDeltaEModel`; kMCpy converts it to an array
 
 ## Site-Order Traceability
 
-kMCpy's own compact active-site order is defined by `ActiveSiteOrder`, the
-same object used when structures, events, and occupations are loaded. When a
+kMCpy's own compact active-site order is `lattice.active_site_order`, the
+same order used when structures, events, and occupations are loaded. When a
 `ExternalDeltaEModel` is initialized during a normal KMC run, kMCpy passes
 that map to the model. The model records:
 
-- `active_site_order_hash`: the `ActiveSiteOrder.fingerprint` for the kMCpy
-  active-site order.
+- `active_site_order_hash`: the fingerprint of the kMCpy active-site order
+  (`lattice.active_site_order.fingerprint`).
 - `external_site_order_hash`: a hash of the active-site to external-site
   mapping and external occupation size.
 

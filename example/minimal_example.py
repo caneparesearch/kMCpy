@@ -35,8 +35,8 @@ def main(output: str | Path = "example/output/minimal.h5", kmc_passes: int = 100
         ),
         model=DATA / "input" / "model.json",
         occupation=DATA / "input" / "initial_state.json",
-        # 3. Run settings. The mobile ion's charge and hop length are taken
-        #    from the structure and the events.
+        # 3. Run settings. The mobile ion and its charge are taken from the
+        #    site mapping and the structure.
         temperature=298.0,
         attempt_frequency=5e12,
         equilibration_passes=1,
@@ -48,8 +48,9 @@ def main(output: str | Path = "example/output/minimal.h5", kmc_passes: int = 100
     # 4. Run; the results are also written to an HDF5 file
     #    (kmcpy.Results.from_file reads it back).
     results = simulation.run(output=output)
-    print(f"Tracer diffusivity: {results.tracer_diffusivity:.3e} cm^2/s")
-    print(f"Conductivity:       {results.conductivity:.3f} mS/cm")
+    # Values and errors come from blocks of the run (n_blocks, default 10).
+    print(f"Tracer diffusivity: {results.tracer_diffusivity:.3e} +/- {results.tracer_diffusivity_error:.1e} cm^2/s")
+    print(f"Conductivity:       {results.conductivity:.3f} +/- {results.conductivity_error:.3f} mS/cm")
     print(f"Results written to: {Path(output).resolve()}")
     return results
 

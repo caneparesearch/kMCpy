@@ -12,7 +12,7 @@ building models or connecting external codes.
 | Event rate and attempt frequency | Hz |
 | Temperature | K |
 | Simulation time | s |
-| Length, displacement, elementary hop distance | Angstrom |
+| Length, displacement, hop length | Angstrom |
 | Volume | Angstrom^3 |
 | Mean squared displacement | Angstrom^2 |
 | Jump and tracer diffusivity | cm^2/s |
@@ -23,10 +23,10 @@ building models or connecting external codes.
 In code:
 
 ```python
-from kmcpy.simulator import Configuration
+from kmcpy.simulator.settings import SETTING_UNITS
 
-print(Configuration.field_units())
-print(tracker.result_units)
+print(SETTING_UNITS)     # unit of each run setting
+print(results.units)     # unit of each recorded quantity (also in the result file)
 ```
 
 ## Model Units

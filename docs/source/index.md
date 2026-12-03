@@ -26,11 +26,12 @@ simulation = kmcpy.Simulation(
     lattice,
     events=kmcpy.HopEvents(cutoff=4.0),
     model=kmcpy.RuleBarrierModel.constant_barrier(300.0),  # meV
-    state=Occupation.random(lattice, {"Na": 0.75}, seed=1),
-    temperature=298.0,
+    occupation=Occupation.random(lattice, {"Na": 0.75}, seed=1),
+    temperature=298.0,   # K
     kmc_passes=1000,
 )
-tracker = simulation.run(output_dir="results")
+results = simulation.run(output="nasicon.h5")
+print(results.conductivity, "+/-", results.conductivity_error, "mS/cm")
 ```
 
 ## Where To Start

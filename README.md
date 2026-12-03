@@ -155,7 +155,8 @@ def na_fraction(state, step, sim_time):
 
 simulation.attach(na_fraction, interval=100)
 results = simulation.run(output="nasicon.h5")
-print(results.conductivity, results.tracer_diffusivity)   # last sample
+print(results.conductivity, "+/-", results.conductivity_error, "mS/cm")
+print(results.transport())                                 # all transport values with errors
 print(results.series.tail())                               # every sample
 print(results.properties["na_fraction"][-1])               # {"step", "time", "value"}
 
@@ -166,6 +167,10 @@ To record the trajectory, set `trajectory_keyframe_interval` (steps between
 stored occupations) and, to replay every step, `trajectory_events=True`;
 `results.trajectory.occupation_at(step)` and `results.trajectory.frames(every=...)`
 return the occupations.
+
+A single run's values are uncertain by tens of percent; the errors come from
+blocks of the run (`n_blocks`, default 10), and `simulation.run_seeds(seeds)`
+combines several runs. See the "Analyze Results" page of the documentation.
 
 ### Command line usage
 A wrapper is provided if you want to run kMCpy from the command line.

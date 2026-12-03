@@ -1,106 +1,93 @@
 # Build The Event Library
 
-The event library contains the allowed hops and the dependency information
-needed to update affected rates after a hop. Events are stored in the same
-active-site order as the simulation occupations. Build it after the
-[`site_mapping`](structure.md) is fixed and before writing the final
-[`Configuration`](run_kmc.md).
+The event library lists the allowed hops: the two end sites of each event
+and its local sites, the sites whose occupation the rate may depend on.
+Events refer to the active sites of a
+[`LatticeStructure`](structure.md), so build it after the `site_mapping` and
+the supercell are fixed.
 
 ## Generate Events
 
-```python
-from kmcpy.event.generators import EventGenerator
-
-site_mapping = {
-    "Na": ["Na", "X"],
-    "Zr": "Zr",
-    "Si": ["Si", "P"],
-    "O": "O",
-}
-
-generator = EventGenerator()
-generator.generate_events(
-    structure_file="nasicon.cif",
-    site_mapping=site_mapping,
-    supercell_shape=[2, 1, 1],
-    mobile_species=["Na"],
-    mobile_ion_identifiers=("Na1", "Na2"),
-    local_env_cutoff=4.0,
-    event_file="events.json",
-)
-```
-
-`event_file` is the event library as arrays: the two end sites of each event,
-its local sites, and the active-site order it was made for. Dependencies are
-not stored; they are computed when the simulation starts (they depend on the
-sites the model uses).
-
-The important [`EventGenerator.generate_events(...)`][kmcpy.event.generators.EventGenerator.generate_events]
-arguments are:
-
-- `structure_file`: CIF or structure file containing all possible mobile-ion
-  sites.
-- `site_mapping`: same active-site convention used by the structure, model, and
-  simulation configuration.
-- `supercell_shape`: event-library supercell relative to the input structure.
-- `mobile_species`: species that can hop.
-- `mobile_ion_identifiers`: optional pair of labels or species identifiers used
-  to restrict hop endpoints.
-- `local_env_cutoff`: local-environment cutoff in angstrom used for event
-  dependencies and local model updates.
-- `event_file`: output event-library JSON.
-
-## Species And Label Selection
-
-`site_mapping` is the primary convention for active sites. `mobile_species`
-defines which species are mobile. `mobile_ion_identifiers` is only needed when
-you want to restrict the hop endpoints further.
-
-Use species identifiers when all sites of a species are valid hop endpoints:
+[`HopEvents`][kmcpy.event.generators.HopEvents] is the event slot of a
+[`Simulation`](run_kmc.md). Usually it is passed as it is, and the events are
+generated when the simulation runs:
 
 ```python
-generator.generate_events(
-    structure_file="toy.cif",
-    site_mapping={"Li": ["Li", "X"], "O": "O"},
-    mobile_species=["Li"],
-    local_env_cutoff=4.0,
-    event_file="events.json",
+import kmcpy
+
+lattice = kmcpy.LatticeStructure.from_cif(
+    "nasicon.cif",
+    site_mapping={"Na": ["Na", "X"], "Si": ["Si", "P"]},
+    primitive=True,
 )
+lattice.make_supercell((3, 3, 3))
+
+events = kmcpy.HopEvents(cutoff=4.0)    # Angstrom
 ```
 
-Use labels when only particular crystallographic sites should be connected:
+`HopEvents` picks the hops in one of three ways:
+
+- `HopEvents(cutoff=4.0)`: every site of the mobile species hops to its
+  neighbors within `cutoff` that can hold it; the local environment is the
+  sphere of radius `cutoff` around the start site.
+- `HopEvents(cutoff=4.0, site="Na1")`: only hops that start on `Na1` sites.
+- `HopEvents(cutoff=4.0, hop=("Na1", "Na2"))`: one event per Na1-Na2 hop,
+  with an environment centered on the hop (the sites within `cutoff` of
+  either end). Every hop lists its sites in the same order relative to the
+  hop direction, so one set of coefficients covers all hops.
+
+`cutoffs={("Na+", "Na+"): 4.0, ("Na+", "Si4+"): 5.0}` sets a radius per pair
+of species instead of one `cutoff`. The mobile species is the species with a
+vacancy state in the site mapping; pass `mobile_species=["Na"]` if there is
+more than one.
+
+The local environment must match the model: an
+[`LCEBarrierModel`](lce_fitting.md) is built for one environment (`site=` or
+`hop=` and a cutoff), and a model from `LCEBarrierModel.build` brings its own
+`HopEvents`, so the `events` slot can be left out.
+
+## Save And Reuse An Event Library
+
+`generate` returns an [`EventLibrary`][kmcpy.event.base.EventLibrary]. Store
+it when generation takes long (large cells) or to use the same events in
+several runs:
 
 ```python
-generator.generate_events(
-    structure_file="nasicon.cif",
-    site_mapping=site_mapping,
-    mobile_species=["Na"],
-    mobile_ion_identifiers=("Na1", "Na2"),
-    event_file="events.json",
-)
+event_lib = kmcpy.HopEvents(cutoff=4.0, site="Na1").generate(lattice)
+print(len(event_lib), "events")
+print(event_lib.mobile_site_indices[:3])    # end sites (active-site indices)
+
+event_lib.to("events.json")
+
+from kmcpy.event import EventLibrary
+event_lib = EventLibrary.from_file("events.json")
 ```
 
-## What Dependencies Mean
+The file stores the events as arrays and the active-site order they were made
+for. Loading it into a simulation with a different lattice structure (other
+`site_mapping`, supercell or primitive setting) raises an error instead of
+running with mismatched sites.
 
-Two events are dependent if accepting one event can change the availability or
-rate of the other. For local barrier and LCE models, this usually means the
-events share a mobile-ion endpoint or local-environment site.
+## Dependencies
 
-The simulator computes these dependencies once when it starts (from the
-events' sites and any extra sites the model uses), so after a hop it updates
-only the affected rates instead of recalculating every event.
+Two events are dependent if accepting one can change the rate of the other:
+they share an end site, or one's end site is a local site of the other. The
+simulator computes the dependencies once when it starts, from the events'
+sites and any extra sites the model uses, so after a hop it updates only the
+affected rates. They are not stored in the event file.
 
-## Sanity Checks
+## Checks
 
-After generation, inspect:
-
-- the number of generated events,
-- whether endpoint labels match the intended hop network,
-- whether the supercell shape is large enough for the desired kMC cell,
-- whether the event library was generated with the same `site_mapping` used by
-  the simulation.
+- The number of events and their end sites (`event_lib.mobile_site_indices`)
+  match the hop network you expect; `site=` or `hop=` restricts it.
+- The cell must be large enough: a site may not hop to its own periodic
+  image, and no site may appear twice in one local environment. kMCpy raises
+  an error (`The cell is too small ...`) otherwise; use a larger
+  `make_supercell(...)`.
+- `site=` and `hop=` take CIF labels; `lattice.as_structure()` shows the
+  labels of the sites.
 
 Next:
 
-- local barrier branch: [Prepare Input And Run kMC](run_kmc.md);
-- LCE branch: [Local Environments And NEB Data](local_environments_neb.md).
+- rule-based barriers: [Prepare Input And Run kMC](run_kmc.md);
+- cluster expansion: [Local Environments And NEB Data](local_environments_neb.md).

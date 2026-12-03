@@ -244,6 +244,12 @@ class Tracker:
             self._property_records[spec.name] = []
             self._records_written[spec.name] = 0
 
+    def _schedule_of(self, spec) -> tuple[Optional[int], Optional[float]]:
+        """``(interval, time_interval)`` of a property: its own if it sets either, else the run's."""
+        if spec.interval is None and spec.time_interval is None:
+            return self._global_interval, self._global_time_interval
+        return spec.interval, spec.time_interval
+
     def sampling_schedules(self) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
         """Everything ``sample_properties`` checks, as ``schedule_due`` arguments.
 
@@ -255,13 +261,7 @@ class Tracker:
         schedules = [(self._global_interval, self._global_time_interval, self._last_summary_trigger_time)]
         for spec in self._properties.values():
             if spec.enabled:
-                schedules.append(
-                    (
-                        spec.interval if spec.interval is not None else self._global_interval,
-                        spec.time_interval if spec.time_interval is not None else self._global_time_interval,
-                        spec.last_trigger_time,
-                    )
-                )
+                schedules.append((*self._schedule_of(spec), spec.last_trigger_time))
         if self.keyframe_interval is not None:
             schedules.append((self.keyframe_interval, None, None))
         intervals, time_intervals, last_times = zip(*schedules)
@@ -324,8 +324,7 @@ class Tracker:
         for spec in list(self._properties.values()):
             if not spec.enabled:
                 continue
-            interval = spec.interval if spec.interval is not None else self._global_interval
-            time_interval = spec.time_interval if spec.time_interval is not None else self._global_time_interval
+            interval, time_interval = self._schedule_of(spec)
             if not should_trigger(
                 step=step,
                 sim_time=sim_time,

@@ -133,6 +133,18 @@ def test_tracker_custom_property_time_interval():
 
 
 @pytest.mark.unit
+def test_tracker_property_time_interval_ignores_the_run_step_interval():
+    # A property with its own time_interval is not also sampled on the run's step schedule.
+    plan = PropertyPlan(interval=2)
+    plan.attach(lambda sim_state, step, sim_time: step, name="time_prop", time_interval=1.0)
+    tracker, state = _make_tracker(plan=plan)
+    _sample(tracker, state, range(1, 7), 0.4)
+
+    assert [record["step"] for record in tracker._records("time_prop")] == [3, 6]
+    assert len(tracker.series["time"]) == 3   # the transport series keeps the run's schedule
+
+
+@pytest.mark.unit
 def test_tracker_builtin_disable_emits_nan():
     tracker, state = _make_tracker(plan=PropertyPlan(interval=1, builtin_enabled={"msd": False}))
     _sample(tracker, state, [1], 1.0)

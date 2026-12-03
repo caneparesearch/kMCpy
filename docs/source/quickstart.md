@@ -9,14 +9,15 @@ installation options, see [Install](install.md).
 uv run python example/minimal_example.py
 ```
 
-It writes results under `example/output/minimal/`. Use a source checkout,
-because the example data files live in the repository.
+It runs Na diffusion in NASICON with a fitted cluster expansion and writes
+`example/output/minimal.h5`. Use a source checkout, because the example data
+files live in the repository (`tests/files/`).
 
 ## Run From Python
 
-A simulation is assembled from one shared **lattice structure** and one
-component per **slot**: events, rate model, and initial state. Any component that fits a
-slot can be plugged in.
+A simulation is one **lattice structure** plus one component per **slot**:
+events, rate model and initial occupation. Any component that fits a slot can
+be plugged in.
 
 ```python
 import kmcpy
@@ -29,29 +30,37 @@ lattice = kmcpy.LatticeStructure.from_cif(
     site_mapping={"Na": ["Na", "X"], "Si": ["Si", "P"]},
     primitive=True,
 )
-lattice.make_supercell((2, 1, 1))  # in place, like pymatgen
+lattice.make_supercell((2, 2, 2))  # in place, like pymatgen
 
 simulation = kmcpy.Simulation(
     lattice,
-    events=kmcpy.HopEvents(cutoff=4.0),                     # or an events.json path
-    model=kmcpy.RuleBarrierModel.constant_barrier(300.0),  # or a model.json path
-    state=Occupation.random(lattice, {"Na": 0.75}, seed=1),  # or an initial-state path
-    temperature=298.0,     # K
-    kmc_passes=1000,
+    events=kmcpy.HopEvents(cutoff=4.0),                       # or an events.json path
+    model=kmcpy.RuleBarrierModel.constant_barrier(300.0),    # meV; or a model.json path
+    occupation=Occupation.random(lattice, {"Na": 0.75}, seed=1),  # or an initial-state path
+    temperature=573.0,     # K
+    kmc_passes=200,
     random_seed=1,
 )
-tracker = simulation.run(output_dir="results")
+results = simulation.run(output="nasicon.h5")
+print(results.conductivity, "+/-", results.conductivity_error, "mS/cm")
 ```
 
 Swapping a component changes one line; the rest of the setup stays the same.
 `example/tutorial_nasicon.py` runs the same system with a fitted cluster
-expansion or a constant barrier, from a stored or a random initial state.
+expansion or a constant barrier, from a stored or a random occupation.
 
 A run needs only `temperature` (K) and `kmc_passes`, plus `random_seed` for a
-reproducible run. `attempt_frequency` (Hz), `equilibration_passes`, and `name`
-are optional. The mobile ion, its charge, and the hop length used for the
-transport results are taken from `site_mapping`, the structure, and the
-events.
+reproducible run; `attempt_frequency` (Hz), `equilibration_passes` and
+`name` are optional (all settings: [`SimulationSettings`][kmcpy.simulator.settings.SimulationSettings]).
+The mobile species and its charge come from `site_mapping` and the
+structure's oxidation states.
+
+`results` is a [`Results`][kmcpy.simulator.results.Results]: transport
+coefficients with error bars, the sampled time series, the final occupation
+and displacements. `output=` also writes everything to one HDF5 file;
+`kmcpy.Results.from_file("nasicon.h5")` reads it back. A single run's
+conductivity is uncertain by tens of percent: quote the error, see
+[Analyze Results](tutorial/analysis.md).
 
 ## Run From An Input File
 
@@ -61,106 +70,62 @@ The same setup as a YAML file has one section per part:
 lattice_structure:
   structure: nasicon.cif
   site_mapping: {Na: [Na, X], Si: [Si, P]}
-  supercell_shape: [2, 1, 1]
+  supercell_shape: [2, 2, 2]
   primitive: true
-events: {type: hop, cutoff: 4.0}                       # or: events.json
-model: {type: rule_barrier, default_barrier: 300.0}   # or: model.json
-state: {type: random, fractions: {Na: 0.75}, seed: 1}  # or: initial_state.json
-run: {temperature: 298.0, kmc_passes: 1000, random_seed: 1, output_dir: results}
+events: {type: hop, cutoff: 4.0}                            # or: events.json
+model: {type: rule_barrier, default_barrier: 300.0}        # or: model.json
+occupation: {type: random, fractions: {Na: 0.75}, seed: 1}  # or: initial_state.json
+run: {temperature: 573.0, kmc_passes: 200, random_seed: 1, output: nasicon.h5}
 ```
 
 Relative paths are resolved from the folder of the YAML file.
 
 ```python
 simulation = kmcpy.Simulation.from_file("input.yaml")
-tracker = simulation.run()
+results = simulation.run()
 ```
 
-`tracker` contains the final state and sampled transport/property records.
-Flat `Configuration` files (`Configuration.from_file(...)` with `kmcpy.simulator.run`)
-keep working; `kmcpy init --format configuration` writes that format.
+`simulation.to("input.yaml")` writes a simulation built in Python as such a
+file. Input files of kMCpy 0.3 and 0.4 are converted when read (with a
+warning); `kmcpy convert` writes the converted file.
 
 ## Run From The Command Line
 
-Create a commented template input file:
+Create a commented template input file, edit it, and run it:
 
 ```shell
-uv run kmcpy init --output input_template.yaml
+uv run kmcpy init --output input.yaml
+uv run kmcpy run --input input.yaml        # writes run.output, else <name>.h5
 ```
 
-Edit the file paths and runtime fields, then run:
+`run_kmc --input input.yaml` does the same.
 
-```shell
-uv run kmcpy run --input input_template.yaml
-```
-
-The standalone `run_kmc --input input_template.yaml` command is also supported.
-
-The template uses the sectioned format above. `kmcpy run` also accepts flat
-`Configuration` files.
-
-To write concrete starter files instead of a commented template, use:
+To write concrete starter files instead of a commented template:
 
 ```shell
 uv run kmcpy sample all --output-dir kmcpy_sample
 ```
 
-This writes:
-
-- `kmcpy_sample/input.yaml`,
-- `kmcpy_sample/model.json`,
-- `kmcpy_sample/initial_state.json`.
-
-The sample model is a constant-barrier `RuleBarrierModel`. You still need to
-provide a real structure file and event library (or `events: {type: hop, ...}`)
-before running a physical simulation.
-
-See [Command Line Interface](cli.md) for all scaffold and run commands.
-
-## What The Input Must Provide
-
-A kMC run needs:
-
-- a structure containing all possible mobile-ion sites,
-- a `site_mapping` that says which sites are mutable and which species or
-  vacancy states are allowed,
-- an event library,
-- a model file that can assign rates to those events,
-- initial occupations,
-- runtime settings such as temperature, attempt frequency, and number of passes.
-
-The workflow tutorial explains how to prepare each part.
-
-## Inspect Configuration Fields
-
-If you are unsure which fields belong in the input file, ask kMCpy:
-
-```shell
-uv run python -c "from kmcpy.simulator.config import Configuration; Configuration.help_fields()"
-```
-
-The output separates physical system inputs from runtime controls.
+This writes `input.yaml`, `model.json` (a constant-barrier
+`RuleBarrierModel`) and `initial_state.json`. You still need to provide a
+real structure file before running a physical simulation. See
+[Command Line Interface](cli.md) for all commands.
 
 ## Common Problems
 
-### Unknown Field Error
+`Unknown settings [...]` / `Not run settings: ...`
+: A setting is misspelled or from an old version. The first error lists the
+  valid settings; the second names the replacement of an old one (e.g.
+  `mobile_ion_specie -> use mobile_species=`).
 
-If you see `Unknown configuration fields: [...]`, the input file contains a
-misspelled or legacy field. Compare it against:
+`The cell is too small ...` / `... two equally near periodic images ...`
+: The supercell is too small for the cutoff or for the hops; use a larger
+  `make_supercell(...)` shape.
 
-```python
-from kmcpy.simulator.config import Configuration
+`No event can happen: the total rate is 0 Hz`
+: No hop is possible from the occupation, for example no vacancies next to
+  a mobile ion. Check the fractions of `Occupation.random`.
 
-Configuration.help_fields()
-```
-
-### Missing File Error
-
-Relative file paths are resolved from the current working directory. Run from
-the repository root or use absolute paths when debugging.
-
-### No Results Written
-
-Check that the run actually reached production steps and that the output
-directory is writable. Attached custom properties are written separately from
-built-in transport properties.
+Missing files
+: Relative paths in Python are resolved from the working directory; in an
+  input file, from the file's folder.

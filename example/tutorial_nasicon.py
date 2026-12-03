@@ -83,8 +83,8 @@ def main(argv=None):
     output = Path(args.output or f"example/output/{simulation.settings.name}.h5")
     results = simulation.run(output=output)
     print(f"Model: {args.model}")
-    print(f"Tracer diffusivity: {results.tracer_diffusivity:.3e} cm^2/s")
-    print(f"Conductivity:       {results.conductivity:.3f} mS/cm")
+    print(f"Tracer diffusivity: {results.tracer_diffusivity:.3e} +/- {results.tracer_diffusivity_error:.1e} cm^2/s")
+    print(f"Conductivity:       {results.conductivity:.3f} +/- {results.conductivity_error:.3f} mS/cm")
     print(f"Na fraction:        {results.properties['na_fraction'][-1]['value']:.3f}")
     print(f"Results written to: {output.resolve()}")
     return results

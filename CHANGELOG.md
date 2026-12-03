@@ -16,7 +16,8 @@ one HDF5 file during the run. Runs can record their trajectory.
 - `Simulation(..., state=...)` is now `occupation=...`, and the input-file
   section `state:` is now `occupation:`.
 - `Simulation.run()` returns `Results` instead of a `Tracker`:
-  `results.conductivity`, `results.tracer_diffusivity`, ... (last sample),
+  `results.conductivity`, `results.tracer_diffusivity`, ... (with
+  `*_error`; see the transport estimators below),
   `results.series` (every sample, a DataFrame), `results.properties`
   (attached properties), `results.final_occupation` (an `Occupation`, to
   continue a run). `return_current_info()`, `get_property_records()` and
@@ -311,6 +312,9 @@ one HDF5 file during the run. Runs can record their trajectory.
 
 ### Fixes
 
+- An attached property with only `time_interval` (or only `interval`) was
+  also sampled on the run's default schedule (once per pass); it now follows
+  its own schedule only.
 - Reading an occupation from a structure (`Occupation.from_structure`, the
   `occupation:` entry with a structure, `LatticeStructure.get_occ_from_structure`
   and `ActiveSiteOrder.filter_active_structure`) works for relaxed

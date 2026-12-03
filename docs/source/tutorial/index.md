@@ -5,21 +5,25 @@ inputs are prepared before showing how those inputs are loaded into a run.
 
 Every kMCpy simulation needs a small set of inputs:
 
-- a crystal structure containing every possible mobile-ion site,
-- a site mapping that defines mobile-ion and vacancy states,
-- an event library describing allowed hops and event dependencies,
+- a lattice structure: a crystal structure containing every possible
+  mobile-ion site, and a site mapping that defines what each site may hold
+  (for example Na or a vacancy),
+- an event library describing the allowed hops,
 - a rate model,
-- an initial occupation vector,
-- runtime settings,
-- a tracker for output and analysis.
+- an initial occupation,
+- run settings (temperature, number of passes, seed).
+
+A [`Simulation`][kmcpy.simulator.simulation.Simulation] combines them; its run
+returns a [`Results`][kmcpy.simulator.results.Results] with the transport
+properties and their errors.
 
 The common workflow is:
 
 ```text
-structure or CIF
+structure or CIF + site_mapping
       |
       v
-site_mapping and active-site order
+LatticeStructure (make_supercell)
       |
       +--> event library
       |
@@ -33,10 +37,10 @@ site_mapping and active-site order
                  model file
       |
       v
-Configuration + initial occupations
+Simulation (lattice structure, events, model, occupation, settings)
       |
       v
-KMC run -> Tracker -> results and analysis
+run -> Results (HDF5 file) -> analysis
 ```
 
 There are two common model branches:

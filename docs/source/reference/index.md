@@ -10,8 +10,9 @@ module-level documentation. For task-oriented workflows, start with the
 The API reference is generated from the Python source and docstrings, one
 page per module. Start from the [`kmcpy`][kmcpy] package or a subpackage:
 
-- [`kmcpy.simulator`][kmcpy.simulator]: `Simulation`, `KMC`, `Configuration`,
-  `State`, `Tracker`, and rate sums.
+- [`kmcpy.simulator`][kmcpy.simulator]: `Simulation`, `SimulationSettings`,
+  `Results`, `EnsembleResults`, `Trajectory`, transport estimators, and rate
+  sums.
 - [`kmcpy.models`][kmcpy.models]: `RuleBarrierModel`, `LocalClusterExpansion`,
   `LCEBarrierModel`, site-energy models, and fitting.
 - [`kmcpy.structure`][kmcpy.structure]: `LatticeStructure`, `Occupation`, site
@@ -20,13 +21,20 @@ page per module. Start from the [`kmcpy`][kmcpy] package or a subpackage:
 - [`kmcpy.io`][kmcpy.io]: CIF reading, model files, and `NEBEntry`.
 - [`kmcpy.units`][kmcpy.units]: unit conventions.
 
-## Configuration Fields
+## Run Settings
 
-To inspect valid configuration fields from your installed version:
+The run settings, their defaults and units are listed in
+[`SimulationSettings`][kmcpy.simulator.settings.SimulationSettings]. From
+your installed version:
 
 ```shell
-uv run python -c "from kmcpy.simulator.config import Configuration; Configuration.help_fields()"
+uv run python -c "from kmcpy.simulator.settings import SETTING_NAMES, SETTING_UNITS; print(sorted(SETTING_NAMES)); print(SETTING_UNITS)"
 ```
 
-This is often the fastest way to check whether a field belongs to the physical
-system configuration or runtime controls.
+## Input Files
+
+An input file has the sections `lattice_structure`, `events`, `model`,
+`occupation` and `run` (see
+[Prepare Input And Run kMC](../tutorial/run_kmc.md#write-and-run-an-input-file)).
+`kmcpy init` writes a commented template; `kmcpy convert` converts files of
+kMCpy 0.3 and 0.4.

@@ -66,7 +66,7 @@ supercell = lattice.make_supercell((2, 1, 1), in_place=False)
 simulation = kmcpy.Simulation(
     supercell,
     model="model.json",
-    state=Occupation.random(supercell, {"Na": 0.75, "P": 0.5}, seed=1),
+    occupation=Occupation.random(supercell, {"Na": 0.75, "P": 0.5}, seed=1),
     temperature=600.0,
     kmc_passes=1000,
 )
@@ -118,8 +118,8 @@ Before using an LCE in kMC:
 - keep `model.json`: it records the entries, the choices, and the errors of
   the last fit.
 
-The older route through `NEBDataLoader` and fitting files
-(`LocalClusterExpansion.fit(corr_fname=...)`) still works but is deprecated;
-see [NEB fitting details](../howto/neb_fitting.md).
+`NEBDataLoader` and the fitting files of kMCpy 0.3 were removed in 0.4.0;
+[NEB fitting details](../howto/neb_fitting.md#migrating-from-nebdataloader)
+shows how to move to `NEBEntry`.
 
 Next: [Prepare Input And Run kMC](run_kmc.md).
