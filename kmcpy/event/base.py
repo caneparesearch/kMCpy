@@ -10,6 +10,7 @@ reversible hop that ``HopEvents`` generates.
 
 from monty.serialization import dumpfn, loadfn
 import logging
+import numba as nb
 import numpy as np
 from collections.abc import Sequence
 from dataclasses import dataclass
@@ -21,9 +22,6 @@ def index_dtype(size: int) -> type:
 
 logger = logging.getLogger(__name__)
 
-# Upper bound on (event, dependent event) candidate pairs held at once while
-# generating dependencies; bounds the temporary memory (about 40 bytes each).
-DEPENDENCY_PAIRS_PER_BLOCK = 1_000_000
 logging.getLogger('numba').setLevel(logging.WARNING)
 
 
@@ -273,34 +271,16 @@ class EventLibrary:
                 raise ValueError("rate_sites needs one site list per event")
             lengths = np.fromiter((len(sites) for sites in rate_sites), dtype=np.int64, count=n_events)
             uses = np.fromiter((int(site) for sites in rate_sites for site in sites), dtype=np.int64, count=int(lengths.sum()))
-        user = np.repeat(np.arange(n_events, dtype=index_dtype(n_events)), lengths)
-        # Pairs (site, event using it), sorted by site, as a CSR table.
-        # ``user`` already rises, so a stable sort by site keeps it sorted within each site.
-        order = np.argsort(uses, kind="stable")
-        uses, user = uses[order], user[order]
-        del order
         n_sites = int(max(uses.max(initial=-1), mobile.max(initial=-1))) + 1
-        site_offsets = np.concatenate([[0], np.cumsum(np.bincount(uses, minlength=n_sites))]).astype(np.int64)
-        del uses
-        # Row i: every event using one of i's end sites. Built for a block of
-        # rows at a time so the (row, user) pairs never all exist at once.
-        end_sites = mobile.astype(np.int64)
-        starts, counts = site_offsets[end_sites], site_offsets[end_sites + 1] - site_offsets[end_sites]
-        pairs_per_row = counts.sum(axis=1)
-        block = max(1, int(DEPENDENCY_PAIRS_PER_BLOCK // max(int(pairs_per_row.max(initial=1)), 1)))
-        row_counts = np.zeros(n_events, dtype=np.int64)
-        blocks = []
-        for first in range(0, n_events, block):
-            last = min(first + block, n_events)
-            block_starts, block_counts = starts[first:last].ravel(), counts[first:last].ravel()
-            owner = np.repeat(np.repeat(np.arange(last - first, dtype=np.int64), 2), block_counts)
-            positions = np.repeat(block_starts - np.cumsum(block_counts) + block_counts, block_counts)
-            positions += np.arange(len(positions), dtype=np.int64)
-            pairs = np.unique(owner * n_events + user[positions])
-            row_counts[first:last] = np.bincount(pairs // n_events, minlength=last - first)
-            blocks.append((pairs % n_events).astype(index_dtype(n_events)))
-        self._dependencies = np.concatenate(blocks) if blocks else np.empty(0, dtype=index_dtype(n_events))
-        self._dependency_offsets = np.concatenate([[0], np.cumsum(row_counts)]).astype(np.int64)
+        offsets, dependencies = _dependency_rows(
+            np.ascontiguousarray(mobile, dtype=np.int64),
+            np.asarray(uses, dtype=np.int64),
+            np.asarray(lengths, dtype=np.int64),
+            n_sites,
+            np.empty(0, dtype=index_dtype(n_events)),
+        )
+        self._dependencies = dependencies
+        self._dependency_offsets = offsets
         logger.info("Event dependencies generated for %d events", n_events)
 
     def has_event_dependencies(self):
@@ -413,3 +393,54 @@ class EventList(Sequence):
         codes = self.library.hop_codes
         for index, event in self._made.items():
             event.hop_state_codes = tuple(codes[index].tolist())
+
+
+@nb.njit(cache=True)
+def _dependency_rows(end_sites, uses, lengths, n_sites, index_type):
+    """Rows of ``generate_event_dependencies``: for each event, the sorted events using one of its end sites.
+
+    ``uses`` lists the sites each event's rate uses (``lengths[i]`` of them
+    for event ``i``, in event order). Returns ``(offsets, dependencies)``
+    with dependencies of the dtype of ``index_type``.
+    """
+    n_events = len(lengths)
+    # Events using each site, in rising event order (a counting sort).
+    site_offsets = np.zeros(n_sites + 1, dtype=np.int64)
+    for site in uses:
+        site_offsets[site + 1] += 1
+    for site in range(n_sites):
+        site_offsets[site + 1] += site_offsets[site]
+    fill = site_offsets[:-1].copy()
+    users = np.empty(len(uses), dtype=np.int64)
+    position = 0
+    for event in range(n_events):
+        for _ in range(lengths[event]):
+            site = uses[position]
+            users[fill[site]] = event
+            fill[site] += 1
+            position += 1
+    # Each row once without repeats (a stamp per event), then sorted.
+    stamp = np.full(n_events, -1, dtype=np.int64)
+    offsets = np.zeros(n_events + 1, dtype=np.int64)
+    for event in range(n_events):
+        count = 0
+        for end in range(2):
+            site = end_sites[event, end]
+            for k in range(site_offsets[site], site_offsets[site + 1]):
+                if stamp[users[k]] != event:
+                    stamp[users[k]] = event
+                    count += 1
+        offsets[event + 1] = offsets[event] + count
+    dependencies = np.empty(offsets[n_events], dtype=index_type.dtype)
+    stamp[:] = -1
+    for event in range(n_events):
+        row = offsets[event]
+        for end in range(2):
+            site = end_sites[event, end]
+            for k in range(site_offsets[site], site_offsets[site + 1]):
+                if stamp[users[k]] != event:
+                    stamp[users[k]] = event
+                    dependencies[row] = users[k]
+                    row += 1
+        dependencies[offsets[event]:row].sort()
+    return offsets, dependencies

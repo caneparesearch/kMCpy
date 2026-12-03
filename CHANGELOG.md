@@ -502,6 +502,9 @@ run instead of the last sample.
   rates are bit-identical to before. NASICON with an 8 A environment
   (48 sites, too large for the rate table): 4.1 -> 0.41 us per rate, and a
   5x5x5 seeded run 38.7 s -> 6.7 s with the same result.
+- Event dependencies are generated in compiled code (a counting sort of
+  the events by site, then each row once): NASICON 48x48x48 (1.3M events)
+  8.8 -> 1.1 s. The dependencies are unchanged.
 - A result file stores the index arrays of an `EventLibrary` given as
   `events` as compressed datasets (`events/library/`) instead of JSON text
   in `simulation`; `Results.simulation` reads them back as arrays. NASICON
