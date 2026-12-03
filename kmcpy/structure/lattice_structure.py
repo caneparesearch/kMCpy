@@ -7,7 +7,7 @@ import numpy as np
 import logging
 import warnings
 from kmcpy.structure.species import (
-    SiteMapping,
+    AllowedSpecies,
     normalize_species,
     species_equivalent,
     species_label,
@@ -61,7 +61,7 @@ class LatticeStructure:
         self.template_structure = template_structure
         self.supercell_shape = _supercell_shape(supercell_shape)
 
-        mapping = SiteMapping(site_mapping)
+        mapping = AllowedSpecies(site_mapping)
         # Plain {label: [labels]} for every template species; fixed species map to themselves.
         self.site_mapping = site_mapping
 
@@ -135,7 +135,7 @@ class LatticeStructure:
         self.active_site_order = active_site_order
         return self
 
-    def site_index(self, label: str) -> int:
+    def template_site_index(self, label: str) -> int:
         """Template index of the first site with CIF label ``label`` (e.g. ``"Na1"``)."""
         for index, site in enumerate(self.template_structure):
             if site.properties.get("label") == label:
@@ -157,7 +157,7 @@ class LatticeStructure:
     @property
     def mobile_species(self) -> list[str]:
         """Species whose possible states include a vacancy."""
-        return SiteMapping(self.site_mapping).mobile_species()
+        return AllowedSpecies(self.site_mapping).mobile_species()
 
     def active_structure(self) -> Structure:
         """Supercell structure with only the active sites, in active-site order."""

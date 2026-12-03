@@ -2,13 +2,13 @@ from monty.json import MSONable
 from monty.serialization import dumpfn, loadfn
 
 from kmcpy.models.rule_barrier_model import RuleBarrierModel
-from kmcpy.models.parameters import LCEModelParameters
+from kmcpy.models.parameters import LCEParameters
 from kmcpy.models.basis import ChebyshevBasis
-from kmcpy.structure.local_site_order import LocalSiteOrder
+from kmcpy.structure.local_ordering_convention import LocalOrderingConvention
 
 
 def test_core_serializable_objects_are_msonable(tmp_path):
-    parameters = LCEModelParameters(
+    parameters = LCEParameters(
         keci=[1.0],
         empty_cluster=0.0,
         cluster_site_indices=[],
@@ -23,7 +23,7 @@ def test_core_serializable_objects_are_msonable(tmp_path):
         RuleBarrierModel.constant_barrier(250.0),
         parameters,
         ChebyshevBasis(max_states=3),
-        LocalSiteOrder.from_name("kmcpy_default"),
+        LocalOrderingConvention.from_name("kmcpy_default"),
     ]
 
     for index, obj in enumerate(objects):

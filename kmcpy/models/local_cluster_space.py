@@ -33,9 +33,9 @@ from kmcpy.structure.cluster import (
     orbits_by_symmetry,
 )
 from kmcpy.structure.local_lattice_structure import LocalLatticeStructure, symmetry_rotations
-from kmcpy.structure.local_site_order import (
+from kmcpy.structure.local_ordering_convention import (
     EVENT_SITE_ORDER,
-    LocalSiteOrder,
+    LocalOrderingConvention,
     ordered_site_hash,
     ordered_site_signature,
 )
@@ -68,7 +68,7 @@ class LocalClusterSpace:
         self.center_site = None
         self.local_env_structure = None
         self.basis = None
-        self.local_site_order: LocalSiteOrder = LocalSiteOrder.resolve(None)
+        self.local_site_order: LocalOrderingConvention = LocalOrderingConvention.resolve(None)
         self.local_environment_signature: list[dict] | None = None
         self.local_environment_hash: str | None = None
         # Allowed species labels of each local site, in local-site order.
@@ -741,7 +741,7 @@ class LocalClusterSpace:
             state_counts = data.get("basis_site_state_counts") or [2]
             obj.basis = ChebyshevBasis(max_states=max(2, max(state_counts)))
         obj.basis_site_state_counts = data.get("basis_site_state_counts")
-        obj.local_site_order = LocalSiteOrder.resolve(data.get("local_site_order"))
+        obj.local_site_order = LocalOrderingConvention.resolve(data.get("local_site_order"))
 
         if "orbits" in data:
             obj.orbits = [Orbit.from_dict(orbit_data) for orbit_data in data["orbits"]]
@@ -894,7 +894,7 @@ def center_site_index(lattice_structure, center) -> int:
                 return index
         raise ValueError("No site can hold a vacancy; pass center=...")
     if isinstance(center, str):
-        return lattice_structure.site_index(center)
+        return lattice_structure.template_site_index(center)
     return int(center)
 
 

@@ -41,9 +41,9 @@ take. Fixed species, such as `"Cl": "Cl"`, are not enumerated.
 ## Enumerate A Local Environment
 
 ```python
-from kmcpy.structure import LocalEnvironmentEnumerator
+from kmcpy.structure import LocalStructureEnumerator
 
-environments = LocalEnvironmentEnumerator(lattice_model).enumerate(
+environments = LocalStructureEnumerator(lattice_model).enumerate(
     center=0,
     cutoff=2.5,
     variable_species=["Si", "P"],
@@ -92,7 +92,7 @@ from pymatgen.transformations.standard_transformations import (
 
 transformation = OrderDisorderedStructureTransformation(no_oxi_states=True)
 
-environments = LocalEnvironmentEnumerator(lattice_model).enumerate(
+environments = LocalStructureEnumerator(lattice_model).enumerate(
     center=0,
     cutoff=2.5,
     variable_species=["Si", "P"],
@@ -109,14 +109,14 @@ binaries.
 
 ## Build NEB Endpoint Pairs
 
-Use `LocalEnvironmentEnumerator.endpoint_pairs` when you need initial and
+Use `LocalStructureEnumerator.endpoint_pairs` when you need initial and
 final structures for one known hop in a small cell (for a built LCE model,
 `model.endpoint_pairs(cell, ...)` picks the hop for you):
 
 ```python
-from kmcpy.structure import LocalEnvironmentEnumerator
+from kmcpy.structure import LocalStructureEnumerator
 
-endpoint_pairs = LocalEnvironmentEnumerator(lattice_model).endpoint_pairs(
+endpoint_pairs = LocalStructureEnumerator(lattice_model).endpoint_pairs(
     mobile_site_indices=(1, 2),
     cutoff=2.5,
     variable_species=["Na", "X"],

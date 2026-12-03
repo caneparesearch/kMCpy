@@ -35,7 +35,7 @@ def test_eventlib_bundled_format():
     event_lib.add_event(event2)
 
     from pymatgen.core import Lattice, Structure
-    from kmcpy.structure import ActiveSiteOrder
+    from kmcpy.structure.active_site_order import ActiveSiteOrder
 
     index_structure = Structure(
         Lattice.cubic(10.0),

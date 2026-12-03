@@ -11,7 +11,7 @@ from kmcpy.simulator.engine import KMCEngine
 from kmcpy import LCEBarrierModel, NEBEntry
 from kmcpy.models.local_cluster_expansion import LocalClusterExpansion
 from kmcpy.structure.state import SimulationState
-from kmcpy.structure import LocalEnvironmentEnumerator, LocalLatticeStructure, Occupation
+from kmcpy.structure import LocalStructureEnumerator, LocalLatticeStructure, Occupation
 from kmcpy.io.neb import match_neb_entry, neb_correlations
 
 CIF = Path(__file__).parent / "files" / "EntryWithCollCode15546_Na4Zr2Si3O12_573K.cif"
@@ -25,7 +25,7 @@ def lattice():
 
 @pytest.fixture(scope="module")
 def pairs(lattice):
-    return LocalEnvironmentEnumerator(lattice).endpoint_pairs(
+    return LocalStructureEnumerator(lattice).endpoint_pairs(
         mobile_site_indices=(0, 4), center=0, cutoff=4.0, variable_species=["Si", "P"], max_results=12
     )
 
@@ -476,10 +476,10 @@ def test_hop_events_take_a_site(lattice):
 
     supercell = lattice.make_supercell((2, 1, 1), in_place=False)
     assert hop_target_labels(lattice, "Na1", 4.0) == ["Na2"]
-    assert lattice.template_structure[lattice.site_index("Na2")].properties["label"] == "Na2"
+    assert lattice.template_structure[lattice.template_site_index("Na2")].properties["label"] == "Na2"
     # Every way of naming a site by label reports an unknown label the same way.
     for lookup in (
-        lambda: lattice.site_index("Na9"),
+        lambda: lattice.template_site_index("Na9"),
         lambda: hop_target_labels(lattice, "Na9", 4.0),
         lambda: LocalLatticeStructure.from_hop(lattice, ("Na9", "Na2"), 4.0),
         lambda: LCEBarrierModel.build(lattice, site="Na9", cutoff=4.0),

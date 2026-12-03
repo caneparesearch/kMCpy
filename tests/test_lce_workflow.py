@@ -7,8 +7,8 @@ import pytest
 
 import kmcpy
 from kmcpy.models.local_cluster_expansion import LocalClusterExpansion
-from kmcpy.structure.local_environment_enumerator import (
-    LocalEnvironmentEnumerator,
+from kmcpy.structure.local_structure_enumerator import (
+    LocalStructureEnumerator,
 )
 from kmcpy.structure.local_lattice_structure import LocalLatticeStructure
 
@@ -46,6 +46,6 @@ def test_local_environments_build_from_the_lattice(lattice):
     )
 
     options = dict(center=0, cutoff=4.0, variable_species=["Si", "P"], max_results=5)
-    assert len(LocalEnvironmentEnumerator(lattice).enumerate(**options)) == 5
+    assert len(LocalStructureEnumerator(lattice).enumerate(**options)) == 5
     # On a supercell, enumeration uses the supercell's active-site indices.
-    assert LocalEnvironmentEnumerator(supercell).active_site_order.active_site_count == supercell.n_active_sites
+    assert LocalStructureEnumerator(supercell).active_site_order.active_site_count == supercell.n_active_sites

@@ -69,7 +69,7 @@ def species_equivalent(left: Any, right: Any) -> bool:
     return bool(species_tokens(left).intersection(species_tokens(right)))
 
 
-class SiteMapping:
+class AllowedSpecies:
     """Normalized ``site_mapping``: template species -> allowed species.
 
     The allowed species of a template site are its occupation states, in
@@ -81,8 +81,8 @@ class SiteMapping:
     ``external_sites`` of ``ExternalDeltaEModel``.
     """
 
-    def __init__(self, site_mapping: "Mapping[Any, Any] | SiteMapping"):
-        if isinstance(site_mapping, SiteMapping):
+    def __init__(self, site_mapping: "Mapping[Any, Any] | AllowedSpecies"):
+        if isinstance(site_mapping, AllowedSpecies):
             self._entries = site_mapping._entries
             return
         entries = []

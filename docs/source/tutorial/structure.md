@@ -102,7 +102,7 @@ active-site order.
 [`ActiveSiteOrder`][kmcpy.structure.active_site_order.ActiveSiteOrder] is the global active-site
 sequence used by kMC.
 
-[`LocalSiteOrder`][kmcpy.structure.local_site_order.LocalSiteOrder] is the local environment
+[`LocalOrderingConvention`][kmcpy.structure.local_ordering_convention.LocalOrderingConvention] is the local environment
 sequence used by an LCE correlation vector around one event. It does not choose
 the local-environment center; the center is supplied by
 [`LocalLatticeStructure`][kmcpy.structure.local_lattice_structure.LocalLatticeStructure].

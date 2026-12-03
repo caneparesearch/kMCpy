@@ -3,7 +3,7 @@ import pytest
 from pymatgen.core import Structure, Lattice
 from kmcpy.structure.lattice_structure import LatticeStructure
 from kmcpy.structure.local_lattice_structure import LocalLatticeStructure
-from kmcpy.structure.local_site_order import LocalSiteOrder
+from kmcpy.structure.local_ordering_convention import LocalOrderingConvention
 
 @pytest.fixture
 def global_lattice_model_and_env():
@@ -85,10 +85,10 @@ def test_nasicon_publication_order_excludes_center_and_sorts_by_species_then_x()
 
 
 def test_local_site_local_site_order_round_trip():
-    convention = LocalSiteOrder.from_name("nasicon_nat_commun_2022")
+    convention = LocalOrderingConvention.from_name("nasicon_nat_commun_2022")
 
-    restored = LocalSiteOrder.resolve(convention.as_dict())
-    restored_from_name_only = LocalSiteOrder.resolve(
+    restored = LocalOrderingConvention.resolve(convention.as_dict())
+    restored_from_name_only = LocalOrderingConvention.resolve(
         {"name": "nasicon_nat_commun_2022"}
     )
 

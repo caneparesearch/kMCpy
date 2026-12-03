@@ -9,9 +9,9 @@ from kmcpy.structure.cluster import Cluster, ClusterMatcher
 from kmcpy.structure.neighbors import within_cutoff
 from kmcpy.structure.species import species_label
 from kmcpy.structure.sites import PeriodicSiteLocator, nearest_image_vectors
-from kmcpy.structure.local_site_order import (
+from kmcpy.structure.local_ordering_convention import (
     EVENT_SITE_ORDER,
-    LocalSiteOrder,
+    LocalOrderingConvention,
     ordered_site_hash,
     ordered_site_signature,
 )
@@ -97,7 +97,7 @@ class LocalLatticeStructure(LatticeStructure):
             center = primitive_to_active[center]
         working_structure = active_site_order.active_structure()
         working_structure.remove_oxidation_states()
-        order = LocalSiteOrder.resolve(local_site_order)
+        order = LocalOrderingConvention.resolve(local_site_order)
         if exclude_center_site is not None:
             order = order.with_exclude_center_site(exclude_center_site)
 
@@ -140,7 +140,7 @@ class LocalLatticeStructure(LatticeStructure):
         The order matches the historical event-generator behavior:
         species first, then x coordinate.
         """
-        order = LocalSiteOrder.from_name(EVENT_SITE_ORDER)
+        order = LocalOrderingConvention.from_name(EVENT_SITE_ORDER)
         return sorted(neighbor_info, key=lambda x: order._sort_key(x["site"]))
 
     @classmethod
@@ -309,7 +309,7 @@ class LocalLatticeStructure(LatticeStructure):
         """
         start_label, end_label = hop
         template = lattice_structure.template_structure
-        start_site = template[lattice_structure.site_index(start_label)]
+        start_site = template[lattice_structure.template_site_index(start_label)]
         ends = [
             neighbor
             for neighbor in template.get_neighbors(start_site, 2 * cutoff)

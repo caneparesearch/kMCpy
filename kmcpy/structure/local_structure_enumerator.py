@@ -1,6 +1,6 @@
 """Enumerate local site states and NEB endpoints.
 
-``LocalEnvironmentEnumerator`` holds the active-site view of one
+``LocalStructureEnumerator`` holds the active-site view of one
 ``LatticeStructure`` and implements the enumeration steps.
 """
 
@@ -17,7 +17,7 @@ from pymatgen.core import DummySpecies, PeriodicSite, Structure
 
 from kmcpy.structure.lattice_structure import LatticeStructure
 from kmcpy.structure.local_lattice_structure import resolve_center_site
-from kmcpy.structure.local_site_order import LocalSiteOrder
+from kmcpy.structure.local_ordering_convention import LocalOrderingConvention
 from kmcpy.structure.species import (
     is_vacancy_species,
     species_equivalent,
@@ -27,7 +27,7 @@ from kmcpy.structure.species import (
 
 
 @dataclass(frozen=True)
-class LocalEnvironmentEnumeration:
+class EnumeratedLocalStructure:
     """One ordered local environment assignment.
 
     Occupations hold one species index per active site (``local_occupation``:
@@ -124,7 +124,7 @@ def merge_equivalent_endpoint_pairs(pairs: Sequence[NEBEndpointPair]) -> list[NE
     return merged
 
 
-class LocalEnvironmentEnumerator:
+class LocalStructureEnumerator:
     """Enumerate local environments and NEB endpoints for one lattice structure.
 
     All site indices are active-site indices of ``lattice_structure``; the
@@ -150,7 +150,7 @@ class LocalEnvironmentEnumerator:
         return_ranked_list: bool | int = True,
         max_results: int = 10000,
         tol: float | None = None,
-    ) -> list[LocalEnvironmentEnumeration]:
+    ) -> list[EnumeratedLocalStructure]:
         """Enumerate local site assignments around ``center`` within ``cutoff``.
 
         The default path is a deterministic Cartesian product over allowed
@@ -194,7 +194,7 @@ class LocalEnvironmentEnumerator:
             site_index: self._allowed_choices(site_index, variable_species)
             for site_index in variable_sites
         }
-        results: list[LocalEnvironmentEnumeration] = []
+        results: list[EnumeratedLocalStructure] = []
         for choices in product(*(choices_by_site[index] for index in variable_sites)):
             species_by_site = {
                 site_index: species_label(specie)
@@ -225,7 +225,7 @@ class LocalEnvironmentEnumerator:
 
     def endpoint_pair(
         self,
-        local_environment_enumeration: LocalEnvironmentEnumeration | Sequence[int],
+        local_environment_enumeration: EnumeratedLocalStructure | Sequence[int],
         mobile_site_indices: Any | Sequence[int],
     ) -> NEBEndpointPair:
         """Generate ordered initial and final endpoint structures for one hop."""
@@ -316,7 +316,7 @@ class LocalEnvironmentEnumerator:
         """Return ordered active-site indices within ``cutoff`` of ``center``."""
         structure = self.active_lattice_structure.template_structure.copy()
         structure.remove_oxidation_states()
-        order = LocalSiteOrder.resolve(local_site_order)
+        order = LocalOrderingConvention.resolve(local_site_order)
         if exclude_center_site is not None:
             order = order.with_exclude_center_site(exclude_center_site)
 
@@ -415,7 +415,7 @@ class LocalEnvironmentEnumerator:
         return_ranked_list: bool | int,
         max_results: int,
         tol: float | None,
-    ) -> list[LocalEnvironmentEnumeration]:
+    ) -> list[EnumeratedLocalStructure]:
         disordered_structure = self._build_disordered_structure(
             base_occupation, variable_site_indices, variable_species
         )
@@ -492,8 +492,8 @@ class LocalEnvironmentEnumerator:
         variable_site_indices: tuple[int, ...],
         species_by_site: dict[int, str],
         metadata: dict[str, Any],
-    ) -> LocalEnvironmentEnumeration:
-        return LocalEnvironmentEnumeration(
+    ) -> EnumeratedLocalStructure:
+        return EnumeratedLocalStructure(
             structure=self._structure_from_occupation(occupation),
             full_occupation=occupation,
             local_occupation=occupation[list(local_site_indices)],
@@ -571,9 +571,9 @@ class LocalEnvironmentEnumerator:
 
     def _occupation_from(
         self,
-        local_environment_enumeration: LocalEnvironmentEnumeration | Sequence[int],
+        local_environment_enumeration: EnumeratedLocalStructure | Sequence[int],
     ) -> np.ndarray:
-        if isinstance(local_environment_enumeration, LocalEnvironmentEnumeration):
+        if isinstance(local_environment_enumeration, EnumeratedLocalStructure):
             return local_environment_enumeration.full_occupation.copy()
         values = np.asarray(
             self.active_site_order.select_active_values(local_environment_enumeration),

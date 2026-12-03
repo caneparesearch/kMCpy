@@ -1,7 +1,7 @@
 """
 Unit tests for basis functions registry system and generalized Occupation class.
 
-Tests the registry system, built-in basis functions (OccupationBasis, ChebyshevBasis),
+Tests the registry system, built-in basis functions (IndicatorBasis, ChebyshevBasis),
 and the generalized Occupation class that works with any registered basis function.
 """
 
@@ -9,9 +9,9 @@ import pytest
 
 from kmcpy.models.basis import (
     BasisFunction,
-    OccupationBasis,
+    IndicatorBasis,
     ChebyshevBasis,
-    BasisOccupation,
+    EncodedOccupation,
     register_basis,
     get_basis,
     BASIS_REGISTRY
@@ -31,7 +31,7 @@ class TestBasisFunctionRegistry:
         occ_basis = get_basis('occupation')
         cheb_basis = get_basis('chebyshev')
         
-        assert isinstance(occ_basis, OccupationBasis)
+        assert isinstance(occ_basis, IndicatorBasis)
         assert isinstance(cheb_basis, ChebyshevBasis)
     
     def test_get_basis_raises_for_unknown(self):
@@ -91,8 +91,8 @@ class TestBasisFunctionInterface:
     """Test the BasisFunction abstract interface."""
     
     def test_occupation_basis_implements_interface(self):
-        """Test that OccupationBasis properly implements BasisFunction."""
-        basis = OccupationBasis()
+        """Test that IndicatorBasis properly implements BasisFunction."""
+        basis = IndicatorBasis()
         
         # Test all required properties
         assert basis.vacant_value == 0
@@ -130,7 +130,7 @@ class TestBasisFunctionInterface:
         assert basis.flip(0) == 1
         
         # Test convert_to method
-        occ_basis = OccupationBasis()
+        occ_basis = IndicatorBasis()
         assert basis.convert_to(1, occ_basis) == 0   # mismatch/vacant to mismatch
         assert basis.convert_to(0, occ_basis) == 1   # match/occupied to match
 
@@ -141,7 +141,7 @@ class TestGeneralizedOccupation:
     def test_initialization_with_string_basis(self):
         """Test creating Occupation with string basis names."""
         data = [0, 1, 0, 1]
-        occ = BasisOccupation(data, basis='chebyshev')
+        occ = EncodedOccupation(data, basis='chebyshev')
         
         assert occ.basis == 'chebyshev'
         assert isinstance(occ.basis_obj, ChebyshevBasis)
@@ -150,8 +150,8 @@ class TestGeneralizedOccupation:
     def test_initialization_with_basis_instance(self):
         """Test creating Occupation with basis function instances."""
         data = [0, 1, 0, 1]
-        basis_obj = OccupationBasis()
-        occ = BasisOccupation(data, basis=basis_obj)
+        basis_obj = IndicatorBasis()
+        occ = EncodedOccupation(data, basis=basis_obj)
         
         assert occ.basis == 'occupation'
         assert occ.basis_obj is basis_obj
@@ -160,12 +160,12 @@ class TestGeneralizedOccupation:
     def test_invalid_basis_type(self):
         """Test that invalid basis types raise errors."""
         with pytest.raises(ValueError, match="Invalid basis type"):
-            BasisOccupation([1, 0], basis=42)  # Invalid type
+            EncodedOccupation([1, 0], basis=42)  # Invalid type
     
     def test_generalized_basis_conversion(self):
         """Test conversion between any registered basis types."""
         data = [0, 1, 0]
-        cheb_occ = BasisOccupation(data, basis='chebyshev')
+        cheb_occ = EncodedOccupation(data, basis='chebyshev')
         
         # Convert to occupation basis using string
         occ_occ = cheb_occ.to_basis('occupation')
@@ -181,22 +181,22 @@ class TestGeneralizedOccupation:
     def test_factory_methods_with_basis_instances(self):
         """Test factory methods with basis function instances."""
         cheb_basis = ChebyshevBasis()
-        occ_basis = OccupationBasis()
+        occ_basis = IndicatorBasis()
         
         # Test with Chebyshev basis
-        zeros_cheb = BasisOccupation.zeros(3, basis=cheb_basis)
+        zeros_cheb = EncodedOccupation.zeros(3, basis=cheb_basis)
         assert zeros_cheb.basis == 'chebyshev'
         assert zeros_cheb.values == [1, 1, 1]
         
-        ones_cheb = BasisOccupation.ones(3, basis=cheb_basis)
+        ones_cheb = EncodedOccupation.ones(3, basis=cheb_basis)
         assert ones_cheb.values == [0, 0, 0]
         
         # Test with occupation basis
-        zeros_occ = BasisOccupation.zeros(3, basis=occ_basis)
+        zeros_occ = EncodedOccupation.zeros(3, basis=occ_basis)
         assert zeros_occ.basis == 'occupation'
         assert zeros_occ.values == [0, 0, 0]
         
-        ones_occ = BasisOccupation.ones(3, basis=occ_basis)
+        ones_occ = EncodedOccupation.ones(3, basis=occ_basis)
         assert ones_occ.values == [1, 1, 1]
 
 
@@ -248,7 +248,7 @@ class TestCustomBasisWithOccupation:
         
         # Test with float data
         data = [0.0, 0.5, 1.0]
-        occ = BasisOccupation(data, basis='float_test')
+        occ = EncodedOccupation(data, basis='float_test')
         
         assert occ.count_vacant() == 1
         assert occ.count_occupied() == 1
@@ -265,7 +265,7 @@ class TestBasisConversionGeneral:
     def test_same_basis_conversion(self):
         """Test conversion to same basis returns equivalent object."""
         data = [0, 1, 0]
-        occ = BasisOccupation(data, basis='chebyshev')
+        occ = EncodedOccupation(data, basis='chebyshev')
         
         # Convert to same basis
         same_basis = occ.to_basis('chebyshev')
@@ -279,8 +279,8 @@ class TestBasisConversionGeneral:
         cheb_data = [0, 1, 0, 1]
         occ_data = [1, 0, 1, 0]
         
-        cheb_occ = BasisOccupation(cheb_data, basis='chebyshev')
-        occ_occ = BasisOccupation(occ_data, basis='occupation')
+        cheb_occ = EncodedOccupation(cheb_data, basis='chebyshev')
+        occ_occ = EncodedOccupation(occ_data, basis='occupation')
         
         # Convert both ways
         cheb_to_occ = cheb_occ.to_basis('occupation')

@@ -38,7 +38,7 @@ for index, pair in enumerate(pairs):
 kMCpy prepares the ordered endpoints; it does not write VASP inputs or
 interpolate images. You can also build NEB cells yourself: only the local
 environment around the hop is used. For full control over the enumeration,
-use [`LocalEnvironmentEnumerator`][kmcpy.structure.local_environment_enumerator.LocalEnvironmentEnumerator]
+use [`LocalStructureEnumerator`][kmcpy.structure.local_structure_enumerator.LocalStructureEnumerator]
 directly.
 
 For more options, see [Enumerate Local Environments](../howto/local_environment_enumeration.md).

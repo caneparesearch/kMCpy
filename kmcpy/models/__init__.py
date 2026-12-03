@@ -13,9 +13,9 @@ here too.
 from .base import BarrierModel, Model, PropertyModel, RateModel
 from .basis import (
     BasisFunction,
-    BasisOccupation,
+    EncodedOccupation,
     ChebyshevBasis,
-    OccupationBasis,
+    IndicatorBasis,
     get_basis,
     register_basis,
 )
@@ -25,6 +25,7 @@ from .rule_barrier_model import BarrierRule, RuleBarrierModel
 from .external import ExternalSiteMapping
 from .external import ExternalDeltaEModel, ExternalPropertyModel, MappedOccupationChange
 from .lce_barrier_model import LCEBarrierModel
+from .fitting.report import FitReport
 
 __all__ = [
     "Model",
@@ -40,10 +41,11 @@ __all__ = [
     "ExternalDeltaEModel",
     "ExternalSiteMapping",
     "LCEBarrierModel",
+    "FitReport",
     "BasisFunction",
-    "BasisOccupation",
+    "EncodedOccupation",
     "ChebyshevBasis",
-    "OccupationBasis",
+    "IndicatorBasis",
     "get_basis",
     "register_basis",
 ]

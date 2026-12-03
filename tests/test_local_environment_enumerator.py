@@ -8,9 +8,9 @@ from pymatgen.transformations.standard_transformations import (
 from kmcpy.event import HopEvent
 from kmcpy.structure import (
     LatticeStructure,
-    LocalEnvironmentEnumeration,
+    EnumeratedLocalStructure,
     NEBEndpointPair,
-    LocalEnvironmentEnumerator,
+    LocalStructureEnumerator,
 )
 
 
@@ -49,7 +49,7 @@ def _mobile_lattice_model():
 def test_enumerates_local_environments_in_deterministic_order():
     model = _chemical_lattice_model()
 
-    results = LocalEnvironmentEnumerator(model).enumerate(
+    results = LocalStructureEnumerator(model).enumerate(
         center=0,
         cutoff=2.5,
         variable_species=["Si", "P"],
@@ -62,7 +62,7 @@ def test_enumerates_local_environments_in_deterministic_order():
         "1:P|2:Si",
         "1:P|2:P",
     ]
-    assert all(isinstance(result, LocalEnvironmentEnumeration) for result in results)
+    assert all(isinstance(result, EnumeratedLocalStructure) for result in results)
     assert np.array_equal(results[0].full_occupation, [0, 0, 0])
     assert np.array_equal(results[-1].full_occupation, [0, 1, 1])
     assert results[1].local_site_indices == tuple(results[1].local_site_indices)
@@ -72,7 +72,7 @@ def test_enumerates_local_environments_in_deterministic_order():
 def test_enumeration_filters_by_exact_species_counts():
     model = _chemical_lattice_model()
 
-    results = LocalEnvironmentEnumerator(model).enumerate(
+    results = LocalStructureEnumerator(model).enumerate(
         center=0,
         cutoff=2.5,
         variable_species=["Si", "P"],
@@ -86,7 +86,7 @@ def test_enumeration_filters_by_exact_species_counts():
 def test_enumeration_handles_vacancy_sites():
     model = _mobile_lattice_model()
 
-    results = LocalEnvironmentEnumerator(model).enumerate(
+    results = LocalStructureEnumerator(model).enumerate(
         center=0,
         cutoff=2.5,
         variable_species=["Na", "X"],
@@ -113,7 +113,7 @@ def test_enumeration_infers_fixed_sites_from_mapping():
         site_mapping={"Na": ["Na", "X"], "O": "O", "Si": ["Si", "P"]},
     )
 
-    results = LocalEnvironmentEnumerator(model).enumerate(
+    results = LocalStructureEnumerator(model).enumerate(
         center=0,
         cutoff=3.0,
         variable_species=["Si", "P"],
@@ -128,7 +128,7 @@ def test_enumeration_uses_provided_pymatgen_transformation():
     model = _chemical_lattice_model()
     transformation = OrderDisorderedStructureTransformation(no_oxi_states=True)
 
-    results = LocalEnvironmentEnumerator(model).enumerate(
+    results = LocalStructureEnumerator(model).enumerate(
         center=0,
         cutoff=2.5,
         variable_species=["Si", "P"],
@@ -148,7 +148,7 @@ def test_neb_endpoint_pair_uses_mobile_site_indices_and_preserves_atom_order():
     occupation = [0, 0, 1, 0]
     generated_event = HopEvent(mobile_site_indices=(0, 2), local_site_indices=(0, 1, 2))
 
-    pair = LocalEnvironmentEnumerator(model).endpoint_pair(occupation, generated_event)
+    pair = LocalStructureEnumerator(model).endpoint_pair(occupation, generated_event)
 
     assert isinstance(pair, NEBEndpointPair)
     assert pair.mobile_site_indices == (0, 2)
@@ -164,7 +164,7 @@ def test_neb_endpoint_pair_uses_mobile_site_indices_and_preserves_atom_order():
 
 def test_neb_endpoint_pair_accepts_enumeration_and_index_tuple():
     model = _mobile_lattice_model()
-    enumeration = LocalEnvironmentEnumerator(model).enumerate(
+    enumeration = LocalStructureEnumerator(model).enumerate(
         center=0,
         cutoff=2.5,
         variable_species=["Na", "X"],
@@ -172,7 +172,7 @@ def test_neb_endpoint_pair_accepts_enumeration_and_index_tuple():
         species_counts={"Na": 1, "X": 1},
     )[0]
 
-    pair = LocalEnvironmentEnumerator(model).endpoint_pair(enumeration, (1, 2))
+    pair = LocalStructureEnumerator(model).endpoint_pair(enumeration, (1, 2))
 
     assert pair.mobile_site_indices == (1, 2)
     assert pair.initial_occupation[1] == 0
@@ -185,7 +185,7 @@ def test_enumerate_neb_endpoint_pairs_merges_enumeration_and_endpoint_building()
     model = _mobile_lattice_model()
     generated_event = HopEvent(mobile_site_indices=(1, 2), local_site_indices=(0, 1, 2))
 
-    pairs = LocalEnvironmentEnumerator(model).endpoint_pairs(
+    pairs = LocalStructureEnumerator(model).endpoint_pairs(
         mobile_site_indices=generated_event,
         cutoff=2.5,
         variable_species=["Na", "X"],
@@ -210,19 +210,19 @@ def test_neb_endpoint_pair_rejects_invalid_hops():
     occupation = [0, 0, 1, 0]
 
     with pytest.raises(ValueError, match="two distinct"):
-        LocalEnvironmentEnumerator(model).endpoint_pair(occupation, (0, 0))
+        LocalStructureEnumerator(model).endpoint_pair(occupation, (0, 0))
 
     with pytest.raises(IndexError, match="outside the active-site range"):
-        LocalEnvironmentEnumerator(model).endpoint_pair(occupation, (0, 3))
+        LocalStructureEnumerator(model).endpoint_pair(occupation, (0, 3))
 
     chemical_model = _chemical_lattice_model()
     chemical_occupation = [0, 0, 0]
     with pytest.raises(ValueError, match="same first allowed mobile species"):
-        LocalEnvironmentEnumerator(chemical_model).endpoint_pair(chemical_occupation, (0, 1))
+        LocalStructureEnumerator(chemical_model).endpoint_pair(chemical_occupation, (0, 1))
 
 
 def test_enumerations_record_their_local_sites():
-    enumerator = LocalEnvironmentEnumerator(_chemical_lattice_model())
+    enumerator = LocalStructureEnumerator(_chemical_lattice_model())
     results = enumerator.enumerate(
         center=0, cutoff=2.5, variable_species=["Si", "P"], variable_site_indices=[1, 2]
     )
@@ -255,7 +255,7 @@ def test_midpoint_structure_puts_the_hopping_ion_halfway():
 def test_unique_endpoint_pairs_merge_symmetry_equivalent_hops():
     from pymatgen.analysis.structure_matcher import StructureMatcher
 
-    from kmcpy.structure.local_environment_enumerator import EQUIVALENT_PAIR_TOLERANCES
+    from kmcpy.structure.local_structure_enumerator import EQUIVALENT_PAIR_TOLERANCES
 
     pairs = _cubic_li_pairs()
     unique = _cubic_li_pairs(unique=True)
@@ -276,7 +276,7 @@ def test_unique_endpoint_pairs_merge_symmetry_equivalent_hops():
 
 def _square_grid_pair(spectators):
     """A Li hop along a square plaquette's diagonal, with Na spectators."""
-    from kmcpy.structure.local_environment_enumerator import NEBEndpointPair
+    from kmcpy.structure.local_structure_enumerator import NEBEndpointPair
 
     # 4x4 grid of sites, 2 A apart, in an 8 A square cell; one layer.
     lattice = Lattice.tetragonal(8.0, 10.0)
@@ -288,7 +288,7 @@ def _square_grid_pair(spectators):
 
 
 def test_unique_endpoint_pairs_keep_crossing_hops_apart():
-    from kmcpy.structure.local_environment_enumerator import merge_equivalent_endpoint_pairs
+    from kmcpy.structure.local_structure_enumerator import merge_equivalent_endpoint_pairs
 
     # Na at (4, 0) and (6, 4) A; the second pair is the first rotated by 90
     # degrees about the hop midpoint. That rotation maps the hop onto the
@@ -297,7 +297,7 @@ def test_unique_endpoint_pairs_keep_crossing_hops_apart():
     first = _square_grid_pair([[0.5, 0.0, 0.0], [0.75, 0.5, 0.0]])
     rotated = _square_grid_pair([[0.25, 0.5, 0.0], [-0.25, 0.75, 0.0]])
     import atommatch
-    from kmcpy.structure.local_environment_enumerator import EQUIVALENT_PAIR_TOLERANCES
+    from kmcpy.structure.local_structure_enumerator import EQUIVALENT_PAIR_TOLERANCES
 
     midpoints = [
         (s.lattice.matrix, s.frac_coords, [site.specie.Z for site in s])

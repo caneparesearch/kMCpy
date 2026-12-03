@@ -1,11 +1,11 @@
-"""Tests for species normalization and ``SiteMapping``."""
+"""Tests for species normalization and ``AllowedSpecies``."""
 
 import pytest
 from pymatgen.core import DummySpecies, Lattice, Species, Structure
 
 from kmcpy.event.generators import EventGenerator
 from kmcpy.event.hop import HopStateLookup
-from kmcpy.structure import SiteMapping
+from kmcpy.structure import AllowedSpecies
 from kmcpy.structure.active_site_order import ActiveSiteOrder
 from kmcpy.structure.lattice_structure import LatticeStructure
 from kmcpy.structure.species import is_vacancy_species
@@ -33,7 +33,7 @@ def _na_zr_structure():
 
 
 def test_site_mapping_normalizes_entries_and_matches_sites():
-    mapping = SiteMapping({"Na": ["Na", "Va"], "Zr": "Zr"})
+    mapping = AllowedSpecies({"Na": ["Na", "Va"], "Zr": "Zr"})
 
     assert mapping.as_dict() == {
         Species("Na"): [Species("Na"), DummySpecies("X")],
@@ -45,11 +45,11 @@ def test_site_mapping_normalizes_entries_and_matches_sites():
         (Species("Na"), DummySpecies("X")),
         (Species("Zr"),),
     ]
-    assert SiteMapping(mapping).as_dict() == mapping.as_dict()
+    assert AllowedSpecies(mapping).as_dict() == mapping.as_dict()
 
 
 def test_site_mapping_strictness_for_unmapped_sites():
-    mapping = SiteMapping({"Na": ["Na", "X"]})
+    mapping = AllowedSpecies({"Na": ["Na", "X"]})
     structure = _na_zr_structure()
 
     with pytest.raises(ValueError, match="No site_mapping entry"):
@@ -61,7 +61,7 @@ def test_site_mapping_strictness_for_unmapped_sites():
 def test_mobile_species_accepts_every_vacancy_label(vacancy_label):
     site_mapping = {"Na": ["Na", vacancy_label], "Si": ["Si", "P"], "O": "O"}
 
-    assert SiteMapping(site_mapping).mobile_species() == ["Na"]
+    assert AllowedSpecies(site_mapping).mobile_species() == ["Na"]
     # Previously "Va"/"VA" failed with "Could not infer mobile species".
     assert EventGenerator._mobile_species_from_site_mapping(site_mapping) == ["Na"]
 

@@ -11,7 +11,7 @@ from kmcpy.models.local_cluster_expansion import LocalClusterExpansion
 from kmcpy.models.basis import ChebyshevBasis
 from kmcpy.structure.lattice_structure import LatticeStructure
 from kmcpy.structure.local_lattice_structure import LocalLatticeStructure
-from kmcpy.structure import LocalEnvironmentEnumerator
+from kmcpy.structure import LocalStructureEnumerator
 from kmcpy.io.neb import match_neb_entry
 
 
@@ -78,7 +78,7 @@ def test_local_environment_enumeration_allows_more_than_two_species():
         site_mapping={"Na": ["Na", "X"], "Si": ["Si", "P", "Ge"]},
     )
 
-    results = LocalEnvironmentEnumerator(model).enumerate(
+    results = LocalStructureEnumerator(model).enumerate(
         center=0,
         cutoff=2.0,
         variable_species=["Si", "P", "Ge"],

@@ -4,7 +4,7 @@ from pathlib import Path
 import pytest
 
 from kmcpy.models.lce_barrier_model import LCEBarrierModel
-from kmcpy.models.parameters import LCEModelParameters
+from kmcpy.models.parameters import LCEParameters
 from kmcpy.models.rule_barrier_model import RuleBarrierModel
 from kmcpy.models.local_cluster_expansion import LocalClusterExpansion
 from kmcpy.models.external.delta_e import ExternalDeltaEModel
@@ -13,7 +13,7 @@ from kmcpy.models.base import RateModel
 
 def _load_lce_with_latest_fit(lce_file: Path, fit_file: Path) -> LocalClusterExpansion:
     model = LocalClusterExpansion.from_file(str(lce_file))
-    model.set_parameters(LCEModelParameters.from_file(fit_file))
+    model.set_parameters(LCEParameters.from_file(fit_file))
     return model
 
 

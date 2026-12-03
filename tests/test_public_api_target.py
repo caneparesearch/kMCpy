@@ -1,17 +1,13 @@
 """The 0.5 public API (DESIGN.md sections 3, 5 and 6), written down as tests.
 
-Every test here is expected to fail until the matching part of 0.5 is done
-(``xfail(strict=True)``): when one starts passing, pytest reports it, and its
-marker is removed so it guards the API from then on. After 0.5 the stable
-names below change only on purpose.
+The stable names below change only on purpose: a test failing here means a
+public name was added, removed or renamed, which needs a CHANGELOG entry.
 """
 
 import dataclasses
 import importlib
 
 import pytest
-
-target = pytest.mark.xfail(strict=True, reason="0.5 API not implemented yet")
 
 REQUIRED = {
     "kmcpy": [
@@ -48,23 +44,13 @@ SETTINGS_FIELDS = {
 }
 
 
-# Modules whose required names are already exported guard the API now.
-REQUIRED_DONE = {"kmcpy", "kmcpy.event", "kmcpy.structure", "kmcpy.simulator"}
-# Modules whose removed names are all gone.
-REMOVED_DONE = {"kmcpy", "kmcpy.event", "kmcpy.models", "kmcpy.simulator"}
-
-
-def _params(modules, done):
-    return [pytest.param(m, marks=() if m in done else target) for m in sorted(modules)]
-
-
-@pytest.mark.parametrize("module", _params(REQUIRED, REQUIRED_DONE))
+@pytest.mark.parametrize("module", sorted(REQUIRED))
 def test_required_names_are_exported(module):
     exported = set(importlib.import_module(module).__all__)
     assert set(REQUIRED[module]) <= exported, sorted(set(REQUIRED[module]) - exported)
 
 
-@pytest.mark.parametrize("module", _params(REMOVED, REMOVED_DONE))
+@pytest.mark.parametrize("module", sorted(REMOVED))
 def test_removed_names_are_gone(module):
     mod = importlib.import_module(module)
     present = [name for name in REMOVED[module] if hasattr(mod, name) or name in getattr(mod, "__all__", ())]

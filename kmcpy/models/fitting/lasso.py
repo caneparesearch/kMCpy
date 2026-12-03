@@ -1,7 +1,7 @@
 """Lasso fits of local cluster expansion coefficients (ECIs).
 
 ``fit_lce_coefficients`` fits ECIs to target values in memory and returns
-``LCEModelParameters``; ``LocalClusterExpansion.fit_data`` and
+``LCEParameters``; ``LocalClusterExpansion.fit_data`` and
 ``LCEBarrierModel.fit`` use it.
 """
 
@@ -13,7 +13,7 @@ import numpy as np
 from sklearn.linear_model import Lasso
 from sklearn.metrics import root_mean_squared_error
 
-from kmcpy.models.parameters import LCEModelParameters
+from kmcpy.models.parameters import LCEParameters
 
 logger = logging.getLogger(__name__)
 
@@ -128,7 +128,7 @@ def fit_lce_coefficients(
     local_environment_hash=None,
     fit_intercept=True,
     tie_matrix=None,
-) -> tuple[LCEModelParameters, object, object]:
+) -> tuple[LCEParameters, object, object]:
     """Fit ECIs in memory, without reading or writing files.
 
     Args:
@@ -201,7 +201,7 @@ def fit_lce_coefficients(
     now = datetime.now()
     time_stamp = now.timestamp()
     time = now.strftime("%m/%d/%Y, %H:%M:%S")
-    lce_model_params = LCEModelParameters(
+    lce_model_params = LCEParameters(
         keci=keci.tolist(),
         empty_cluster=empty_cluster,
         cluster_site_indices=[],

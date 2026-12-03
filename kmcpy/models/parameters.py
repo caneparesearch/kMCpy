@@ -11,7 +11,7 @@ from monty.serialization import dumpfn, loadfn
 
 
 @dataclass
-class LCEModelParameters(MSONable):
+class LCEParameters(MSONable):
     """Fitted parameters for a ``LocalClusterExpansion`` model."""
 
     keci: list[float]
@@ -27,7 +27,7 @@ class LCEModelParameters(MSONable):
     orbit_fingerprints: list[str] | None = None
     local_environment_hash: str | None = None
     local_site_order: dict | None = None
-    name: str = "LCEModelParameters"
+    name: str = "LCEParameters"
 
     def as_dict(self) -> dict[str, Any]:
         """Return a Monty/pymatgen-style dictionary payload."""
@@ -52,18 +52,18 @@ class LCEModelParameters(MSONable):
         return data
 
     @classmethod
-    def from_dict(cls, data: dict[str, Any]) -> "LCEModelParameters":
+    def from_dict(cls, data: dict[str, Any]) -> "LCEParameters":
         """Create fitted parameters from a dictionary payload.
 
         A fitting-results table from before 0.5 (``fitting_results.json``,
         one record per fit under ``"0"``, ``"1"``, ...) gives its latest fit.
         """
         if not isinstance(data, dict):
-            raise ValueError("LCEModelParameters.from_dict expects a dictionary")
+            raise ValueError("LCEParameters.from_dict expects a dictionary")
         if "keci" not in data:
             records = {int(key): value for key, value in data.items() if str(key).isdigit() and isinstance(value, dict)}
             if not records:
-                raise ValueError("LCEModelParameters payload has no 'keci'")
+                raise ValueError("LCEParameters payload has no 'keci'")
             data = records[max(records)]
         payload = {
             key: value
@@ -87,7 +87,7 @@ class LCEModelParameters(MSONable):
         )
 
     @classmethod
-    def from_file(cls, filename: str | Path) -> "LCEModelParameters":
+    def from_file(cls, filename: str | Path) -> "LCEParameters":
         """Load fitted parameters from JSON/YAML or HDF5."""
         filename = Path(filename)
         if filename.suffix == ".h5":

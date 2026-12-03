@@ -17,7 +17,7 @@ from pymatgen.core import Lattice, Structure
 from kmcpy.event.base import EventLibrary, HopEvent
 from kmcpy.io.cif import load_labeled_structure_from_cif
 from kmcpy.structure.active_site_order import ActiveSiteOrder
-from kmcpy.structure.species import SiteMapping, species_label
+from kmcpy.structure.species import AllowedSpecies, species_label
 from kmcpy.structure.local_lattice_structure import LocalLatticeStructure
 from kmcpy.structure.cluster import Cluster, ClusterMatcher
 
@@ -77,7 +77,7 @@ class EventGenerator:
 
     @staticmethod
     def _mobile_species_from_site_mapping(site_mapping: Dict) -> List[str]:
-        mobile_species = SiteMapping(site_mapping).mobile_species()
+        mobile_species = AllowedSpecies(site_mapping).mobile_species()
         if not mobile_species:
             raise ValueError(
                 "Could not infer mobile species from site_mapping. Include a "
@@ -821,7 +821,7 @@ def hop_target_labels(lattice_structure: LatticeStructure, site: str, cutoff: fl
     hold a vacancy (so a mobile ion can move there).
     """
     structure = lattice_structure.template_structure
-    start = lattice_structure.site_index(site)
+    start = lattice_structure.template_site_index(site)
     targets = {
         structure[neighbor.index].properties.get("label")
         for neighbor in structure.get_neighbors(structure[start], cutoff)

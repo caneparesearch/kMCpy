@@ -487,11 +487,11 @@ class LocalClusterExpansion(PropertyModel):
         Set fitted parameters for this LocalClusterExpansion model.
         
         Args:
-            parameters: LCEModelParameters object or dict containing keci and empty_cluster
+            parameters: LCEParameters object or dict containing keci and empty_cluster
         """
-        from kmcpy.models.parameters import LCEModelParameters
+        from kmcpy.models.parameters import LCEParameters
         
-        if isinstance(parameters, LCEModelParameters):
+        if isinstance(parameters, LCEParameters):
             keci = parameters.keci
             empty_cluster = parameters.empty_cluster
             orbit_fingerprints = getattr(parameters, "orbit_fingerprints", None)
@@ -504,7 +504,7 @@ class LocalClusterExpansion(PropertyModel):
             local_environment_hash = parameters.get("local_environment_hash")
             local_site_order = parameters.get("local_site_order")
         else:
-            raise TypeError("Parameters must be LCEModelParameters object or dict")
+            raise TypeError("Parameters must be LCEParameters object or dict")
 
         self.keci = self._validate_parameter_orbits(
             keci,
@@ -534,9 +534,9 @@ class LocalClusterExpansion(PropertyModel):
         Args:
             filename: Path to the JSON file containing LCE parameters
         """
-        from kmcpy.models.parameters import LCEModelParameters
+        from kmcpy.models.parameters import LCEParameters
         
-        parameters = LCEModelParameters.from_file(filename)
+        parameters = LCEParameters.from_file(filename)
         self.set_parameters(parameters)
 
     

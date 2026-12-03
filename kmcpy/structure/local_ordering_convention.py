@@ -1,6 +1,6 @@
 """Ordering rules for local-environment occupation vectors.
 
-``LocalSiteOrder`` defines only how already selected local sites are ordered and
+``LocalOrderingConvention`` defines only how already selected local sites are ordered and
 whether a real center site is included in the occupation vector. The center
 position itself is chosen by ``LocalLatticeStructure`` or the local-environment
 enumeration helpers.
@@ -34,7 +34,7 @@ EVENT_SITE_ORDER = "nasicon_nat_commun_2022"
 
 
 @dataclass(frozen=True)
-class LocalSiteOrder(MSONable):
+class LocalOrderingConvention(MSONable):
     """Rules that define a local occupation-vector sequence.
 
     This object is deliberately narrow: it does not choose the local-environment
@@ -57,7 +57,7 @@ class LocalSiteOrder(MSONable):
     center_match_tolerance: float = 1e-3
 
     @classmethod
-    def from_name(cls, name: str) -> "LocalSiteOrder":
+    def from_name(cls, name: str) -> "LocalOrderingConvention":
         """Create a built-in local site order by name."""
         order = BUILTIN_LOCAL_SITE_ORDERS.get(name)
         if order is not None:
@@ -73,7 +73,7 @@ class LocalSiteOrder(MSONable):
         )
 
     @classmethod
-    def from_dict(cls, data: dict[str, Any]) -> "LocalSiteOrder":
+    def from_dict(cls, data: dict[str, Any]) -> "LocalOrderingConvention":
         """Create a local site order from serialized metadata."""
         if "name" not in data:
             raise ValueError("Local site order requires a 'name'")
@@ -98,8 +98,8 @@ class LocalSiteOrder(MSONable):
     @classmethod
     def resolve(
         cls,
-        order: str | dict[str, Any] | "LocalSiteOrder" | None,
-    ) -> "LocalSiteOrder":
+        order: str | dict[str, Any] | "LocalOrderingConvention" | None,
+    ) -> "LocalOrderingConvention":
         """Normalize user input into a local site order."""
         if order is None:
             return cls.from_name("kmcpy_default")
@@ -111,14 +111,14 @@ class LocalSiteOrder(MSONable):
             return cls.from_dict(order)
         raise TypeError(
             "local_site_order must be None, a name, a dict, "
-            "or LocalSiteOrder"
+            "or LocalOrderingConvention"
         )
 
     def with_exclude_center_site(
         self, exclude_center_site: bool
-    ) -> "LocalSiteOrder":
+    ) -> "LocalOrderingConvention":
         """Return a copy with an explicit center-site exclusion policy."""
-        return LocalSiteOrder(
+        return LocalOrderingConvention(
             name=self.name,
             sort_keys=self.sort_keys,
             exclude_center_site=exclude_center_site,

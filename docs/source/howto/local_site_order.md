@@ -28,7 +28,7 @@ environment hash.
 
 ## Center Convention
 
-`LocalSiteOrder` does not choose the local-environment center. It only defines
+`LocalOrderingConvention` does not choose the local-environment center. It only defines
 the sequence of sites after the local environment has already been selected.
 
 The center belongs to `LocalLatticeStructure`:

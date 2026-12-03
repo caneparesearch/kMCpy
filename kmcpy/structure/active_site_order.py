@@ -20,7 +20,7 @@ from kmcpy.structure.sites import (
     kmc_supercell_frac_coords, kmc_supercell_sites,
     make_kmc_supercell,
 )
-from kmcpy.structure.species import SiteMapping, species_label
+from kmcpy.structure.species import AllowedSpecies, species_label
 
 
 ACTIVE_SITE_ORDER_FORMAT = "kmcpy.active_site_order.v2"
@@ -92,7 +92,7 @@ class ActiveSiteOrder(MSONable):
     ) -> "ActiveSiteOrder":
         """Build an active-site order from a full template and site mapping."""
         shape = _normalize_supercell_shape(supercell_shape)
-        allowed_species = SiteMapping(site_mapping).allowed_species_by_site(template_structure)
+        allowed_species = AllowedSpecies(site_mapping).allowed_species_by_site(template_structure)
         primitive_active_indices = tuple(index for index, allowed in enumerate(allowed_species) if len(allowed) > 1)
         if not primitive_active_indices:
             raise ValueError("site_mapping does not define any mutable active sites")

@@ -1,7 +1,8 @@
 import pytest
 from pymatgen.core import Lattice, Structure
 
-from kmcpy.structure import ActiveSiteOrder, LatticeStructure
+from kmcpy.structure import LatticeStructure
+from kmcpy.structure.active_site_order import ActiveSiteOrder
 
 
 def _structure():

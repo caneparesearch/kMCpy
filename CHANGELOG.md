@@ -161,7 +161,7 @@ one HDF5 file during the run. Runs can record their trajectory.
   `PartFit`; `LCEBarrierModel.fit` calls it for each part) or to arrays with
   `fit_data`. `kmcpy.models.fitting.lasso` has the Lasso functions
   (`fit_lce_coefficients`, `leave_one_out_rmse`, `select_alpha`). Old
-  `fitting_results.json` files load with `LCEModelParameters.from_file`
+  `fitting_results.json` files load with `LCEParameters.from_file`
   (latest fit).
 - NEB reading moved from `LocalClusterSpace` to `kmcpy.io.neb`:
   `match_neb_entry(space, entry)` and `neb_correlations(space, entries)`
@@ -222,6 +222,18 @@ one HDF5 file during the run. Runs can record their trajectory.
   place as the run goes on. Event-library site and dependency indices are
   `int32` (`int64` beyond 2**31 sites) and hop codes `int8`; offsets stay
   `int64`.
+- Renamed (no aliases): `LocalSiteOrder` -> `LocalOrderingConvention`
+  (module `kmcpy.structure.local_ordering_convention`),
+  `LocalEnvironmentEnumerator` / `LocalEnvironmentEnumeration` ->
+  `LocalStructureEnumerator` / `EnumeratedLocalStructure` (module
+  `kmcpy.structure.local_structure_enumerator`), `OccupationBasis` /
+  `BasisOccupation` -> `IndicatorBasis` / `EncodedOccupation` (basis type
+  `"occupation"` unchanged in files), `SiteMapping` -> `AllowedSpecies`,
+  `LCEModelParameters` -> `LCEParameters`, and
+  `LatticeStructure.site_index(label)` -> `template_site_index(label)` (it
+  returns an index of the template structure). `ActiveSiteOrder` is internal
+  (`kmcpy.structure.active_site_order`, no longer exported from
+  `kmcpy.structure`). `FitReport` is exported from `kmcpy.models`.
 - Generated events are in spatial order: by the cell of the start site,
   then migrating ion and target (`site=` and default events; `hop=` events
   already were). The events and dependencies are the same as before, but

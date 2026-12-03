@@ -18,11 +18,12 @@ import numpy as np
 from kmcpy.event import Event, EventLibrary
 from monty.serialization import dumpfn
 from kmcpy.models.lce_barrier_model import LCEBarrierModel
-from kmcpy.models.parameters import LCEModelParameters
+from kmcpy.models.parameters import LCEParameters
 from kmcpy.models.local_cluster_expansion import LocalClusterExpansion
 from kmcpy.simulator.config import Configuration
 from kmcpy.simulator.kmc import KMC
-from kmcpy.structure import ActiveSiteOrder, LocalSiteOrder
+from kmcpy.structure import LocalOrderingConvention
+from kmcpy.structure.active_site_order import ActiveSiteOrder
 from kmcpy.io.cif import load_labeled_structure_from_cif
 
 
@@ -94,7 +95,7 @@ def _legacy_lce_to_dict(legacy_lce: Any, name: str) -> dict[str, Any]:
         "@class": "LocalClusterExpansion",
         "name": name,
         "cluster_site_indices": _nested_int_lists(cluster_site_indices),
-        "local_site_order": LocalSiteOrder.from_name(
+        "local_site_order": LocalOrderingConvention.from_name(
             "nasicon_nat_commun_2022"
         ).as_dict(),
     }
@@ -325,9 +326,9 @@ def convert_legacy_lce_model(source_repo: Path, output_dir: Path) -> dict[str, P
     site_fit_file = source_repo / "local_cluster_expansion_new" / "fitting_esite.json"
 
     kra_model = LocalClusterExpansion.from_file(str(lce_json))
-    kra_model.set_parameters(LCEModelParameters.from_file(str(kra_fit_file)))
+    kra_model.set_parameters(LCEParameters.from_file(str(kra_fit_file)))
     delta_e_model = LocalClusterExpansion.from_file(str(lce_json))
-    delta_e_model.set_parameters(LCEModelParameters.from_file(str(site_fit_file)))
+    delta_e_model.set_parameters(LCEParameters.from_file(str(site_fit_file)))
 
     model = LCEBarrierModel(
         delta_e_model=delta_e_model,

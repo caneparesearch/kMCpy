@@ -223,18 +223,18 @@ class LCEBarrierModel(BarrierModel):
         site, for a hop-centered model those within the cutoff of either end
         (the cell must then hold the hop environment without repeating a
         site). ``species_counts`` therefore counts the environment only.
-        ``enumerate_options`` go to ``LocalEnvironmentEnumerator.enumerate``,
+        ``enumerate_options`` go to ``LocalStructureEnumerator.enumerate``,
         e.g. ``variable_species=["Si", "P"]``, ``species_counts=...``,
         ``max_results=20``. With ``unique=True`` pairs that are the same NEB
         calculation by symmetry are merged into one, whose
         ``metadata["equivalent_pairs"]`` counts them.
         """
-        from kmcpy.structure.local_environment_enumerator import LocalEnvironmentEnumerator
+        from kmcpy.structure.local_structure_enumerator import LocalStructureEnumerator
 
         if self.environment is None:
             raise ValueError("This model does not record its hop; build it with LCEBarrierModel.build(...)")
         env = self.environment
-        enumerator = LocalEnvironmentEnumerator(lattice_structure)
+        enumerator = LocalStructureEnumerator(lattice_structure)
         if "hop" in env:
             start_label, end_label = env["hop"]
             hop = _hop_active_sites(lattice_structure, start_label, [end_label])
@@ -566,7 +566,7 @@ class PartPayload:
 
 def _hop_active_sites(lattice_structure, center_label: str, target_labels) -> tuple[int, int]:
     """Active indices of the first ``center_label`` site and its nearest site with a ``target_labels`` label."""
-    lattice_structure.site_index(center_label)  # the label exists
+    lattice_structure.template_site_index(center_label)  # the label exists
     active = lattice_structure.active_site_order.active_structure()
     labels = [site.properties.get("label") for site in active]
     if center_label not in labels:
