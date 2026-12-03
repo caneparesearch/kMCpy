@@ -347,6 +347,13 @@ run instead of the last sample.
 
 ### Fixes
 
+- GUI (`start_kmcpy_gui`): `fitLCEmodel` failed at once (it read an option
+  only the other commands have), and `KMCSimulation` ran the KRA LCE file
+  alone as the rate model and ignored the fitting results and the ΔE part;
+  it now builds the `LCEBarrierModel` from the four files and writes
+  `kmc_results.h5` in the work folder. Paths are taken relative to the work
+  folder instead of changing the working directory. The commands are tested
+  without Gooey (`build_parser` / `run_command`).
 - An attached property with only `time_interval` (or only `interval`) was
   also sampled on the run's default schedule (once per pass); it now follows
   its own schedule only.

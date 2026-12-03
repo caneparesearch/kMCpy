@@ -1,6 +1,13 @@
 #!pythonw
+"""Gooey GUI of kMCpy (``start_kmcpy_gui``, needs the ``gui`` extra).
+
+``build_parser`` builds the commands and ``run_command`` runs one, so both
+work without Gooey (tests use them); ``main`` shows the GUI.
+"""
+import argparse
 import ast
-import os
+from pathlib import Path
+
 import numpy as np
 from pymatgen.core import Structure
 
@@ -8,7 +15,7 @@ try:
     from gooey import Gooey, GooeyParser
     HAS_GOOEY = True
 except ImportError:
-    # main() requires Gooey; this no-op decorator only keeps the module importable.
+    # main() requires Gooey; without it the parser is a plain argparse parser.
     HAS_GOOEY = False
 
     def Gooey(*args, **kwargs):
@@ -16,7 +23,16 @@ except ImportError:
             return func
         return decorator
 
+    class GooeyParser(argparse.ArgumentParser):
+        """``argparse`` parser that ignores Gooey's ``widget=`` option."""
+
+        def add_argument(self, *args, widget=None, **kwargs):
+            return super().add_argument(*args, **kwargs)
+
 from kmcpy.simulator.simulation import Simulation
+from kmcpy.structure.lattice_structure import LatticeStructure
+from kmcpy.models.lce_barrier_model import LCEBarrierModel
+from kmcpy.models.parameters import LCEParameters
 from kmcpy.event.generators import EventGenerator
 from kmcpy.io.cif import load_labeled_structure_from_cif
 from kmcpy.models.local_cluster_expansion import LocalClusterExpansion
@@ -71,7 +87,11 @@ def main():
             "Gooey is not installed. To use the GUI, install kmcpy with GUI dependencies:\n"
             "pip install kmcpy[gui]"
         )
-    
+    run_command(build_parser().parse_args())
+
+
+def build_parser() -> argparse.ArgumentParser:
+    """The GUI's commands (a ``GooeyParser``; a plain ``argparse`` parser without Gooey)."""
     settings_msg = "kmcpy version " + kmcpy._version.__version__
     parser = GooeyParser(description=settings_msg)
 
@@ -211,13 +231,21 @@ def main():
     kmc_parser.add_argument("--comp", default=1, type=int)
     kmc_parser.add_argument("equilibration_passes", default=1, type=int)
 
-    args = parser.parse_args()
+    return parser
 
-    # print(vars(args))
-    if args.convert_to_primitive_cell == "yes":
-        args.convert_to_primitive_cell = True
-    else:
-        args.convert_to_primitive_cell = False
+
+def _fitted_lce(model_file: Path, parameters_file: Path, target: str) -> LocalClusterExpansion:
+    """A ``LocalClusterExpansion`` file with the coefficients of a fitting-results file."""
+    model = LocalClusterExpansion.from_file(model_file)
+    model.target = target
+    model.set_parameters(LCEParameters.from_file(parameters_file))
+    return model
+
+
+def run_command(args: argparse.Namespace) -> None:
+    """Run one GUI command from its parsed arguments."""
+    if hasattr(args, "convert_to_primitive_cell"):
+        args.convert_to_primitive_cell = args.convert_to_primitive_cell == "yes"
 
     if args.command == "LocalClusterExpansion":
         args.site_mapping = ast.literal_eval(args.site_mapping)
@@ -261,7 +289,7 @@ def main():
         args.supercell_shape = [int(scale) for scale in args.supercell_shape.split(",")]
 
         # fanme_path
-        args.event_fname = os.path.join(args.events_output_dir, args.event_fname)
+        args.event_fname = str(Path(args.events_output_dir).expanduser() / args.event_fname)
 
         if isinstance(args.find_nearest_if_fail, str):
             args.find_nearest_if_fail = args.find_nearest_if_fail.lower() in {
@@ -292,56 +320,53 @@ def main():
         )
 
     if args.command == "KMCSimulation":
-
-        args.supercell_shape = [int(scale) for scale in args.supercell_shape.split(",")]
-        args.site_mapping = ast.literal_eval(args.site_mapping)
-        os.chdir(args.work_dir)
-        print(vars(args))
-
-        # The KMCSimulation options are the flat kMCpy 0.4 input fields.
-        valid_config_keys = {
-            "structure_file",
-            "supercell_shape",
-            "dimension",
-            "mobile_ion_specie",
-            "mobile_ion_charge",
-            "model_type",
-            "model_file",
-            "event_file",
-            "site_mapping",
-            "convert_to_primitive_cell",
-            "initial_state_file",
-            "initial_occupations",
-            "temperature",
-            "attempt_frequency",
-            "equilibration_passes",
-            "kmc_passes",
-            "random_seed",
-            "name",
-        }
-
-        config_params = {}
-        for key, value in vars(args).items():
-            if key in valid_config_keys and value is not None:
-                config_params[key] = value
-
-        simulation = Simulation.from_dict(config_params)
-        simulation.run(output=simulation.output)
+        work_dir = Path(args.work_dir).expanduser()
+        supercell_shape = [int(scale) for scale in args.supercell_shape.split(",")]
+        lattice = LatticeStructure.from_cif(
+            work_dir / args.structure_file,
+            site_mapping=ast.literal_eval(args.site_mapping),
+            primitive=args.convert_to_primitive_cell,
+        )
+        lattice.make_supercell(supercell_shape)
+        model = LCEBarrierModel(
+            kra_model=_fitted_lce(work_dir / args.model_file, work_dir / args.fitting_results, "kra"),
+            delta_e_model=_fitted_lce(
+                work_dir / args.lce_site_fname, work_dir / args.fitting_results_site, "delta_e"
+            ),
+        )
+        simulation = Simulation(
+            lattice,
+            events=work_dir / args.event_file,
+            model=model,
+            occupation=work_dir / args.initial_state_file,
+            temperature=args.temperature,
+            attempt_frequency=args.attempt_frequency,
+            equilibration_passes=args.equilibration_passes,
+            kmc_passes=args.kmc_passes,
+            random_seed=args.random_seed,
+            mobile_charge=args.mobile_ion_charge,
+            dimension=args.dimension,
+            name="KMCSimulation",
+        )
+        output = work_dir / "kmc_results.h5"
+        results = simulation.run(output=output)
+        print(f"Conductivity: {results.conductivity:.4g} +/- {results.conductivity_error:.2g} mS/cm")
+        print(f"Results written to {output}")
 
     if args.command == "fitLCEmodel":
-
-        os.chdir(args.work_dir)
+        work_dir = Path(args.work_dir).expanduser()
         parameters, y_pred, y_true = LocalClusterExpansion().fit_data(
-            np.loadtxt(args.corr_fname),
-            np.loadtxt(args.ekra_fname),
-            weights=np.loadtxt(args.weight_fname),
+            np.loadtxt(work_dir / args.corr_fname),
+            np.loadtxt(work_dir / args.ekra_fname),
+            weights=np.loadtxt(work_dir / args.weight_fname),
             alpha=args.alpha,
             max_iter=args.max_iter,
         )
-        np.savetxt(args.keci_fname, parameters.keci, fmt="%.8f")
-        parameters.to(args.fit_results_fname)
-        print("fitting", y_pred, y_true)
-
+        np.savetxt(work_dir / args.keci_fname, parameters.keci, fmt="%.8f")
+        parameters.to(work_dir / args.fit_results_fname)
+        print(f"RMSE {parameters.rmse:.2f} meV, LOOCV {parameters.loocv:.2f} meV")
+        print("fitted:", y_pred)
+        print("target:", y_true)
 
 if __name__ == "__main__":
     main()
