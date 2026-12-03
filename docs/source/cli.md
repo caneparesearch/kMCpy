@@ -31,11 +31,26 @@ as comments.
 kmcpy sample all --output-dir kmcpy_sample
 ```
 
-This writes `input.yaml`, `model.json` (a constant-barrier
-[`RuleBarrierModel`][kmcpy.models.rule_barrier_model.RuleBarrierModel],
-`--barrier` in meV, default 300) and `initial_state.json` (`--occupations`).
-They show the file formats; they are not a physical system until
-`lattice_structure.structure` and `events` point to real data.
+This writes a small simulation that runs as it is:
+
+- `structure.cif`: a cubic cell (a = 4 Å) with a Li site at the corner and
+  a fixed Cl at the center;
+- `input.yaml`: a 4x4x4 supercell (64 Li sites), Li hops to the six
+  neighboring Li sites (`events: {type: hop, cutoff: 4.1}`), 100 passes at
+  300 K;
+- `model.json`: a constant-barrier
+  [`RuleBarrierModel`][kmcpy.models.rule_barrier_model.RuleBarrierModel]
+  (`--barrier` in meV, default 300);
+- `initial_state.json`: one state index per Li site, 8 of the 64 vacant
+  (`--occupations` to change it).
+
+```shell
+cd kmcpy_sample
+kmcpy run --input input.yaml      # writes results.h5
+```
+
+It is a toy system, not a physical one: replace the structure, events,
+model and occupation with your own one at a time.
 
 Single files:
 

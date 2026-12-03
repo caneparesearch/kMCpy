@@ -185,8 +185,9 @@ Or generate concrete starter files:
 kmcpy sample all --output-dir kmcpy_sample
 ```
 
-This writes `input.yaml`, `model.json`, and `initial_state.json` using a
-constant-barrier `RuleBarrierModel`.
+This writes a small toy simulation (`input.yaml`, `structure.cif`, a
+constant-barrier `model.json` and `initial_state.json`) that runs as it is:
+`cd kmcpy_sample && kmcpy run --input input.yaml`.
 
 2. Edit the required file paths and simulation settings in `input.yaml`
    or `kmcpy_sample/input.yaml`. The sample input expects your `structure.cif`

@@ -1,4 +1,11 @@
-"""CLI helpers for writing concrete starter input artifacts."""
+"""``kmcpy sample``: write a small simulation that runs as it is.
+
+``kmcpy sample all`` writes ``input.yaml``, ``structure.cif`` (a cubic cell
+with one Li site and a fixed Cl), ``model.json`` (a constant barrier) and
+``initial_state.json`` (a 4x4x4 supercell with 8 of its 64 Li sites
+vacant). ``kmcpy run --input input.yaml`` in that folder runs it. Replace
+the parts one at a time with your own.
+"""
 
 from __future__ import annotations
 
@@ -14,6 +21,36 @@ from kmcpy.models import RuleBarrierModel
 DEFAULT_SAMPLE_CONFIG_FILENAME = "input.yaml"
 DEFAULT_SAMPLE_MODEL_FILENAME = "model.json"
 DEFAULT_SAMPLE_STATE_FILENAME = "initial_state.json"
+DEFAULT_SAMPLE_STRUCTURE_FILENAME = "structure.cif"
+
+# A cubic cell (a = 4 Angstrom) with a Li site at the corner and Cl at the
+# center: each Li site has six Li neighbors 4 Angstrom away.
+SAMPLE_STRUCTURE_CIF = """data_kmcpy_sample
+_symmetry_space_group_name_H-M   'P 1'
+_cell_length_a   4.0
+_cell_length_b   4.0
+_cell_length_c   4.0
+_cell_angle_alpha   90.0
+_cell_angle_beta   90.0
+_cell_angle_gamma   90.0
+_symmetry_Int_Tables_number   1
+loop_
+ _symmetry_equiv_pos_as_xyz
+  'x, y, z'
+loop_
+ _atom_site_label
+ _atom_site_type_symbol
+ _atom_site_fract_x
+ _atom_site_fract_y
+ _atom_site_fract_z
+ _atom_site_occupancy
+  Li1  Li  0.0  0.0  0.0  1.0
+  Cl1  Cl  0.5  0.5  0.5  1.0
+"""
+SAMPLE_SUPERCELL_SHAPE = [4, 4, 4]
+# One state index per Li site of the 4x4x4 supercell: 0 is Li, 1 a vacancy.
+SAMPLE_OCCUPATIONS = tuple(1 if index % 8 == 0 else 0 for index in range(64))
+SAMPLE_EVENTS = {"type": "hop", "cutoff": 4.1}
 
 
 def _prepare_output_path(output: str | Path, force: bool = False) -> Path:
@@ -30,18 +67,22 @@ def _prepare_output_path(output: str | Path, force: bool = False) -> Path:
 def sample_simulation_input(
     model_file: str = DEFAULT_SAMPLE_MODEL_FILENAME,
     initial_state_file: str = DEFAULT_SAMPLE_STATE_FILENAME,
-    event_file: str = "events.json",
-    structure_file: str = "structure.cif",
+    event_file: str | None = None,
+    structure_file: str = DEFAULT_SAMPLE_STRUCTURE_FILENAME,
 ) -> dict:
-    """Return a small simulation input (``Simulation.from_dict`` sections)."""
+    """Return the sample simulation input (``Simulation.from_dict`` sections).
+
+    Events are generated (Li hops to the six neighboring Li sites) unless
+    ``event_file`` names an event file.
+    """
     return {
         "lattice_structure": {
             "structure": structure_file,
             "site_mapping": {"Li": ["Li", "X"]},
-            "supercell_shape": [1, 1, 1],
+            "supercell_shape": list(SAMPLE_SUPERCELL_SHAPE),
             "primitive": False,
         },
-        "events": event_file,
+        "events": event_file if event_file is not None else dict(SAMPLE_EVENTS),
         "model": model_file,
         "occupation": initial_state_file,
         "run": {
@@ -56,13 +97,20 @@ def sample_simulation_input(
     }
 
 
+def write_sample_structure(output: str | Path, force: bool = False) -> Path:
+    """Write the sample structure (``SAMPLE_STRUCTURE_CIF``)."""
+    output_path = _prepare_output_path(output, force=force)
+    output_path.write_text(SAMPLE_STRUCTURE_CIF)
+    return output_path
+
+
 def write_sample_config(
     output: str | Path,
     force: bool = False,
     model_file: str = DEFAULT_SAMPLE_MODEL_FILENAME,
     initial_state_file: str = DEFAULT_SAMPLE_STATE_FILENAME,
-    event_file: str = "events.json",
-    structure_file: str = "structure.cif",
+    event_file: str | None = None,
+    structure_file: str = DEFAULT_SAMPLE_STRUCTURE_FILENAME,
 ) -> Path:
     """Write a sample input file for ``Simulation.from_file``/``kmcpy run`` (YAML or JSON by suffix)."""
     output_path = _prepare_output_path(output, force=force)
@@ -93,7 +141,7 @@ def write_sample_model(
 
 def write_sample_state(
     output: str | Path,
-    occupations: Sequence[int] = (0, 1),
+    occupations: Sequence[int] = SAMPLE_OCCUPATIONS,
     force: bool = False,
 ) -> Path:
     """Write an initial-state JSON file: ``{"occupation": [...]}``, one species index per active site."""
@@ -106,12 +154,13 @@ def write_sample_set(
     output_dir: str | Path,
     force: bool = False,
     barrier: float = 300.0,
-    occupations: Sequence[int] = (0, 1),
+    occupations: Sequence[int] = SAMPLE_OCCUPATIONS,
 ) -> dict[str, Path]:
-    """Write a small config/model/state starter set into ``output_dir``."""
+    """Write the sample input, structure, model and state into ``output_dir`` (runs with ``kmcpy run``)."""
     root = Path(output_dir).expanduser()
     paths = {
         "config": root / DEFAULT_SAMPLE_CONFIG_FILENAME,
+        "structure": root / DEFAULT_SAMPLE_STRUCTURE_FILENAME,
         "model": root / DEFAULT_SAMPLE_MODEL_FILENAME,
         "state": root / DEFAULT_SAMPLE_STATE_FILENAME,
     }
@@ -124,6 +173,7 @@ def write_sample_set(
         )
 
     root.mkdir(parents=True, exist_ok=True)
+    write_sample_structure(paths["structure"], force=force)
     write_sample_model(paths["model"], force=force, barrier=barrier)
     write_sample_state(paths["state"], occupations=occupations, force=force)
     # Relative names: the input resolves them from its own folder.
@@ -132,6 +182,7 @@ def write_sample_set(
         force=force,
         model_file=paths["model"].name,
         initial_state_file=paths["state"].name,
+        structure_file=paths["structure"].name,
     )
     return paths
 
@@ -149,6 +200,10 @@ def _occupations_argument(values: Sequence[str]) -> list[int]:
     if not occupations:
         raise argparse.ArgumentTypeError("at least one occupation value is required")
     return occupations
+
+
+def _sample_occupations(values: Sequence[str] | None) -> Sequence[int]:
+    return SAMPLE_OCCUPATIONS if values is None else _occupations_argument(values)
 
 
 def configure_parser(parser: argparse.ArgumentParser) -> argparse.ArgumentParser:
@@ -193,13 +248,13 @@ def configure_parser(parser: argparse.ArgumentParser) -> argparse.ArgumentParser
     )
     config_parser.add_argument(
         "--event-file",
-        default="events.json",
-        help="Event library path written into the sample config (default: events.json).",
+        default=None,
+        help="Event file written into the sample config (default: generated Li hops).",
     )
     config_parser.add_argument(
         "--structure-file",
-        default="structure.cif",
-        help="Structure path written into the sample config (default: structure.cif).",
+        default=DEFAULT_SAMPLE_STRUCTURE_FILENAME,
+        help=f"Structure path written into the sample config (default: {DEFAULT_SAMPLE_STRUCTURE_FILENAME}).",
     )
 
     model_parser = subparsers.add_parser(
@@ -258,17 +313,18 @@ def configure_parser(parser: argparse.ArgumentParser) -> argparse.ArgumentParser
     state_parser.add_argument(
         "--occupations",
         nargs="+",
-        default=["0", "1"],
-        help="Active-site occupations, separated by spaces or commas.",
+        default=None,
+        help="Active-site occupations (state indices), separated by spaces or commas "
+        "(default: the 64 Li sites of the sample, 8 of them vacant).",
     )
 
     all_parser = subparsers.add_parser(
         "all",
-        help="Write input.yaml, model.json, and initial_state.json.",
+        help="Write input.yaml, structure.cif, model.json, and initial_state.json.",
     )
     all_parser.description = (
-        "Write a linked starter set containing input.yaml, model.json, "
-        "and initial_state.json."
+        "Write a small simulation that runs as it is: input.yaml, structure.cif, "
+        "model.json, and initial_state.json. Then: kmcpy run --input input.yaml"
     )
     all_parser.epilog = (
         "Examples:\n"
@@ -297,8 +353,9 @@ def configure_parser(parser: argparse.ArgumentParser) -> argparse.ArgumentParser
     all_parser.add_argument(
         "--occupations",
         nargs="+",
-        default=["0", "1"],
-        help="Active-site occupations, separated by spaces or commas.",
+        default=None,
+        help="Active-site occupations (state indices), separated by spaces or commas "
+        "(default: the 64 Li sites of the sample, 8 of them vacant).",
     )
     return parser
 
@@ -333,7 +390,7 @@ def run_sample_command(args: argparse.Namespace):
     if args.sample_command == "state":
         return write_sample_state(
             args.output,
-            occupations=_occupations_argument(args.occupations),
+            occupations=_sample_occupations(args.occupations),
             force=args.force,
         )
     if args.sample_command == "all":
@@ -341,7 +398,7 @@ def run_sample_command(args: argparse.Namespace):
             args.output_dir,
             force=args.force,
             barrier=args.barrier,
-            occupations=_occupations_argument(args.occupations),
+            occupations=_sample_occupations(args.occupations),
         )
     raise ValueError(f"Unknown sample command: {args.sample_command}")
 

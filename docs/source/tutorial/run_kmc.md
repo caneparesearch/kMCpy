@@ -222,7 +222,7 @@ kmcpy run --input input.yaml
 ```
 
 `kmcpy init --output input.yaml` writes a commented template, and
-`kmcpy sample all` concrete starter files; see
+`kmcpy sample all` a small toy simulation that runs as it is; see
 [Command Line Interface](../cli.md). Input files of kMCpy 0.3 and 0.4 are
 converted when read (with a warning); `kmcpy convert` writes the converted
 file.

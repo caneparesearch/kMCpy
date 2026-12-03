@@ -104,10 +104,11 @@ To write concrete starter files instead of a commented template:
 uv run kmcpy sample all --output-dir kmcpy_sample
 ```
 
-This writes `input.yaml`, `model.json` (a constant-barrier
-`RuleBarrierModel`) and `initial_state.json`. You still need to provide a
-real structure file before running a physical simulation. See
-[Command Line Interface](cli.md) for all commands.
+This writes a small toy simulation (`input.yaml`, `structure.cif`, a
+constant-barrier `model.json` and `initial_state.json`) that runs as it is
+with `cd kmcpy_sample && uv run kmcpy run --input input.yaml`. Replace its
+parts with your own. See [Command Line Interface](cli.md) for all
+commands.
 
 ## Common Problems
 

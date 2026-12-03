@@ -328,6 +328,12 @@ run instead of the last sample.
 
 ### New features
 
+- `kmcpy sample all` writes a simulation that runs as it is: it adds
+  `structure.cif` (a cubic cell with one Li site and a fixed Cl), the input
+  generates the Li hops (`events: {type: hop, cutoff: 4.1}`) in a 4x4x4
+  supercell, and `initial_state.json` has one state per Li site (8 of 64
+  vacant). Before, the input named a structure and an event file that were
+  not written.
 - Error bars for transport. Every transport attribute of `Results` has an
   `<name>_error` (one standard error), and `Results.transport(estimator)`
   returns a `TransportEstimate` with all five values and errors. Estimators:

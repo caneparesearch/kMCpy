@@ -57,7 +57,7 @@ def test_write_sample_state_creates_loadable_state(tmp_path: Path):
 def test_write_sample_set_creates_linked_artifacts(tmp_path: Path):
     paths = write_sample_set(tmp_path / "sample", barrier=250.0, occupations=[0, 1])
 
-    assert set(paths) == {"config", "model", "state"}
+    assert set(paths) == {"config", "structure", "model", "state"}
     assert all(path.exists() for path in paths.values())
 
     data = load_raw_data(paths["config"])
@@ -95,6 +95,7 @@ def test_sample_commands_from_top_level_cli(tmp_path: Path):
     assert (sample_dir / "input.yaml").exists()
     assert (sample_dir / "model.json").exists()
     assert (sample_dir / "initial_state.json").exists()
+    assert (sample_dir / "structure.cif").exists()
 
 
 @pytest.mark.unit
@@ -104,7 +105,8 @@ def test_sample_all_help_includes_units_and_overwrite_text(capsys):
 
     assert exc_info.value.code == 0
     output = capsys.readouterr().out
-    assert "input.yaml, model.json, and initial_state.json" in output
+    assert "input.yaml, structure.cif, model.json, and initial_state.json" in output
+    assert "kmcpy run --input input.yaml" in output
     assert "Constant migration barrier in meV" in output
     assert "Overwrite existing sample files" in output
     assert "kmcpy sample all --output-dir kmcpy_sample" in output
@@ -119,3 +121,16 @@ def test_sample_writers_do_not_overwrite_without_force(tmp_path: Path):
         write_sample_model(model_file)
 
     write_sample_model(model_file, force=True)
+
+
+@pytest.mark.integration
+def test_sample_all_runs_as_it_is(tmp_path: Path, monkeypatch):
+    import kmcpy
+
+    assert kmcpy_main(["sample", "all", "--output-dir", str(tmp_path / "sample")]) == 0
+    monkeypatch.chdir(tmp_path / "sample")
+    assert kmcpy_main(["run", "--input", "input.yaml"]) == 0
+    results = kmcpy.Results.from_file(tmp_path / "sample" / "results.h5")
+    assert results.final_step > 0 and results.conductivity > 0
+    simulation = kmcpy.Simulation.from_file(tmp_path / "sample" / "input.yaml")
+    assert len(simulation.lattice_structure.active_site_order.active_to_original) == 64
