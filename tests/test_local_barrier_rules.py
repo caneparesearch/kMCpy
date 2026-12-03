@@ -310,6 +310,11 @@ COMPILED_RULE_MODELS = {
         ],
         default_barrier=350.0,
     ),
+    "mobile count (one rule matches every allowed hop)": lambda: RuleBarrierModel(
+        rules=[{"species": "Na", "sites": "mobile", "count": 2, "barrier": 500.0},
+               {"species": "Na", "sites": "mobile", "count": 1, "barrier": 280.0}],
+        default_barrier=350.0,
+    ),
     "constant rule ends the list": lambda: RuleBarrierModel(
         rules=[{"species": "P", "min_count": 2, "barrier": 380.0}, {"type": "constant", "barrier": 310.0},
                {"species": "Na", "min_count": 0, "barrier": 1.0}],
@@ -385,6 +390,60 @@ def test_compiled_rule_steps_match_python_steps(rule_lattice, name, monkeypatch)
     assert compiled_results.final_time == python_results.final_time
     np.testing.assert_array_equal(compiled_results.final_displacement, python_results.final_displacement)
     assert compiled_results.final_occupation == python_results.final_occupation
+
+
+USES_LOCAL_SITES = {
+    "constant": False,
+    "count local": True,
+    "count all and mobile": True,
+    "mobile count (one rule matches every allowed hop)": False,
+    "constant rule ends the list": True,
+}
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("name", list(COMPILED_RULE_MODELS))
+def test_rules_that_read_only_end_sites_leave_local_sites_out_of_the_dependencies(rule_lattice, name, monkeypatch):
+    from kmcpy.simulator.engine import KMCEngine
+
+    lattice, events = rule_lattice
+    model = COMPILED_RULE_MODELS[name]()
+    assert model.uses_local_sites is USES_LOCAL_SITES[name]
+
+    def run():
+        simulation = kmcpy.Simulation(
+            lattice, events=events, model=COMPILED_RULE_MODELS[name](),
+            occupation=Occupation.random(lattice, {"Na": 0.7, "P": 0.4}, seed=3),
+            temperature=600.0, attempt_frequency=1e13, equilibration_passes=1, kmc_passes=4, random_seed=5,
+        )
+        engine = KMCEngine(simulation)
+        return engine, engine.run()
+
+    engine, results = run()
+    library = engine.event_lib
+    offsets, dependencies = library.dependency_arrays()
+    mobile = library.mobile_site_indices
+    if not USES_LOCAL_SITES[name]:
+        # Exactly the events sharing an end site.
+        for event in range(0, len(library), 7):
+            sharing = np.flatnonzero(np.isin(mobile, mobile[event]).any(axis=1))
+            np.testing.assert_array_equal(dependencies[offsets[event]:offsets[event + 1]], sharing)
+    # The same run as with the local sites in the dependencies.
+    monkeypatch.setattr(RuleBarrierModel, "uses_local_sites", property(lambda self: True))
+    wide_engine, wide = run()
+    assert len(wide_engine.event_lib.dependency_arrays()[1]) >= len(dependencies)
+    assert results.final_step == wide.final_step and results.final_time == wide.final_time
+    np.testing.assert_array_equal(results.final_displacement, wide.final_displacement)
+    assert results.final_occupation == wide.final_occupation
+
+
+@pytest.mark.unit
+def test_rule_subclasses_keep_the_local_sites():
+    class OwnRules(RuleBarrierModel):
+        pass
+
+    assert RuleBarrierModel.constant_barrier(300.0).uses_local_sites is False
+    assert OwnRules.constant_barrier(300.0).uses_local_sites is True
 
 
 @pytest.mark.unit

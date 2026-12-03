@@ -107,6 +107,16 @@ class Model(MSONable, ABC):
         """
         return None
 
+    @property
+    def uses_local_sites(self) -> bool:
+        """Whether an event's value reads the occupations of its local sites.
+
+        ``False`` means it depends only on the event's two end sites (and
+        ``extra_sites``, if any), so the simulator leaves the local sites out
+        of the event dependencies: fewer rates to update after each step.
+        """
+        return True
+
     def initialize_state(self, *, state, event_library=None, settings=None) -> None:
         """Build model-side caches from the starting state, once per run.
 

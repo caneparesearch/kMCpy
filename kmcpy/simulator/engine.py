@@ -79,8 +79,11 @@ class KMCEngine:
         self.model.initialize_state(state=self.state, event_library=self.event_lib, settings=settings)
 
         # Events whose rates change after each event: those using its end
-        # sites (plus any sites the model's rates use beyond the events' own).
-        self.event_lib.generate_event_dependencies(self.model.extra_sites(self.event_lib))
+        # sites (plus any sites the model's rates use beyond the events' own;
+        # local sites only if the model reads them).
+        self.event_lib.generate_event_dependencies(
+            self.model.extra_sites(self.event_lib), local_sites=self.model.uses_local_sites
+        )
         self._dependency_offsets, self._dependencies = self.event_lib.dependency_arrays()
 
         # Rates of all events, through the same batched call that refreshes

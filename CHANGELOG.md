@@ -597,6 +597,13 @@ run instead of the last sample.
   indices), and `RuleBarrierModel` compiled rates look up one precomputed
   rate per rule instead of evaluating the Arrhenius factor for every event
   (about 10% fewer instructions per step). Seeded results are unchanged.
+- Models can declare that their rates read only the two end sites of an
+  event (`Model.uses_local_sites`, `True` by default); the event
+  dependencies then leave out the local sites. `RuleBarrierModel` does
+  this when it has only constant rules and count rules over `"mobile"`
+  sites: for NASICON Na1-Na2 hops, 7 dependent events per event instead
+  of 17, and a constant-barrier step on 48x48x48 takes 1.0 instead of
+  1.2 us. Seeded results are unchanged.
 
 ### Internal
 

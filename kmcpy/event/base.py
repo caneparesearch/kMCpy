@@ -244,20 +244,25 @@ class EventLibrary:
     def __str__(self):
         return f"EventLibrary with {len(self)} events"
 
-    def generate_event_dependencies(self, rate_sites=None):
+    def generate_event_dependencies(self, rate_sites=None, *, local_sites: bool = True):
         """Find, for each event, the events whose rates change when it happens.
 
         An event changes the occupation of its own end sites, so event ``j``
         depends on event ``i`` if ``j``'s rate uses one of ``i``'s end sites.
-        By default an event's rate uses its end sites and local sites;
-        ``rate_sites`` (one site list per event) widens that, e.g. for a
-        site-energy model whose interactions reach beyond the local
-        environment. The result (each row sorted, including the event itself)
-        is read with ``dependency_arrays()`` or ``get_dependent_events``.
+        By default an event's rate uses its end sites and local sites
+        (only its end sites with ``local_sites=False``, for models whose
+        rates do not read the local sites); ``rate_sites`` (one site list
+        per event) replaces that, e.g. for a site-energy model whose
+        interactions reach beyond the local environment. The result (each
+        row sorted, including the event itself) is read with
+        ``dependency_arrays()`` or ``get_dependent_events``.
         """
         n_events = len(self)
         mobile = self.mobile_site_indices
-        if rate_sites is None:
+        if rate_sites is None and not local_sites:
+            lengths = np.full(n_events, 2, dtype=np.int64)
+            uses = mobile.ravel()
+        elif rate_sites is None:
             lengths = 2 + np.diff(self.local_offsets)
             uses = np.empty(int(lengths.sum()), dtype=mobile.dtype)
             starts = np.concatenate([[0], np.cumsum(lengths)[:-1]])

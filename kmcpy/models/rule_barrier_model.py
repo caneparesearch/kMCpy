@@ -618,6 +618,23 @@ class RuleBarrierModel(BarrierModel):
         self._geometry_cache: dict[tuple, list] = {}
         self._species_tables: dict[int, Any] = {}
 
+    @property
+    def uses_local_sites(self) -> bool:
+        """Whether any rule reads local sites (exact rules, count rules over ``"local"``/``"all"``).
+
+        Constant rules and count rules over ``"mobile"`` sites read only the
+        end sites. Subclasses may compute barriers differently, so they keep
+        the local sites (see ``Model.uses_local_sites``).
+        """
+        if type(self) is not RuleBarrierModel:
+            return True
+        for item in self._plan:
+            if isinstance(item, _ExactTable) or (item.type == "count" and item.sites != "mobile"):
+                return True
+            if item.type == "constant":
+                return False  # later rules are never reached
+        return False
+
     def initialize_state(self, *, state, event_library=None, settings=None) -> None:
         """Prepare the rates of ``event_library``.
 
