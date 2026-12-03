@@ -31,7 +31,10 @@ EVENTS = dict(cutoffs={("Na+", "Na+"): 4.0, ("Na+", "Si4+"): 4.0}, site="Na1")
 
 # Quantities whose definition is planned to change in 0.5 (D21, D22) are kept
 # apart, so the rest stays a strict guard when they are regenerated.
-SERIES = ("time", "msd", "jump_diffusivity", "tracer_diffusivity", "conductivity")
+SERIES = (
+    "time", "msd", "jump_diffusivity", "tracer_diffusivity", "conductivity",
+    "total_displacement_x", "total_displacement_y", "total_displacement_z",
+)
 SERIES_TO_REDEFINE = ("havens_ratio", "correlation_factor")
 
 # name -> (model, rate_sum, compiled steps)
@@ -89,6 +92,8 @@ def _run_case(lattice, model_name, rate_sum, compiled, output_dir, monkeypatch):
     }
     for name in SERIES + SERIES_TO_REDEFINE:
         data[f"series_{name}"] = np.array(results.series[name], dtype=np.float64)
+    for name, values in results.blocks.items():
+        data[f"block_{name}"] = values.to_numpy(dtype=np.float64)
     return data
 
 

@@ -181,7 +181,8 @@ def test_registered_models_load_by_type(tmp_path):
 def test_examples_run(tmp_path):
     minimal = runpy.run_path(str(EXAMPLES / "minimal_example.py"))
     results = minimal["main"](output=tmp_path / "minimal.h5", kmc_passes=100)
-    assert np.isclose(results.conductivity, 2.4876575321861742)
+    assert np.isclose(results.conductivity, 1.149209274556606)  # blocks estimate
+    assert np.isclose(results.transport("start").conductivity, 2.4876575321861742)
     assert kmcpy.Results.from_file(tmp_path / "minimal.h5").series.equals(results.series)
 
     tutorial = runpy.run_path(str(EXAMPLES / "tutorial_nasicon.py"))
@@ -353,7 +354,8 @@ def test_example_notebook_runs(tmp_path, monkeypatch):
     )
     namespace = {}
     exec(compile(code.replace("plt.show()", "plt.close('all')"), "NASICON.ipynb", "exec"), namespace)
-    assert np.isclose(namespace["results"].conductivity, 2.4876575321861742)
+    assert np.isclose(namespace["results"].conductivity, 1.149209274556606)
+    assert np.isclose(namespace["results"].transport("start").conductivity, 2.4876575321861742)
 
     # The YAML cell describes the constant-barrier run from the notebook.
     yaml = re.search(r"```yaml\n(.*?)```", "".join(notebook["cells"][-1]["source"]), re.S).group(1)
@@ -408,6 +410,6 @@ def test_correlation_factor_weights_each_hop_by_its_own_length():
     tracker = engine._active_tracker
     lengths_sq = tracker.squared_hop_sum[tracker.hop_counter > 0] / tracker.hop_counter[tracker.hop_counter > 0]
     assert np.all((lengths_sq >= 9.0 - 1e-9) & (lengths_sq <= 16.0 + 1e-9))
-    assert results.correlation_factor == pytest.approx(
+    assert results.transport("start").correlation_factor == pytest.approx(
         np.sum(results.final_displacement**2) / np.sum(tracker.squared_hop_sum)
     )

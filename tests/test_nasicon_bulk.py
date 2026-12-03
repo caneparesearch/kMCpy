@@ -216,9 +216,11 @@ class TestNASICONbulk(unittest.TestCase):
             name="NASICON_Test",
         ).run()
 
-        last = [
-            getattr(results, name)
-            for name in ("time", "msd", "jump_diffusivity", "tracer_diffusivity",
+        # The published values are measured from the start of the run.
+        start = results.transport("start")
+        last = [results.time, results.msd] + [
+            getattr(start, name)
+            for name in ("jump_diffusivity", "tracer_diffusivity",
                          "conductivity", "havens_ratio", "correlation_factor")
         ]
         expected = (

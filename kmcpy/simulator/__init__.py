@@ -2,12 +2,15 @@
 
 ``Simulation`` describes a run (a lattice structure, its events, model and
 initial occupation, and ``SimulationSettings``); ``Simulation.run`` returns
-the ``Results`` (with a ``Trajectory`` when one was recorded).
+the ``Results`` (with a ``Trajectory`` when one was recorded);
+``Results.transport()`` gives the transport coefficients with errors as a
+``TransportEstimate``.
 ``SimulationState`` holds the occupation, time and step count while a
 simulation runs.
 """
 
 from kmcpy.simulator.settings import SimulationSettings
+from kmcpy.simulator.transport import TransportEstimate, TransportSystem
 from kmcpy.structure.state import SimulationState
 
 __all__ = [
@@ -16,6 +19,8 @@ __all__ = [
     "Results",
     "Trajectory",
     "SimulationState",
+    "TransportEstimate",
+    "TransportSystem",
 ]
 
 

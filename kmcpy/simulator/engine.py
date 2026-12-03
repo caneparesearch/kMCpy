@@ -232,6 +232,8 @@ class KMCEngine:
                 record_events=settings.trajectory_events,
                 writer=writer,
                 write_interval=settings.write_interval,
+                kmc_passes=settings.kmc_passes,
+                n_blocks=settings.n_blocks,
             )
             self._active_tracker = tracker
             for current_pass in range(settings.kmc_passes):

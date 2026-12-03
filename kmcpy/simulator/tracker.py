@@ -38,6 +38,7 @@ from kmcpy.simulator.results import (
     _ArraySource,
     read_series_and_properties,
 )
+from kmcpy.simulator.transport import BLOCK_FIELDS, TransportSystem
 from kmcpy.event import event_direction
 from kmcpy.event.hop import INVALID_STATE
 from kmcpy.structure.sites import nearest_image_vectors
@@ -107,6 +108,8 @@ class Tracker:
         record_events: bool = False,
         writer: ResultsWriter | None = None,
         write_interval: float = 0.0,
+        kmc_passes: int | None = None,
+        n_blocks: int = 10,
     ) -> None:
         self.structure = structure
         self.state = initial_state
@@ -125,6 +128,24 @@ class Tracker:
         self._hop_displacement_cache: dict = {}
 
         self._initialize_mobile_ion_tracking(initial_state.occupations)
+        self.transport_system = TransportSystem(
+            n_ions=self.n_mobile_ion_specie,
+            volume=float(self.volume),
+            charge=self.mobile_charge,
+            temperature=self.temperature,
+            dimension=self.dimension,
+        )
+
+        # Blocks of equal passes for the "blocks" transport estimator: each
+        # records its displacements at its last pass (see kmcpy.simulator.transport).
+        self._block_end_passes: frozenset[int] = frozenset()
+        if kmc_passes is not None:
+            ends = np.round(np.arange(1, n_blocks + 1) * kmc_passes / n_blocks).astype(int) - 1
+            self._block_end_passes = frozenset(int(end) for end in ends if end >= 0)
+        self.blocks: dict[str, list[float]] = {name: [] for name in BLOCK_FIELDS}
+        self._block_start = (int(initial_state.step), float(initial_state.time))
+        self._block_start_displacement = self.displacement.copy()
+        self._block_start_squared_hops = 0.0
 
         self.series: dict[str, list[float]] = {name: [] for name in SERIES_FIELDS}
         self._series_written = 0
@@ -276,6 +297,9 @@ class Tracker:
         self.series["time"].append(sim_time)
         for name in BUILTIN_PROPERTY_FIELDS:
             self.series[name].append(metrics[name])
+        total = self.displacement.sum(axis=0)
+        for axis, name in enumerate(("total_displacement_x", "total_displacement_y", "total_displacement_z")):
+            self.series[name].append(float(total[axis]))
         self._last_summary_trigger_time = sim_time
 
     def _handle_callback_error(self, spec: PropertySpec, exc: Exception, step: int, sim_time: float) -> None:
@@ -422,9 +446,34 @@ class Tracker:
     def end_pass(self, current_pass: int) -> None:
         """Log the latest sample; write what was recorded if ``write_interval`` has passed."""
         self.current_pass = current_pass
+        if current_pass in self._block_end_passes:
+            self._end_block()
         self._log_summary()
         if time.monotonic() - self._last_write >= self.write_interval:
             self.flush()
+
+    def _end_block(self) -> None:
+        """Record the displacements since the last block boundary and start a new block."""
+        moved = self.displacement - self._block_start_displacement
+        total = moved.sum(axis=0)
+        squared_hops = float(self.squared_hop_sum.sum())
+        step, time = int(self.state.step), float(self.state.time)
+        row = {
+            "start_step": self._block_start[0],
+            "end_step": step,
+            "start_time": self._block_start[1],
+            "end_time": time,
+            "total_displacement_x": float(total[0]),
+            "total_displacement_y": float(total[1]),
+            "total_displacement_z": float(total[2]),
+            "squared_displacement_sum": float(np.einsum("ij,ij->", moved, moved)),
+            "squared_hop_sum": squared_hops - self._block_start_squared_hops,
+        }
+        for name, value in row.items():
+            self.blocks[name].append(value)
+        self._block_start = (step, time)
+        self._block_start_displacement = self.displacement.copy()
+        self._block_start_squared_hops = squared_hops
 
     def _log_summary(self) -> None:
         if not logger.isEnabledFor(logging.INFO):
@@ -477,6 +526,7 @@ class Tracker:
                 writer.append_property(name, self._records(name, self._records_written[name]))
                 del records[:-1]
                 self._records_written[name] = len(records)
+        writer.write_blocks(self.blocks, self.transport_system)
         writer.write_final(
             np.asarray(self.state.occupations),
             self.displacement,
@@ -533,4 +583,6 @@ class Tracker:
             trajectory=trajectory,
             complete=complete,
             path=path,
+            blocks=self.blocks,
+            transport_system=self.transport_system,
         )

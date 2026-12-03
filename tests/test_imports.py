@@ -15,6 +15,7 @@ import pytest
     "kmcpy.simulator.engine",
     "kmcpy.simulator.results",
     "kmcpy.simulator.settings",
+    "kmcpy.simulator.transport",
     "kmcpy.event",
     "kmcpy.io",
     "kmcpy.simulator.simulation",
@@ -40,7 +41,10 @@ def test_top_level_names():
         "LCEBarrierModel", "NEBEntry", "RateModel", "register_model",
     }
     assert all(hasattr(kmcpy, name) for name in kmcpy.__all__)
-    assert set(kmcpy.simulator.__all__) == {"Simulation", "SimulationSettings", "Results", "Trajectory", "SimulationState"}
+    assert set(kmcpy.simulator.__all__) == {
+        "Simulation", "SimulationSettings", "Results", "Trajectory", "SimulationState",
+        "TransportEstimate", "TransportSystem",
+    }
     assert all(hasattr(kmcpy.simulator, name) for name in kmcpy.simulator.__all__)
 
 

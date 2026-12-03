@@ -13,7 +13,12 @@ the file is marked ``complete`` at the end.
     │          numpy_version, numba_version, h5py_version, random_seed, complete
     ├── simulation            JSON text: Simulation.as_dict() (inputs and settings)
     ├── units                 attrs: quantity -> unit
-    ├── series/               time, msd, jump_diffusivity, ... (1-D float64)
+    ├── series/               time, msd, jump_diffusivity, ..., total_displacement_x/y/z
+    │                         (1-D float64; values from the start of production)
+    ├── blocks/               start_step, end_step, start_time, end_time,
+    │                         total_displacement_x/y/z, squared_displacement_sum,
+    │                         squared_hop_sum (1-D float64, one entry per block);
+    │                         attrs n_ions, volume, charge, temperature, dimension
     ├── properties/<name>/    step (int64), time (float64), value (numeric, or
     │                         JSON text for other values)
     ├── final/                occupation (int8), displacement (float64 [ions, 3]),
@@ -44,6 +49,13 @@ import numpy as np
 import pandas as pd
 from monty.json import jsanitize
 
+from kmcpy.simulator.transport import (
+    BLOCK_FIELDS,
+    TRANSPORT_ESTIMATORS,
+    TRANSPORT_QUANTITIES,
+    TransportEstimate,
+    TransportSystem,
+)
 from kmcpy.units import TRANSPORT_PROPERTY_UNITS
 
 if TYPE_CHECKING:
@@ -62,10 +74,18 @@ SERIES_FIELDS = (
     "conductivity",
     "havens_ratio",
     "correlation_factor",
+    # R(t) = sum_i r_i, the displacement of all mobile ions together.
+    "total_displacement_x",
+    "total_displacement_y",
+    "total_displacement_z",
 )
 
 RESULT_UNITS = {
-    **{name: TRANSPORT_PROPERTY_UNITS[name] for name in SERIES_FIELDS},
+    **TRANSPORT_PROPERTY_UNITS,
+    "total_displacement_x": "Angstrom",
+    "total_displacement_y": "Angstrom",
+    "total_displacement_z": "Angstrom",
+    **{f"block_{name}": unit for name, unit in BLOCK_FIELDS.items() if unit},
     "displacement": "Angstrom",
     "keyframe_time": "s",
 }
@@ -287,6 +307,8 @@ class Results:
         versions: Mapping[str, str] | None = None,
         complete: bool = True,
         path: Path | None = None,
+        blocks: Mapping[str, Sequence[float]] | None = None,
+        transport_system: TransportSystem | None = None,
     ) -> None:
         self.settings = settings
         self.simulation = dict(simulation)
@@ -302,6 +324,38 @@ class Results:
         self.versions = dict(versions) if versions is not None else _versions()
         self.complete = bool(complete)
         self.path = path
+        blocks = blocks or {}
+        self._blocks = {name: np.asarray(blocks.get(name, ()), dtype=np.float64) for name in BLOCK_FIELDS}
+        self.transport_system = transport_system
+        self._estimates: dict[str, TransportEstimate] = {}
+
+    @property
+    def blocks(self) -> pd.DataFrame:
+        """Displacements recorded per block of the production run, one row per block.
+
+        Columns: ``start_step``, ``end_step``, ``start_time``, ``end_time``
+        (s), ``total_displacement_x/y/z`` (dR of all mobile ions together,
+        Angstrom), ``squared_displacement_sum`` (sum_i |dr_i|^2, Angstrom^2)
+        and ``squared_hop_sum`` (sum of squared hop lengths, Angstrom^2).
+        """
+        return pd.DataFrame(self._blocks)
+
+    def transport(self, estimator: str | None = None) -> TransportEstimate:
+        """Transport coefficients with errors from ``estimator``.
+
+        ``"blocks"`` (jackknife over the ``n_blocks`` blocks), ``"start"``
+        (from the start of production, no errors) or a registered estimator
+        (``kmcpy.simulator.transport.register_transport_estimator``);
+        default: the ``transport_estimator`` setting.
+        """
+        name = estimator or self.settings.transport_estimator
+        if name not in self._estimates:
+            try:
+                function = TRANSPORT_ESTIMATORS[name]
+            except KeyError:
+                raise ValueError(f"Unknown transport estimator {name!r}; choose from {sorted(TRANSPORT_ESTIMATORS)}") from None
+            self._estimates[name] = function(self)
+        return self._estimates[name]
 
     @property
     def random_seed(self) -> int | None:
@@ -328,28 +382,48 @@ class Results:
 
     @property
     def jump_diffusivity(self) -> float:
-        """Jump diffusivity at the last sample in cm^2/s."""
-        return self._last("jump_diffusivity")
+        """Jump diffusivity in cm^2/s (``transport()``; error in ``jump_diffusivity_error``)."""
+        return self.transport().jump_diffusivity
+
+    @property
+    def jump_diffusivity_error(self) -> float:
+        return self.transport().jump_diffusivity_error
 
     @property
     def tracer_diffusivity(self) -> float:
-        """Tracer diffusivity at the last sample in cm^2/s."""
-        return self._last("tracer_diffusivity")
+        """Tracer diffusivity in cm^2/s (``transport()``)."""
+        return self.transport().tracer_diffusivity
+
+    @property
+    def tracer_diffusivity_error(self) -> float:
+        return self.transport().tracer_diffusivity_error
 
     @property
     def conductivity(self) -> float:
-        """Conductivity at the last sample in mS/cm."""
-        return self._last("conductivity")
+        """Conductivity in mS/cm (``transport()``)."""
+        return self.transport().conductivity
+
+    @property
+    def conductivity_error(self) -> float:
+        return self.transport().conductivity_error
 
     @property
     def havens_ratio(self) -> float:
-        """Haven ratio at the last sample."""
-        return self._last("havens_ratio")
+        """Haven ratio D_tracer / D_jump (``transport()``)."""
+        return self.transport().havens_ratio
+
+    @property
+    def havens_ratio_error(self) -> float:
+        return self.transport().havens_ratio_error
 
     @property
     def correlation_factor(self) -> float:
-        """Correlation factor at the last sample."""
-        return self._last("correlation_factor")
+        """Correlation factor (``transport()``)."""
+        return self.transport().correlation_factor
+
+    @property
+    def correlation_factor_error(self) -> float:
+        return self.transport().correlation_factor_error
 
     def __repr__(self) -> str:
         state = "complete" if self.complete else "incomplete"
@@ -371,6 +445,8 @@ class Results:
         )
         try:
             writer.append_series({name: values.tolist() for name, values in self._series.items()})
+            if self.transport_system is not None:
+                writer.write_blocks(self._blocks, self.transport_system)
             writer.write_properties(self.properties)
             if trajectory is not None:
                 writer.start_trajectory(
@@ -426,6 +502,7 @@ class Results:
                 if f"{name}_version" in handle.attrs
             }
             series, properties = _read_series_and_properties(handle)
+            blocks, transport_system = _read_blocks(handle)
             final = handle["final"]
             occupation = final["occupation"][()].astype(np.int64)
             displacement = final["displacement"][()]
@@ -467,7 +544,17 @@ class Results:
             versions=versions,
             complete=complete,
             path=path,
+            blocks=blocks,
+            transport_system=transport_system,
         )
+
+
+def _read_blocks(handle: h5py.File) -> tuple[dict[str, np.ndarray], TransportSystem | None]:
+    group = handle.get("blocks")
+    if group is None:
+        return {}, None
+    blocks = {name: group[name][()] for name in BLOCK_FIELDS if name in group}
+    return blocks, TransportSystem.from_dict(dict(group.attrs))
 
 
 def _values(occupation) -> np.ndarray:
@@ -674,6 +761,16 @@ class ResultsWriter:
         group = self.handle["trajectory"]
         self._append(group["event"], np.asarray(events, dtype=np.int32))
         self._append(group["time"], np.asarray(times, dtype=np.float64))
+
+    def write_blocks(self, blocks: Mapping[str, Sequence[float]], system: TransportSystem) -> None:
+        """Write (or overwrite) the block records and the transport constants."""
+        if "blocks" in self.handle:
+            del self.handle["blocks"]
+        group = self.handle.create_group("blocks")
+        for name in BLOCK_FIELDS:
+            group.create_dataset(name, data=np.asarray(blocks.get(name, ()), dtype=np.float64))
+        for key, value in system.as_dict().items():
+            group.attrs[key] = value
 
     def write_final(
         self,

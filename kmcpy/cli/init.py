@@ -85,6 +85,10 @@ def build_simulation_template() -> str:
           #   - callable: "myproject.kmc_props:calc_occupation"
           #     name: occupied_fraction
           #     interval: 100
+          # Transport values come with errors from blocks of equal passes
+          # (jackknife); "start" gives the values from the start, without errors.
+          # n_blocks: 10
+          # transport_estimator: blocks
           # Trajectory (stored in the result file):
           # trajectory_keyframe_interval: null    # steps between full occupations
           # trajectory_events: false              # also every event, to replay each step

@@ -241,9 +241,31 @@ one HDF5 file during the run. Runs can record their trajectory.
 - A simulation whose events include a hop with two equally near periodic
   images (a hop of half the supercell) raises an error asking for a larger
   supercell; before, one of the two directions was picked silently.
+- `Results.jump_diffusivity`, `tracer_diffusivity`, `conductivity`,
+  `havens_ratio` and `correlation_factor` are estimates over the whole
+  production run (by default from blocks, see New features), no longer the
+  last sample of `series`; `results.transport("start")` gives the old
+  values. `builtin_properties` only controls the `series` columns.
 
 ### New features
 
+- Error bars for transport. Every transport attribute of `Results` has an
+  `<name>_error` (one standard error), and `Results.transport(estimator)`
+  returns a `TransportEstimate` with all five values and errors. Estimators:
+  `"blocks"` (default; the production run is cut into `n_blocks` blocks of
+  equal passes, default 10; values are ratios of sums over blocks and errors
+  jackknife errors over blocks) and `"start"` (from the start of production,
+  no errors); `register_transport_estimator` adds others, and the
+  `transport_estimator` setting picks the one behind the attributes.
+  `Results.blocks` holds what each block recorded, and `series` has R(t),
+  the displacement of all mobile ions together (`total_displacement_x/y/z`).
+  On NASICON (3x3x3, 2000 passes, 64 seeds) the jackknife errors with 10 or
+  50 blocks match the spread between seeds, and the block estimates cut the
+  seed-to-seed spread of the jump diffusivity about 5x and of the Haven
+  ratio about 10x compared with the single value from the start. Plain
+  transport functions (`jump_diffusivity`, `tracer_diffusivity`,
+  `conductivity`, `correlation_factor`, `estimate_from_sums`) are in
+  `kmcpy.simulator.transport`.
 - `ExternalDeltaEModel(energy_fn=...)` takes a function that gives the total
   energy of an external occupation; kMCpy subtracts the energy before the hop
   (cached until the next accepted event). Slower than `delta_fn`, but works

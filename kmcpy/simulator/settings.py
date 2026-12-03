@@ -14,6 +14,7 @@ from typing import Any, Mapping, Optional
 
 from kmcpy.simulator.property import BUILTIN_PROPERTY_FIELDS, validate_schedule
 from kmcpy.simulator.rate_sums import RATE_SUM_MODES
+from kmcpy.simulator.transport import TRANSPORT_ESTIMATORS
 
 # Keys a property callback spec may have (``property_callbacks`` entries).
 PROPERTY_CALLBACK_KEYS = frozenset(
@@ -67,6 +68,14 @@ class SimulationSettings:
             in the trajectory. ``None``: no trajectory.
         trajectory_events: Also store the event and time of every step, so
             every step can be replayed from a keyframe.
+        n_blocks: Blocks of equal passes the production run is cut into for
+            the ``"blocks"`` transport estimator (values with jackknife
+            errors over blocks; see ``kmcpy.simulator.transport``).
+        transport_estimator: Estimator behind ``Results.jump_diffusivity``
+            and the other transport attributes: ``"blocks"`` (with errors)
+            or ``"start"`` (from the start of production, no errors), or a
+            registered one. ``Results.transport(estimator)`` gives any of
+            them after the run.
         write_interval: Wall-clock seconds between writes of the result
             file (with ``output=``); it is always written at the end, also
             when the run stops with an error. ``0``: after every pass. Writing
@@ -90,6 +99,8 @@ class SimulationSettings:
     property_callbacks: tuple[Mapping[str, Any], ...] = field(default_factory=tuple)
     trajectory_keyframe_interval: Optional[int] = None
     trajectory_events: bool = False
+    n_blocks: int = 10
+    transport_estimator: str = "blocks"
     write_interval: float = 10.0
 
     def __post_init__(self) -> None:
@@ -124,6 +135,12 @@ class SimulationSettings:
             _validate_callback_spec(spec)
         if self.trajectory_keyframe_interval is not None:
             _require_int("trajectory_keyframe_interval", self.trajectory_keyframe_interval, minimum=1)
+        _require_int("n_blocks", self.n_blocks, minimum=1)
+        if self.transport_estimator not in TRANSPORT_ESTIMATORS:
+            raise ValueError(
+                f"transport_estimator must be one of {sorted(TRANSPORT_ESTIMATORS)}, "
+                f"not {self.transport_estimator!r}"
+            )
         if not (isinstance(self.write_interval, (int, float)) and self.write_interval >= 0):
             raise ValueError(f"write_interval must be a number of seconds >= 0, not {self.write_interval!r}")
         if not isinstance(self.trajectory_events, bool):

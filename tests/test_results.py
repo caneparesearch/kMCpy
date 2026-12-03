@@ -104,7 +104,10 @@ def test_result_file_holds_what_the_run_returns(supercell, tmp_path, model):
     assert results.path == tmp_path / "run.h5"
     assert results.random_seed == 3 and results.time > 0
     assert len(results.series) == 6  # once per pass by default
-    assert results.conductivity == results.series["conductivity"].iloc[-1]
+    assert results.transport("start").conductivity == results.series["conductivity"].iloc[-1]
+    assert len(results.blocks) == 6  # one block per pass: 6 passes, n_blocks=10
+    assert results.conductivity == results.transport("blocks").conductivity
+    assert np.isfinite(results.conductivity_error)
     assert [record["value"] for record in results.properties["as_json"]][-1]["sites"] == [0, 1]
     assert isinstance(results.final_occupation, Occupation)
     assert results.final_occupation.counts()["Na"] == 12
@@ -192,7 +195,7 @@ def test_simulation_input_file_round_trip(supercell, tmp_path):
     assert reloaded.lattice_structure.n_active_sites == supercell.n_active_sites
     first, second = simulation.run(), reloaded.run()
     assert first.series.equals(second.series)
-    assert np.isnan(first.havens_ratio) and not np.isnan(first.msd)
+    assert first.series["havens_ratio"].isna().all() and not np.isnan(first.msd)
 
 
 @pytest.mark.integration

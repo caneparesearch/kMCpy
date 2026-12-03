@@ -25,7 +25,7 @@ REQUIRED = {
         "ExternalDeltaEModel", "ExternalSiteMapping", "FitReport",
     ],
     "kmcpy.event": ["HopEvent", "register_event_generator"],
-    "kmcpy.simulator": ["SimulationSettings", "SimulationState", "Trajectory"],
+    "kmcpy.simulator": ["SimulationSettings", "SimulationState", "Trajectory", "TransportEstimate"],
 }
 
 REMOVED = {
@@ -44,7 +44,7 @@ SETTINGS_FIELDS = {
     "mobile_charge", "property_sampling_interval",
     "property_sampling_time_interval", "builtin_properties",
     "property_callbacks", "trajectory_keyframe_interval", "trajectory_events",
-    "write_interval",
+    "n_blocks", "transport_estimator", "write_interval",
 }
 
 
