@@ -355,7 +355,7 @@ def run_command(args: argparse.Namespace) -> None:
 
     if args.command == "fitLCEmodel":
         work_dir = Path(args.work_dir).expanduser()
-        parameters, y_pred, y_true = LocalClusterExpansion().fit_data(
+        parameters, y_pred, y_true = LocalClusterExpansion().fit_correlations(
             np.loadtxt(work_dir / args.corr_fname),
             np.loadtxt(work_dir / args.ekra_fname),
             weights=np.loadtxt(work_dir / args.weight_fname),

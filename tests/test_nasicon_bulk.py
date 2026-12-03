@@ -182,11 +182,11 @@ class TestNASICONbulk(unittest.TestCase):
         from kmcpy.models.local_cluster_expansion import LocalClusterExpansion
         import numpy as np
 
-        fit_data = f"{file_path}/fitting/local_cluster_expansion"
-        _, y_pred, y_true = LocalClusterExpansion().fit_data(
-            np.loadtxt(f"{fit_data}/correlation_matrix.txt"),
-            np.loadtxt(f"{fit_data}/e_kra.txt"),
-            weights=np.loadtxt(f"{fit_data}/weight.txt"),
+        fit_dir = f"{file_path}/fitting/local_cluster_expansion"
+        _, y_pred, y_true = LocalClusterExpansion().fit_correlations(
+            np.loadtxt(f"{fit_dir}/correlation_matrix.txt"),
+            np.loadtxt(f"{fit_dir}/e_kra.txt"),
+            weights=np.loadtxt(f"{fit_dir}/weight.txt"),
             alpha=1.5,
         )
         print("fitting", y_pred, y_true)

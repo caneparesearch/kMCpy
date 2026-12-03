@@ -35,7 +35,8 @@ and model, event and initial-state files from before still load.
 | `initialize_state(simulation_state, event_lib, structure, config, ...)` | `initialize_state(state, event_library, settings)` |
 | `Event`, `mobile_ion_indices`, `local_env_indices` | `HopEvent`, `mobile_site_indices`, `local_site_indices` |
 | `EventLib` | `EventLibrary` |
-| `LocalClusterExpansion.fit(corr_fname=, ekra_fname=, ...)` | `LCEBarrierModel.fit(entries)` with `NEBEntry` objects, or `fit_data(...)` |
+| `LocalClusterExpansion.fit_data(correlation_matrix, targets, ...)` | `fit_correlations(correlation_matrix, targets, ...)` |
+| `LocalClusterExpansion.fit(corr_fname=, ekra_fname=, ...)` | `LCEBarrierModel.fit(entries)` with `NEBEntry` objects, or `fit_correlations(...)` |
 | `State`, `state.occupations` (a list) | `SimulationState`, `state.occupation` (an `Occupation`), `state.occupations` (an `int8` array) |
 | `LocalSiteOrder`, `LocalEnvironmentEnumerator`, `SiteMapping`, `LCEModelParameters` | `LocalOrderingConvention`, `LocalStructureEnumerator`, `AllowedSpecies`, `LCEParameters` |
 | occupation (0/1) basis, `OccupationBasis`, `BasisOccupation` | removed; `ChebyshevBasis` only (rebuild and refit occupation-basis models) |
@@ -204,8 +205,9 @@ run instead of the last sample.
 - The file-based fit is removed: `LocalClusterExpansion.fit(alpha=,
   ekra_fname=, corr_fname=, ...)`, `LCEFitter` and `LCEModelParamHistory`.
   Fit to NEB entries with `LocalClusterExpansion.fit(entries)` (returns a
-  `PartFit`; `LCEBarrierModel.fit` calls it for each part) or to arrays with
-  `fit_data`. `kmcpy.models.fitting.lasso` has the Lasso functions
+  `PartFit`; `LCEBarrierModel.fit` calls it for each part) or to a
+  correlation matrix and targets with `fit_correlations` (was `fit_data`,
+  renamed so the name says what it takes). `kmcpy.models.fitting.lasso` has the Lasso functions
   (`fit_lce_coefficients`, `leave_one_out_rmse`, `select_alpha`). Old
   `fitting_results.json` files load with `LCEParameters.from_file`
   (latest fit).

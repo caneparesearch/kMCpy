@@ -23,7 +23,7 @@ class LocalClusterExpansion(PropertyModel):
     A cluster space (``LocalClusterSpace``: the local sites and their clusters)
     plus fitted coefficients (``keci``, ``empty_cluster``). Create it from a
     space, ``LocalClusterExpansion(space)``, or load it with
-    ``from_dict``/``from_file``; then fit it (``fit_data``) or attach
+    ``from_dict``/``from_file``; then fit it (``fit_correlations``) or attach
     coefficients with ``set_parameters``. The space's fields and methods
     (``orbits``, ``correlations``, ...) are on ``cluster_space``.
 
@@ -137,7 +137,7 @@ class LocalClusterExpansion(PropertyModel):
                 targets,
                 fit_intercept=not (tie is not None and symmetry == "antisymmetric"),
             )
-        parameters, predicted, _ = self.fit_data(
+        parameters, predicted, _ = self.fit_correlations(
             correlation_matrix, targets, weights=weight_values, alpha=float(alpha), symmetry=symmetry
         )
         return PartFit(
@@ -155,7 +155,7 @@ class LocalClusterExpansion(PropertyModel):
             n_features=len(parameters.keci),
         )
 
-    def fit_data(
+    def fit_correlations(
         self,
         correlation_matrix,
         targets,

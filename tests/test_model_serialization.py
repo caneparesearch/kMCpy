@@ -89,7 +89,7 @@ def test_lce_fit_writes_local_environment_hash_not_local_site_order(tmp_path):
     )
     coefficients = np.linspace(0.1, 0.2, n_features)
     e_kra = correlation_matrix @ coefficients + 0.3
-    params, _, _ = model.fit_data(correlation_matrix, e_kra, alpha=1e-8, max_iter=10000, normalize=False)
+    params, _, _ = model.fit_correlations(correlation_matrix, e_kra, alpha=1e-8, max_iter=10000, normalize=False)
 
     assert params.local_environment_hash == model.local_environment_hash
     assert params.orbit_fingerprints == orbit_fingerprints

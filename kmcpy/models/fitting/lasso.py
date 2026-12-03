@@ -1,7 +1,7 @@
 """Lasso fits of local cluster expansion coefficients (ECIs).
 
 ``fit_lce_coefficients`` fits ECIs to target values in memory and returns
-``LCEParameters``; ``LocalClusterExpansion.fit_data`` and
+``LCEParameters``; ``LocalClusterExpansion.fit_correlations`` and
 ``LCEBarrierModel.fit`` use it.
 """
 

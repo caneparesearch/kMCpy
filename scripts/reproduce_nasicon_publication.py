@@ -285,7 +285,7 @@ def validate_fit_reproduction(source_repo: Path, output_dir: Path) -> dict[str, 
         legacy_keci = np.array(fit_record["keci"], dtype=float)
         legacy_empty_cluster = float(fit_record["empty_cluster"])
         legacy_prediction = correlation_matrix @ legacy_keci + legacy_empty_cluster
-        params, y_pred, _ = LocalClusterExpansion().fit_data(
+        params, y_pred, _ = LocalClusterExpansion().fit_correlations(
             correlation_matrix, y_true, weights=weight, alpha=settings["alpha"]
         )
         np.savetxt(keci_file, params.keci, fmt="%.8f")

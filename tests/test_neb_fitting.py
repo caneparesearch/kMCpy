@@ -268,7 +268,7 @@ def test_auto_and_manual_fit(model, entries, tmp_path):
     used = [entry for entry in entries if entry.name != "neb/005"]
     reference = LocalClusterExpansion.from_dict(model.kra_model.as_dict())
     weights = [0.2 if entry.name == "neb/002" else 1.0 for entry in used]
-    reference.fit_data(neb_correlations(reference.cluster_space, used), [entry.e_kra for entry in used], weights=weights, alpha=0.01)
+    reference.fit_correlations(neb_correlations(reference.cluster_space, used), [entry.e_kra for entry in used], weights=weights, alpha=0.01)
     np.testing.assert_allclose(model.kra_model.keci, reference.keci)
 
     # Site targets follow the model's hop direction.

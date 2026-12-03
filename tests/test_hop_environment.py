@@ -205,7 +205,7 @@ def test_reversed_hop_ties_kra_and_site_energy(licoo2):
 
     for symmetry, sign in (("symmetric", 1.0), ("antisymmetric", -1.0)):
         model = LocalClusterExpansion(space)
-        model.fit_data(features, 300.0 * (sign > 0) + targets, alpha=0.01, symmetry=symmetry)
+        model.fit_correlations(features, 300.0 * (sign > 0) + targets, alpha=0.01, symmetry=symmetry)
         if sign < 0:
             assert model.empty_cluster == 0.0
         for occupation in occupations:
