@@ -4,8 +4,9 @@
 rule) that the numba kernel ``rule_barrier_rates`` evaluates for many events
 at once. The kernel gives the same barriers as the Python path (the first
 matching rule, then ``default_properties``) and the same Arrhenius step
-(``arrhenius_rate``), so rates are identical either way. Models with exact
-rules are evaluated in Python.
+(``arrhenius_rate``, applied once per rule when the arrays are made, as
+each rule has one barrier), so rates are identical either way. Models with
+exact rules are evaluated in Python.
 """
 
 from __future__ import annotations
@@ -43,19 +44,18 @@ def rule_barrier_rates(
     rule_groups,
     rule_min_counts,
     rule_max_counts,
-    rule_barriers,
+    rule_rates,
     species_match,
     unit_of_site,
-    attempt_frequency,
-    k_times_temperature,
 ):
     """Rates in Hz of ``RuleBarrierModel`` events (see the module docstring).
 
     Rule ``r`` is a constant (``rule_kinds[r] == RULE_CONSTANT``) or counts
     the sites of group ``rule_groups[r]`` whose state matches
     (``species_match[r, unit-cell site, state]``) and matches when the count
-    is within ``rule_min_counts[r]..rule_max_counts[r]``. The last rule is a
-    constant, so every event matches a rule.
+    is within ``rule_min_counts[r]..rule_max_counts[r]``; an allowed event
+    gets the rate ``rule_rates[r]`` of its first matching rule. The last rule
+    is a constant, so every event matches a rule.
     """
     for position in range(len(event_indices)):
         event = event_indices[position]
@@ -69,10 +69,10 @@ def rule_barrier_rates(
         ):
             rates[position] = 0.0
             continue
-        barrier = rule_barriers[len(rule_barriers) - 1]
+        matched = len(rule_kinds) - 1
         for rule in range(len(rule_kinds)):
             if rule_kinds[rule] == RULE_CONSTANT:
-                barrier = rule_barriers[rule]
+                matched = rule
                 break
             group = rule_groups[rule]
             count = 0
@@ -86,9 +86,9 @@ def rule_barrier_rates(
                         continue  # "all" counts each site once
                     count += _counted(species_match, rule, unit_of_site, occupations, site)
             if rule_min_counts[rule] <= count <= rule_max_counts[rule]:
-                barrier = rule_barriers[rule]
+                matched = rule
                 break
-        rates[position] = arrhenius_rate(attempt_frequency, barrier, k_times_temperature)
+        rates[position] = rule_rates[matched]
 
 
 @nb.njit(cache=True)
@@ -214,15 +214,20 @@ class RuleBatchRates:
         return plan is self.key[0] and order is self.key[3] and (default, name) == self.key[1:3]
 
     def compiled_rates(self, settings, state) -> CompiledRates:
+        kinds, groups, low, high, barriers, species_match, unit_of_site = self.rule_arrays
+        attempt_frequency = float(settings.attempt_frequency)
+        k_times_temperature = float(BOLTZMANN_CONSTANT_MEV_PER_K * settings.temperature)
+        rule_rates = np.array(
+            [arrhenius_rate(attempt_frequency, barrier, k_times_temperature) for barrier in barriers],
+            dtype=np.float64,
+        )
         arguments = (
             self.from_sites,
             self.to_sites,
             self.hop_codes,
             self.local_offsets,
             self.local_sites,
-            *self.rule_arrays,
-            float(settings.attempt_frequency),
-            float(BOLTZMANN_CONSTANT_MEV_PER_K * settings.temperature),
+            kinds, groups, low, high, rule_rates, species_match, unit_of_site,
         )
         return CompiledRates(rule_barrier_rates, arguments, state.occupations, lambda state: None)
 

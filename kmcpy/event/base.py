@@ -280,7 +280,8 @@ class EventLibrary:
             np.empty(0, dtype=index_dtype(n_events)),
         )
         self._dependencies = dependencies
-        self._dependency_offsets = offsets
+        # int32 offsets when they fit: half the memory, more rows per cache line.
+        self._dependency_offsets = offsets.astype(index_dtype(int(offsets[-1]) + 1), copy=False)
         logger.info("Event dependencies generated for %d events", n_events)
 
     def has_event_dependencies(self):
@@ -289,7 +290,7 @@ class EventLibrary:
         return self._dependencies is not None
 
     def dependency_arrays(self) -> tuple[np.ndarray, np.ndarray]:
-        """Dependencies as ``(offsets, indices)`` arrays (CSR; offsets ``int64``, indices ``int32`` when they fit).
+        """Dependencies as ``(offsets, indices)`` arrays (CSR; ``int32`` when they fit, else ``int64``).
 
         The events to update after event ``i`` are
         ``indices[offsets[i]:offsets[i + 1]]``. Generated with the default
@@ -401,7 +402,8 @@ def _dependency_rows(end_sites, uses, lengths, n_sites, index_type):
 
     ``uses`` lists the sites each event's rate uses (``lengths[i]`` of them
     for event ``i``, in event order). Returns ``(offsets, dependencies)``
-    with dependencies of the dtype of ``index_type``.
+    with dependencies of the dtype of ``index_type``; ``offsets`` are
+    ``int64`` (``generate_event_dependencies`` narrows them).
     """
     n_events = len(lengths)
     # Events using each site, in rising event order (a counting sort).
@@ -411,7 +413,7 @@ def _dependency_rows(end_sites, uses, lengths, n_sites, index_type):
     for site in range(n_sites):
         site_offsets[site + 1] += site_offsets[site]
     fill = site_offsets[:-1].copy()
-    users = np.empty(len(uses), dtype=np.int64)
+    users = np.empty(len(uses), dtype=index_type.dtype)
     position = 0
     for event in range(n_events):
         for _ in range(lengths[event]):
@@ -420,7 +422,7 @@ def _dependency_rows(end_sites, uses, lengths, n_sites, index_type):
             fill[site] += 1
             position += 1
     # Each row once without repeats (a stamp per event), then sorted.
-    stamp = np.full(n_events, -1, dtype=np.int64)
+    stamp = np.full(n_events, -1, dtype=index_type.dtype)
     offsets = np.zeros(n_events + 1, dtype=np.int64)
     for event in range(n_events):
         count = 0

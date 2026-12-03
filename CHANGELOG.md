@@ -593,6 +593,10 @@ run instead of the last sample.
 - Python KMC steps no longer build a new dependency array every step:
   `EventLib.dependency_arrays()` gives the dependencies once as CSR arrays,
   shared with the compiled steps.
+- Dependency offsets are `int32` when they fit (like the dependency
+  indices), and `RuleBarrierModel` compiled rates look up one precomputed
+  rate per rule instead of evaluating the Arrhenius factor for every event
+  (about 10% fewer instructions per step). Seeded results are unchanged.
 
 ### Internal
 
