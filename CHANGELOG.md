@@ -514,9 +514,11 @@ run instead of the last sample.
   translations) share one match. Rates and seeded results are unchanged.
   NASICON 64x64x64 (11M atoms, 3.1M hop events), constant barrier: 22 ->
   1.1 us per step, engine setup 26 -> 8.6 s, peak memory 8.4 -> 2.7 GB.
-- `HopEvents(hop=...)` translates the hops to the other cells a block of
-  cells at a time, with `int32` indices: NASICON 64x64x64 (11M atoms, 3.1M
-  events) peaks at 2.6 GB instead of 4.1 GB. The events are unchanged.
+- `HopEvents(hop=...)` places the hops of one unit cell in a supercell just
+  large enough for their environments (not in the simulated cell, whose
+  every atom it looked up), finds each active site's cell by index
+  arithmetic, and translates the hops to the other cells a block of cells
+  at a time with `int32` indices. The events are unchanged.
 - Faster cluster generation for `LocalClusterSpace` / `LCEBarrierModel.build`.
   Clusters are grown site by site from the distance matrix, not tested
   over every combination of sites. Shape orbits compare a cluster only with

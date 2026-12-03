@@ -56,6 +56,24 @@ def _environment_signature(neighbors: list[dict]) -> tuple[tuple[str, int], ...]
     return tuple(sorted(counts.items()))
 
 
+def _active_site_cells(lattice_structure: LatticeStructure) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Each active site's unit-cell site and cell, and the active index of each (site, cell) (-1: fixed).
+
+    Supercell site ``i * n + k`` is unit-cell site ``i`` in cell ``k`` of the
+    ``n`` cells (``kmc_supercell_sites``), so no coordinates are needed.
+    """
+    order = lattice_structure.active_site_order
+    shape = np.asarray(lattice_structure.supercell_shape, dtype=int)
+    scale = np.diag(shape)
+    cell_table = np.rint(lattice_points_in_supercell(scale) @ scale).astype(int).reshape(-1, 3)
+    original = np.asarray(order.active_to_original, dtype=np.int64)
+    unit_of, cell_number = np.divmod(original, len(cell_table))
+    cells = cell_table[cell_number]
+    index_of = np.full((len(lattice_structure.template_structure), *shape), -1, dtype=np.int64)
+    index_of[unit_of, cells[:, 0], cells[:, 1], cells[:, 2]] = np.arange(len(original))
+    return unit_of, cells, index_of
+
+
 # ``type`` names usable in input files for the events slot.
 EVENT_GENERATORS: dict[str, type] = {}
 
@@ -165,30 +183,40 @@ class HopEvents:
         if self.cutoffs:
             raise ValueError("hop= takes a single cutoff, not cutoffs=")
         local = LocalLatticeStructure.from_hop(lattice_structure, self.hop, self.cutoff)
-        order = lattice_structure.active_site_order
         template = lattice_structure.template_structure
         length = float(np.linalg.norm(local.hop_vector))
         start_label, end_label = self.hop
 
-        # Each active site as (unit-cell site, cell), and the reverse table.
         shape = np.asarray(lattice_structure.supercell_shape, dtype=int)
-        original = np.asarray(order.active_to_original, dtype=np.int64)
-        _, _, unit_site = order.supercell_sites()
-        unit_of = unit_site[original]
-        cells = order.supercell_cells()[original]
-        index_of = np.full((len(template), *shape), -1, dtype=np.int64)
-        index_of[unit_of, cells[:, 0], cells[:, 1], cells[:, 2]] = np.arange(len(original))
+        unit_of, cells, index_of = _active_site_cells(lattice_structure)
         labels = [site.properties.get("label") for site in template]
 
-        # Place the hops that start in cell (0, 0, 0) ...
+        # The hops starting in cell (0, 0, 0) are placed in a supercell just
+        # large enough for their environments (the simulated one when that
+        # is smaller), so the lookups do not need every atom of a large cell.
+        inverse = np.linalg.inv(template.lattice.matrix)
+        spacing = 1.0 / np.linalg.norm(inverse, axis=0)  # distance between lattice planes
+        reach = np.ceil((length + self.cutoff + 1.0) / spacing).astype(int) + 1
+        place_shape = np.minimum(shape, 2 * reach + 1)
+        if np.array_equal(place_shape, shape):
+            place = lattice_structure
+            place_unit_of, place_cells, place_index_of = unit_of, cells, index_of
+        else:
+            place = type(lattice_structure)(
+                template, lattice_structure.site_mapping, supercell_shape=tuple(int(n) for n in place_shape)
+            )
+            place_unit_of, place_cells, place_index_of = _active_site_cells(place)
+            # Cells as offsets from cell (0, 0, 0): place_shape >= 2 * reach + 1 on the shrunk axes.
+            place_cells = np.where(place_cells > place_shape // 2, place_cells - place_shape, place_cells)
+
         templates = []
         for unit in range(len(template)):
-            start = int(index_of[unit, 0, 0, 0])
+            start = int(place_index_of[unit, 0, 0, 0])
             if start < 0 or labels[unit] != start_label:
                 continue
             ends = sorted(
                 {
-                    int(index_of[(neighbor.index, *np.mod(np.asarray(neighbor.image, dtype=int), shape))])
+                    int(place_index_of[(neighbor.index, *np.mod(np.asarray(neighbor.image, dtype=int), place_shape))])
                     for neighbor in template.get_neighbors(template[unit], length + self.atol + 1e-6)
                     if labels[neighbor.index] == end_label and abs(neighbor.nn_distance - length) <= self.atol
                 }
@@ -200,15 +228,15 @@ class HopEvents:
                         f"The cell is too small for hop {self.hop}: a site hops to its own "
                         "periodic image; use a larger supercell."
                     )
-                sites = local.sites_of(lattice_structure, start, end)
+                sites = local.sites_of(place, start, end)
                 hop_sites = np.asarray([start, end, *sites])
-                templates.append((unit_of[hop_sites], cells[hop_sites]))
+                templates.append((place_unit_of[hop_sites], place_cells[hop_sites]))
 
         # ... and translate them to every other cell, a block of cells at a
         # time so the translated cell coordinates never all exist at once.
         if not templates:
             raise ValueError(f"No {start_label}-{end_label} hop found in the cell")
-        index_of = index_of.astype(index_dtype(len(original)))
+        index_of = index_of.astype(index_dtype(len(unit_of)))
         shifts = np.array(list(np.ndindex(*shape)), dtype=np.int32).reshape(-1, 3)
         units = np.stack([units for units, _ in templates])  # (template, site)
         offsets = np.stack([offsets for _, offsets in templates]).astype(np.int32)  # (template, site, 3)
@@ -230,7 +258,7 @@ class HopEvents:
         event_lib = EventLibrary.from_arrays(
             mobile, np.arange(len(mobile) + 1, dtype=np.int64) * width, np.concatenate(local_blocks)
         )
-        event_lib.set_index_metadata(order)
+        event_lib.set_index_metadata(lattice_structure.active_site_order)
         logger.info("Generated %d hop-centered events for hop %s", len(event_lib), self.hop)
         return event_lib
 
