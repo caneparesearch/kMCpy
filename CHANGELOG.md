@@ -616,9 +616,11 @@ run instead of the last sample.
   the LCE in small ones). The events, rates and seeded trajectories are
   unchanged; ion displacements can differ in the last bits (a few
   1e-14 Angstrom), as every translation of a hop now has the vector of
-  its template. Event files, events added by hand and supercells too small
-  for the templates keep the arrays; `local_sites` and
-  `dependency_arrays()` write them out when read.
+  its template. Events added by hand and supercells too small for the
+  templates keep the arrays; `local_sites` and `dependency_arrays()`
+  write them out when read. Event files (`EventLibrary.to`) and result
+  files store the templates (`"periodic"`: shape, units, offsets), so a
+  16x16x16 NASICON event file takes 5 kB instead of 5 MB.
 
 ### Internal
 

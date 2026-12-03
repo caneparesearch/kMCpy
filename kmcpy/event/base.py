@@ -423,9 +423,13 @@ class EventLibrary:
     def as_dict(self):
         """The events as arrays (lists) with their active-site order metadata.
 
-        Dependencies are not stored: they depend on the model's sites
-        (``generate_event_dependencies``) and are quick to recompute.
+        A periodic library stores its unit-cell templates (``periodic``)
+        instead of every event's sites. Dependencies are not stored: they
+        depend on the model's sites (``generate_event_dependencies``) and are
+        quick to recompute.
         """
+        if self.periodic is not None:
+            return {"periodic": self.periodic.as_dict(), "index_metadata": self.index_metadata}
         return {
             "mobile_site_indices": self.mobile_site_indices.tolist(),
             "local_offsets": self.local_offsets.tolist(),
@@ -454,6 +458,8 @@ class EventLibrary:
             library = cls()
             for event_dict in data["events"]:
                 library.add_event(HopEvent.from_dict(event_dict))
+        elif "periodic" in data:
+            library = cls.from_periodic(PeriodicEventLayout.from_dict(data["periodic"]))
         else:
             library = cls.from_arrays(data["mobile_site_indices"], data["local_offsets"], data["local_sites"])
         library.index_metadata = data["index_metadata"]

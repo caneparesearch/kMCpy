@@ -84,6 +84,13 @@ class PeriodicEventLayout:
     def __len__(self) -> int:
         return self.n_templates * self.n_cells
 
+    def as_dict(self) -> dict:
+        return {"shape": self.shape.tolist(), "units": self.units.tolist(), "offsets": self.offsets.tolist()}
+
+    @classmethod
+    def from_dict(cls, data: dict) -> "PeriodicEventLayout":
+        return cls(data["shape"], data["units"], data["offsets"])
+
     def site_source(self) -> tuple:
         """``(unit_bases, offset_index, neighbor_cells)`` for ``fill_event_sites`` (made once).
 

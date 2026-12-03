@@ -139,3 +139,25 @@ def test_python_steps_on_templates_add_the_compiled_displacements(monkeypatch):
     compiled_results, python_results = results
     assert compiled_results.final_time == python_results.final_time
     np.testing.assert_array_equal(compiled_results.final_displacement, python_results.final_displacement)
+
+
+@pytest.mark.unit
+def test_event_and_result_files_store_the_templates(tmp_path):
+    lattice = nasicon((4, 4, 3))
+    library = NASICON_EVENTS["site"]().generate(lattice)
+    library.to(tmp_path / "events.json")
+    loaded = EventLibrary.from_file(tmp_path / "events.json")
+    assert loaded.periodic is not None and loaded.periodic.as_dict() == library.periodic.as_dict()
+    np.testing.assert_array_equal(loaded.mobile_site_indices, library.mobile_site_indices)
+    assert "local_sites" not in library.as_dict()
+
+    simulation = kmcpy.Simulation(
+        lattice, events=library, model=FILES + "input/model.json",
+        occupation=Occupation.random(lattice, {"Na": 0.75, "P": 0.5}, seed=2),
+        temperature=573.0, attempt_frequency=5e12, equilibration_passes=0, kmc_passes=2, random_seed=3,
+    )
+    results = simulation.run(tmp_path / "results.h5")
+    reread = kmcpy.Simulation.from_dict(kmcpy.Results.from_file(tmp_path / "results.h5").simulation)
+    assert reread.events.periodic is not None
+    np.testing.assert_array_equal(reread.events.mobile_site_indices, library.mobile_site_indices)
+    assert reread.run().final_occupation == results.final_occupation

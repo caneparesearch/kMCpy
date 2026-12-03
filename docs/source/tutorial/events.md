@@ -63,8 +63,8 @@ from kmcpy.event import EventLibrary
 event_lib = EventLibrary.from_file("events.json")
 ```
 
-The file stores the events as arrays and the active-site order they were made
-for. Loading it into a simulation with a different lattice structure (other
+The file stores the events (as unit-cell templates when the supercell is
+large enough, else as arrays) and the active-site order they were made for. Loading it into a simulation with a different lattice structure (other
 `site_mapping`, supercell or primitive setting) raises an error instead of
 running with mismatched sites.
 

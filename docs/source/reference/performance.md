@@ -98,8 +98,10 @@ rate (8 bytes) and its place in the rate tree (16 bytes), about 40 bytes.
 
 The local sites (4 bytes each) and the dependencies (4 bytes per dependent
 event, 7 to 17 per event for the NASICON events above) are stored as
-arrays only where the templates do not apply: event files, events added by
-hand, and supercells smaller than twice the environment along some axis.
+arrays only where the templates do not apply: events added by hand, event
+files written from such libraries, and supercells smaller than twice the
+environment along some axis. Event files and result files of a library
+made from templates store the templates (a few kB).
 `EventLibrary.local_sites` and `dependency_arrays()` write them out when
 you read them.
 
@@ -164,5 +166,7 @@ along the run.
   combine the files with `EnsembleResults.from_files`.
 - Pass events as a generator (`HopEvents(...)`) or an event file rather
   than an `EventLibrary` object when you do not need the object: the
-  result file then records the generator instead of every event (and the
-  local sites of every event are not written out for it).
+  result file then records the generator instead of the events. An
+  `EventLibrary` made from templates is recorded as its templates; one
+  stored as arrays (events added by hand, small supercells) is recorded
+  event by event.

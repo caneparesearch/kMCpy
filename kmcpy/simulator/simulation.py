@@ -560,7 +560,12 @@ def _not_reloadable(component: Any) -> dict[str, Any]:
 
 
 def event_library_record(library: EventLibrary) -> dict[str, Any]:
-    """``_events_spec`` of an ``EventLibrary`` with its index arrays as NumPy arrays."""
+    """``_events_spec`` of an ``EventLibrary`` with its index arrays as NumPy arrays.
+
+    A periodic library keeps its (small) templates instead.
+    """
+    if library.periodic is not None:
+        return _events_spec(library)
     return {
         "@module": type(library).__module__,
         "@class": type(library).__name__,
