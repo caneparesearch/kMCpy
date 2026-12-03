@@ -12,15 +12,14 @@ from kmcpy.units import (
 
 def test_compute_transport_properties_values():
     displacement = np.array([[1.0, 0.0, 0.0], [0.0, 1.0, 0.0]])
-    hop_counter = np.array([1, 2], dtype=np.int64)
+    squared_hop_sum = np.array([1.0, 2.0])  # one and two hops of 1 Angstrom
 
     metrics = compute_transport_properties(
         displacement,
-        hop_counter,
+        squared_hop_sum,
         sim_time=2.0,
         dimension=3,
         n_mobile_ion_specie=2,
-        elementary_hop_distance=1.0,
         volume=10.0,
         mobile_ion_charge=1.0,
         temperature=300.0,
@@ -36,7 +35,7 @@ def test_compute_transport_properties_values():
         (1.0 / 12.0) * ANGSTROM_SQUARED_TO_CM_SQUARED,
     )
     assert np.isclose(metrics["havens_ratio"], 1.0)
-    assert np.isclose(metrics["correlation_factor"], 0.75)
+    assert np.isclose(metrics["correlation_factor"], 2.0 / 3.0)
 
     expected_conductivity = (
         (2.0 / 24.0)
@@ -51,15 +50,12 @@ def test_compute_transport_properties_values():
 
 def test_compute_transport_properties_disabled_fields_emit_nan():
     displacement = np.array([[1.0, 0.0, 0.0]])
-    hop_counter = np.array([1], dtype=np.int64)
-
     metrics = compute_transport_properties(
         displacement,
-        hop_counter,
+        np.array([1.0]),
         sim_time=1.0,
         dimension=3,
         n_mobile_ion_specie=1,
-        elementary_hop_distance=1.0,
         volume=1.0,
         mobile_ion_charge=1.0,
         temperature=300.0,
@@ -72,23 +68,21 @@ def test_compute_transport_properties_disabled_fields_emit_nan():
 
 
 
-def test_compute_transport_properties_zero_hop_correlation_factor_is_zero():
+def test_correlation_factor_is_nan_before_the_first_hop():
     displacement = np.zeros((2, 3), dtype=float)
-    hop_counter = np.array([0, 0], dtype=np.int64)
 
     metrics = compute_transport_properties(
         displacement,
-        hop_counter,
+        np.zeros(2),
         sim_time=1.0,
         dimension=3,
         n_mobile_ion_specie=2,
-        elementary_hop_distance=1.0,
         volume=1.0,
         mobile_ion_charge=1.0,
         temperature=300.0,
     )
 
-    assert metrics["correlation_factor"] == 0.0
+    assert np.isnan(metrics["correlation_factor"])
 
 
 def test_builtin_property_units_are_explicit():
@@ -107,27 +101,21 @@ def test_builtin_property_units_are_explicit():
     assert TRANSPORT_PROPERTY_UNITS["conductivity"] == "mS/cm"
 
 
-def test_compute_transport_properties_uses_master_compatible_correlation_factor():
-    displacement = np.array(
-        [
-            [2.0, 0.0, 0.0],
-            [0.0, 3.0, 0.0],
-            [99.0, 0.0, 0.0],
-        ]
-    )
-    hop_counter = np.array([2, 3, 0], dtype=np.int64)
+def test_correlation_factor_is_a_ratio_of_sums_over_ions_with_their_own_hop_lengths():
+    # Ion 0: two 1 A hops forward (r = 2); ion 1: a 2 A hop and back (r = 0);
+    # ion 2 never hopped and adds nothing.
+    displacement = np.array([[2.0, 0.0, 0.0], [0.0, 0.0, 0.0], [0.0, 0.0, 0.0]])
+    squared_hop_sum = np.array([2.0, 8.0, 0.0])
 
     metrics = compute_transport_properties(
         displacement,
-        hop_counter,
+        squared_hop_sum,
         sim_time=1.0,
         dimension=3,
         n_mobile_ion_specie=3,
-        elementary_hop_distance=1.0,
         volume=1.0,
         mobile_ion_charge=1.0,
         temperature=300.0,
     )
 
-    expected = (4.0 / 2.0 + 9.0 / 3.0 + 0.0) / 3.0
-    assert np.isclose(metrics["correlation_factor"], expected)
+    assert np.isclose(metrics["correlation_factor"], 4.0 / 10.0)

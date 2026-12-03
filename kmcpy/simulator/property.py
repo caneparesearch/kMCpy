@@ -349,12 +349,11 @@ def _is_enabled(enabled: Mapping[str, bool] | None, name: str) -> bool:
 
 def compute_transport_properties(
     displacement: np.ndarray,
-    hop_counter: np.ndarray,
+    squared_hop_sum: np.ndarray,
     *,
     sim_time: float,
     dimension: int,
     n_mobile_ion_specie: int,
-    elementary_hop_distance: float,
     volume: float,
     mobile_ion_charge: float,
     temperature: float,
@@ -362,10 +361,16 @@ def compute_transport_properties(
 ) -> dict[str, float]:
     """Compute built-in transport properties from trajectory state.
 
+    ``displacement`` is the total displacement of each mobile ion and
+    ``squared_hop_sum`` the sum of its squared hop lengths. The correlation
+    factor is a ratio of sums over ions, sum |r_i|^2 / sum_i sum_k |d_ik|^2,
+    so every hop counts with its own length and ions that never hopped add
+    nothing; it is NaN before the first hop.
+
     Unit conventions:
         displacement: Angstrom
+        squared_hop_sum: Angstrom^2
         sim_time: s
-        elementary_hop_distance: Angstrom
         volume: Angstrom^3
         mobile_ion_charge: units of the absolute elementary charge
         temperature: K
@@ -418,17 +423,10 @@ def compute_transport_properties(
     ):
         havens_ratio_internal = tracer_diffusivity_internal / jump_diffusivity_internal
 
-    if hop_counter.size > 0:
-        hop_counter_safe = np.where(hop_counter == 0, 1, hop_counter)
-        correlation_factor_by_ion = displacement_norm_sq / (
-            hop_counter_safe * elementary_hop_distance**2
-        )
-        correlation_factor_by_ion = np.where(
-            hop_counter == 0, 0.0, correlation_factor_by_ion
-        )
-        correlation_factor_internal = float(np.mean(correlation_factor_by_ion))
-    else:
-        correlation_factor_internal = nan
+    total_squared_hops = float(np.sum(squared_hop_sum))
+    correlation_factor_internal = (
+        float(np.sum(displacement_norm_sq)) / total_squared_hops if total_squared_hops > 0 else nan
+    )
 
     return {
         "msd": msd_internal if _is_enabled(enabled, "msd") else nan,

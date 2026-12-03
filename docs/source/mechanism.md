@@ -126,11 +126,14 @@ The correlation factor compares the net displacement of diffusing ions to an
 uncorrelated random walk with the same number of hops:
 
 $$
-f = \frac{\sum_i |\Delta R_i|^2}{a^2 \sum_i n_i}
+f = \frac{\sum_i |\Delta R_i|^2}{\sum_i \sum_k |\delta_{ik}|^2}
 $$
 
-where $\Delta R_i$ is the net displacement of ion $i$, $n_i$ is the number of
-hops made by ion $i$, and $a$ is the elementary hop distance.
+where $\Delta R_i$ is the net displacement of ion $i$ and $\delta_{ik}$ is its
+$k$-th hop (a vector between two sites, from the structure). Each hop counts
+with its own length, so hops of different lengths are weighted by how often
+they happen; ions that never hopped add nothing, and $f$ is undefined (NaN)
+before the first hop.
 
 ## Convergence Requirements
 

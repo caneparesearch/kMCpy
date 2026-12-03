@@ -37,7 +37,6 @@ def _make_tracker(symbols=("Na", "Na", "O"), occupations=(0, 1, 1), mobile_speci
         initial_state=state,
         mobile_species=mobile_species,
         mobile_charge=1.0,
-        hop_distance=1.0,
         dimension=3,
         temperature=300.0,
         hop_state_lookup=lookup,

@@ -38,6 +38,8 @@ PRIMITIVE_SITE_PROPERTY = "_kmcpy_primitive_site_index"
 PRIMITIVE_ACTIVE_SITE_PROPERTY = "_kmcpy_primitive_active_site_index"
 ACTIVE_SITE_PROPERTY = "_kmcpy_active_site_index"
 GEOMETRY_TOLERANCE = 1e-2  # Angstrom
+# Second-nearest image of a hop closer than this (Angstrom) makes the hop ambiguous.
+MINIMUM_IMAGE_MARGIN = 0.01
 
 
 @dataclass(frozen=True)
@@ -374,12 +376,14 @@ class ActiveSiteOrder(MSONable):
             self.supercell_sites()
         return self.__dict__["_cached_supercell_cells"]
 
-    def active_site_vectors(self, site_pairs) -> np.ndarray:
+    def active_site_vectors(self, site_pairs, check_unique: bool = False) -> np.ndarray:
         """Cartesian vectors (Angstrom) from the first to the second active site of each pair.
 
         ``site_pairs`` is an ``(n, 2)`` array of active-site indices; each
         vector goes to the nearest periodic image of the second site (the
-        displacement the tracker records for a hop).
+        displacement the tracker records for a hop). With ``check_unique``,
+        raises ``ValueError`` when a second image is as close (within 0.01
+        Angstrom): the hop vector is then ambiguous in this supercell.
         """
         unit_cell = self._unit_cell()
         matrix = np.dot(np.diag(self.supercell_shape), unit_cell.lattice.matrix)
@@ -391,7 +395,18 @@ class ActiveSiteOrder(MSONable):
             position, cell = np.divmod(part, self.n_cells)
             sites = (units[position] * self.n_cells + cell).ravel()
             frac = kmc_supercell_frac_coords(unit_cell, self.supercell_shape, sites).reshape(-1, 2, 3)
-            vectors[first:first + len(part)] = nearest_image_vectors(frac[:, 1] - frac[:, 0], matrix)
+            vectors[first:first + len(part)], margin = nearest_image_vectors(
+                frac[:, 1] - frac[:, 0], matrix, return_margin=True
+            )
+            if check_unique and np.any(margin < MINIMUM_IMAGE_MARGIN):
+                bad = first + int(np.argmax(margin < MINIMUM_IMAGE_MARGIN))
+                start, end = (int(site) for site in pairs[bad])
+                raise ValueError(
+                    f"The hop between active sites {start} and {end} "
+                    f"({np.linalg.norm(vectors[bad]):.3f} Angstrom) has two equally near periodic "
+                    f"images in the {tuple(self.supercell_shape)} supercell, so its direction is "
+                    "ambiguous; use a larger supercell."
+                )
         return vectors
 
     def _full_structure(self) -> Structure:

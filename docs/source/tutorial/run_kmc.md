@@ -32,10 +32,10 @@ simulation = kmcpy.Simulation(
 tracker = simulation.run(output_dir="results")
 ```
 
-The mobile ion (`Na`), its charge (+1, from the structure's oxidation states),
-and the hop length used for the correlation factor (from the events) are
-derived; pass `mobile_ion_specie`, `mobile_ion_charge`, or
-`elementary_hop_distance` only to override them.
+The mobile ion (`Na`) and its charge (+1, from the structure's oxidation
+states) are derived; pass `mobile_ion_specie` or `mobile_ion_charge` only to
+override them. The correlation factor uses the length of every hop, taken
+from the structure.
 
 The [`LatticeStructure`][kmcpy.structure.lattice_structure.LatticeStructure] is the part every
 component shares. It is the disordered structure: every site that can be
@@ -120,7 +120,6 @@ config = Configuration(
     initial_state_file="initial_state.json",
     supercell_shape=(2, 1, 1),
     mobile_ion_specie="Na",
-    elementary_hop_distance=3.47782,
     site_mapping={"Na": ["Na", "X"], "Zr": "Zr", "Si": ["Si", "P"], "O": "O"},
     convert_to_primitive_cell=True,
     temperature=298.0,
@@ -152,8 +151,8 @@ The important `Configuration` fields are:
   did, so on the same machine a seed gives the same trajectory as in 0.3.
   The two modes pick events with the same probabilities but round
   differently, so the same seed gives different trajectories.
-- `mobile_ion_specie`, `mobile_ion_charge`, `elementary_hop_distance`,
-  `dimension`: transport-output metadata.
+- `mobile_ion_specie`, `mobile_ion_charge`, `dimension`: transport-output
+  metadata.
 
 ## Write A Reloadable Input File
 

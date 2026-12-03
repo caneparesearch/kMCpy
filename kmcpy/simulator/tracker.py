@@ -98,7 +98,6 @@ class Tracker:
         initial_state: "SimulationState",
         mobile_species: str,
         mobile_charge: float,
-        hop_distance: float,
         dimension: int,
         temperature: float,
         hop_state_lookup: Any = None,
@@ -113,7 +112,6 @@ class Tracker:
         self.state = initial_state
         self.mobile_species = mobile_species
         self.mobile_charge = float(mobile_charge)
-        self.hop_distance = float(hop_distance)
         self.dimension = int(dimension)
         self.temperature = float(temperature)
         self.hop_state_lookup = hop_state_lookup
@@ -180,6 +178,8 @@ class Tracker:
         self.n_mobile_ion_specie = len(self.mobile_ion_specie_locations)
         self.displacement = np.zeros((self.n_mobile_ion_specie, 3))
         self.hop_counter = np.zeros(self.n_mobile_ion_specie, dtype=np.int64)
+        # Sum of squared hop lengths per ion (Angstrom^2), for the correlation factor.
+        self.squared_hop_sum = np.zeros(self.n_mobile_ion_specie)
 
     # ----- property schedules ---------------------------------------------
 
@@ -253,11 +253,10 @@ class Tracker:
     def _compute_transport_summary(self) -> dict[str, float]:
         return compute_transport_properties(
             self.displacement,
-            self.hop_counter,
+            self.squared_hop_sum,
             sim_time=float(self.state.time),
             dimension=self.dimension,
             n_mobile_ion_specie=self.n_mobile_ion_specie,
-            elementary_hop_distance=self.hop_distance,
             volume=self.volume,
             mobile_ion_charge=self.mobile_charge,
             temperature=self.temperature,
@@ -362,8 +361,11 @@ class Tracker:
             logger.error("Proposed event does not match current endpoint occupations")
             return
         mobile_ion_index = self._record_mobile_ion_hop(event, direction)
-        self.displacement[mobile_ion_index] += self.hop_displacement(event, direction)
+        hop = self.hop_displacement(event, direction)
+        self.displacement[mobile_ion_index] += hop
         self.hop_counter[mobile_ion_index] += 1
+        # Summed as in the compiled steps, so both give the same bits.
+        self.squared_hop_sum[mobile_ion_index] += hop[0] * hop[0] + hop[1] * hop[1] + hop[2] * hop[2]
 
     def _record_mobile_ion_hop(self, event, direction: int) -> int:
         """Move the tracked mobile ion identity and return its row index."""

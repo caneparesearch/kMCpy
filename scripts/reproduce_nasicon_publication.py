@@ -424,7 +424,6 @@ def run_quick_kmc(
         site_mapping=NASICON_SITE_MAPPING,
         convert_to_primitive_cell=True,
         mobile_ion_charge=1.0,
-        elementary_hop_distance=3.47782,
         dimension=3,
         name="NASICON_Publication_Quick",
         random_seed=random_seed,

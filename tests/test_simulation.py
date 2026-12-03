@@ -63,8 +63,6 @@ def test_simulation_matches_a_kmcpy_0_4_input(supercell, tmp_path):
     )
     engine = KMCEngine(simulation)
     assert (engine.mobile_species, engine.mobile_charge) == ("Na", 1.0)
-    # Derived from the events; 3.47782 is the same length rounded.
-    assert engine.hop_distance == pytest.approx(3.47782, abs=1e-5)
     results = simulation.run(output=tmp_path / "simulation.h5")
     assert (tmp_path / "simulation.h5").exists()
 
@@ -83,11 +81,9 @@ def test_simulation_matches_a_kmcpy_0_4_input(supercell, tmp_path):
     with pytest.warns(UserWarning, match="Converted a kMCpy 0.3/0.4 input"):
         converted = kmcpy.Simulation.from_dict(legacy)
     assert converted.settings.mobile_species == "Na" and converted.settings.mobile_charge == 1.0
-    # Only the correlation factor uses the hop length, now taken from the events.
+    # The 0.4 hop length is dropped: both runs take each hop's length from the structure.
     reference = converted.run()
-    without_f = ["time", "msd", "jump_diffusivity", "tracer_diffusivity", "conductivity", "havens_ratio"]
-    assert reference.series[without_f].equals(results.series[without_f])
-    np.testing.assert_allclose(reference.series["correlation_factor"], results.series["correlation_factor"], rtol=1e-5)
+    assert reference.series.equals(results.series)
 
 
 @pytest.mark.unit
@@ -367,7 +363,7 @@ def test_example_notebook_runs(tmp_path, monkeypatch):
 
 
 @pytest.mark.unit
-def test_charge_and_hop_length_are_derived():
+def test_charge_is_derived_and_ambiguous_hops_are_rejected():
     from pymatgen.core import Lattice, Structure
 
     rock_salt = Structure.from_spacegroup("Fm-3m", Lattice.cubic(4.2), ["Mg", "O"], [[0, 0, 0], [0.5, 0.5, 0.5]])
@@ -379,25 +375,39 @@ def test_charge_and_hop_length_are_derived():
         kmcpy.Simulation(supercell, events=kmcpy.HopEvents(cutoff=3.0), **parts, temperature=1000, kmc_passes=1)
     )
     assert mg.mobile_species == "Mg" and mg.mobile_charge == 2.0
-    assert mg.hop_distance == pytest.approx(4.2 / np.sqrt(2))
+    np.testing.assert_allclose(np.linalg.norm(mg.hop_vectors, axis=1), 4.2 / np.sqrt(2))
 
-    # Hops of two different lengths: warn and use their root mean square.
-    cell = Structure(Lattice.orthorhombic(3.0, 4.0, 10.0), ["Na"] * 3, [[0, 0, 0], [0.5, 0, 0], [0, 0.5, 0]])
+    # A hop of half the cell: +a/2 and -a/2 are equally near, so its direction is ambiguous.
+    cell = Structure(Lattice.orthorhombic(3.0, 4.0, 10.0), ["Na"] * 3, [[0, 0, 0], [0.5, 0, 0], [0, 0.25, 0]])
     na_lattice = kmcpy.LatticeStructure(cell, {"Na": ["Na", "X"]})
-    events = EventLibrary()
-    events.add_event(HopEvent(mobile_site_indices=(0, 1), local_site_indices=()))
-    events.add_event(HopEvent(mobile_site_indices=(0, 2), local_site_indices=()))
+    events = EventLibrary.from_arrays([[0, 1], [0, 2]], [0, 0, 0], [])
     events.set_index_metadata(na_lattice.active_site_order)
-    events.generate_event_dependencies()
-    mixed = kmcpy.Simulation(
-        na_lattice,
-        events=events,
-        model=parts["model"],
-        occupation=[0, 1, 1],
-        mobile_charge=1.0,
-        temperature=1000,
-        kmc_passes=1,
+    ambiguous = kmcpy.Simulation(
+        na_lattice, events=events, model=parts["model"], occupation=[0, 1, 1],
+        mobile_charge=1.0, temperature=1000, kmc_passes=1,
     )
-    with pytest.warns(UserWarning, match="hop lengths from 1.500 to 2.000"):
-        engine = KMCEngine(mixed)
-    assert engine.hop_distance == pytest.approx(np.sqrt((1.5**2 + 2.0**2) / 2))
+    with pytest.raises(ValueError, match="active sites 0 and 1 .* two equally near periodic images"):
+        KMCEngine(ambiguous)
+
+
+@pytest.mark.integration
+def test_correlation_factor_weights_each_hop_by_its_own_length():
+    from pymatgen.core import Lattice, Structure
+
+    # Hops of 3 A (along a) and 4 A (along b) in a 4x4x1 cell.
+    cell = Structure(Lattice.orthorhombic(3.0, 4.0, 10.0), ["Na"], [[0, 0, 0]])
+    lattice = kmcpy.LatticeStructure(cell, {"Na": ["Na", "X"]}).make_supercell((4, 4, 1))
+    simulation = kmcpy.Simulation(
+        lattice, events=kmcpy.HopEvents(cutoff=4.5), model=kmcpy.RuleBarrierModel.constant_barrier(300.0),
+        occupation=Occupation.random(lattice, {"Na": 0.5}, seed=3), temperature=600, kmc_passes=20,
+        random_seed=5,
+    )
+    engine = KMCEngine(simulation)
+    assert sorted(set(np.round(np.linalg.norm(engine.hop_vectors, axis=1), 6))) == [3.0, 4.0]
+    results = engine.run()
+    tracker = engine._active_tracker
+    lengths_sq = tracker.squared_hop_sum[tracker.hop_counter > 0] / tracker.hop_counter[tracker.hop_counter > 0]
+    assert np.all((lengths_sq >= 9.0 - 1e-9) & (lengths_sq <= 16.0 + 1e-9))
+    assert results.correlation_factor == pytest.approx(
+        np.sum(results.final_displacement**2) / np.sum(tracker.squared_hop_sum)
+    )

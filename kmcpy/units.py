@@ -46,7 +46,6 @@ UNIT_CONVENTIONS: dict[str, str] = {
     "sim_time": "s",
     "property_sampling_time_interval": "s",
     "length": "Angstrom",
-    "elementary_hop_distance": "Angstrom",
     "displacement": "Angstrom",
     "volume": "Angstrom^3",
     "carrier_concentration": "1/Angstrom^3",

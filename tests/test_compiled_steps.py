@@ -112,6 +112,7 @@ def test_compiled_steps_match_python_steps(lattice, tmp_path, monkeypatch, rate_
     np.testing.assert_array_equal(
         python_tracker.mobile_ion_specie_locations, compiled_tracker.mobile_ion_specie_locations
     )
+    np.testing.assert_array_equal(python_tracker.squared_hop_sum, compiled_tracker.squared_hop_sum)
     assert python_results.series.equals(compiled_results.series)
     _assert_same_properties(python_results.properties, compiled_results.properties)
     if sampling != "every_step":

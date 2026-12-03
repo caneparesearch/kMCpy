@@ -68,8 +68,7 @@ class KMCEngine:
         self.mobile_charge = settings.mobile_charge or _mobile_charge(lattice_structure, self.mobile_species)
         # Every event's hop (Cartesian, Angstrom, first end site to second): fixed by the
         # lattice and the events, so computed once.
-        self.hop_vectors = order.active_site_vectors(self.event_lib.mobile_site_indices)
-        self.hop_distance = _hop_distance(self.hop_vectors)
+        self.hop_vectors = order.active_site_vectors(self.event_lib.mobile_site_indices, check_unique=True)
 
         self.active_sites = order.active_sites()
         self.hop_state_lookup = HopStateLookup.from_active_site_order(order, self.mobile_species)
@@ -224,7 +223,6 @@ class KMCEngine:
                 initial_state=self.state,
                 mobile_species=self.mobile_species,
                 mobile_charge=self.mobile_charge,
-                hop_distance=self.hop_distance,
                 dimension=settings.dimension,
                 temperature=settings.temperature,
                 hop_state_lookup=self.hop_state_lookup,
@@ -290,21 +288,3 @@ def _mobile_charge(lattice_structure: "LatticeStructure", species: str) -> float
         )
         return 1.0
     return float(abs(next(iter(charges))))
-
-
-def _hop_distance(hop_vectors: np.ndarray) -> float:
-    """Hop length of the events in Angstrom (root mean square if they differ).
-
-    Used for the correlation factor until it takes each hop's own length (D22).
-    """
-    lengths = np.linalg.norm(hop_vectors, axis=1)
-    if np.ptp(lengths) > 1e-3:
-        rms = float(np.sqrt(np.mean(lengths**2)))
-        warnings.warn(
-            f"Events have hop lengths from {lengths.min():.3f} to {lengths.max():.3f} "
-            f"Angstrom; the correlation factor uses their root-mean-square {rms:.3f} Angstrom.",
-            UserWarning,
-            stacklevel=4,
-        )
-        return rms
-    return float(np.mean(lengths))

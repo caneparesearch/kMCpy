@@ -70,6 +70,7 @@ def run_steps(
     ion_locations,
     displacement,
     hop_counter,
+    squared_hop_sum,
     hop_displacement,
     executed,
     executed_times,
@@ -127,6 +128,10 @@ def run_steps(
                 for axis in range(3):
                     displacement[ion, axis] += hop_displacement[event, column, axis]
                 hop_counter[ion] += 1
+                dx = hop_displacement[event, column, 0]
+                dy = hop_displacement[event, column, 1]
+                dz = hop_displacement[event, column, 2]
+                squared_hop_sum[ion] += dx * dx + dy * dy + dz * dz
         else:
             dt = 0.0
 
@@ -182,6 +187,7 @@ def run_lce_barrier_steps(
     ion_locations,
     displacement,
     hop_counter,
+    squared_hop_sum,
     hop_displacement,
     executed,
     executed_times,
@@ -214,6 +220,7 @@ def run_lce_barrier_steps(
         ion_locations,
         displacement,
         hop_counter,
+        squared_hop_sum,
         hop_displacement,
         executed,
         executed_times,
@@ -321,13 +328,13 @@ class CompiledSteps:
                 arrays = (
                     *schedules,
                     tracker.ion_at_site(), tracker.mobile_ion_specie_locations,
-                    tracker.displacement, tracker.hop_counter,
+                    tracker.displacement, tracker.hop_counter, tracker.squared_hop_sum,
                     self._tracked_hop_displacement(tracker),
                 )
             else:
                 arrays = (
                     empty_int, empty_float, empty_float,
-                    empty_int, empty_int, np.zeros((0, 3)), empty_int, np.zeros((0, 2, 3)),
+                    empty_int, empty_int, np.zeros((0, 3)), empty_int, empty_float, np.zeros((0, 2, 3)),
                 )
             executed = np.empty(remaining, dtype=np.int64)
             executed_times = np.empty(remaining, dtype=np.float64)

@@ -201,7 +201,6 @@ def main():
     kmc_parser.add_argument("kmc_passes", default=100, type=int)
     kmc_parser.add_argument("temperature", default=298, type=int)
     kmc_parser.add_argument("mobile_ion_charge", default=1.0, type=float)
-    kmc_parser.add_argument("elementary_hop_distance", default=3.47782, type=float)
     kmc_parser.add_argument("dimension", default=3, type=int)
 
     # random
@@ -306,7 +305,6 @@ def main():
             "dimension",
             "mobile_ion_specie",
             "mobile_ion_charge",
-            "elementary_hop_distance",
             "model_type",
             "model_file",
             "event_file",

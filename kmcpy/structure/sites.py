@@ -226,25 +226,32 @@ _IMAGE_SHIFTS = np.array(
 )
 
 
-def nearest_image_vectors(frac_delta, lattice_matrix) -> np.ndarray:
+def nearest_image_vectors(frac_delta, lattice_matrix, return_margin: bool = False):
     """Cartesian vectors (rows) of the nearest periodic images of fractional differences.
 
     ``frac_delta`` is ``(n, 3)``. Rounding each fractional component gives
     the nearest image only in a cell that is not skewed or for vectors much
     shorter than the cell, so the 27 images around the rounded one are
     compared; usually the rounded one wins and the result is its vector.
+    With ``return_margin``, also returns how much longer (Angstrom) the
+    second-nearest image is: near 0, the nearest image is ambiguous.
     """
     delta = np.array(frac_delta, dtype=float).reshape(-1, 3)
     delta -= np.round(delta)
     matrix = np.asarray(lattice_matrix, dtype=float)
     vectors = np.empty_like(delta)
+    margin = np.empty(len(delta)) if return_margin else None
     for first in range(0, len(delta), _IMAGE_CHUNK):  # bounds the 27 images held at once
         part = delta[first:first + _IMAGE_CHUNK]
         candidates = part[:, None, :] + _IMAGE_SHIFTS[None, :, :]
         cart = dot_rows(candidates.reshape(-1, 3), matrix).reshape(len(part), len(_IMAGE_SHIFTS), 3)
-        best = np.argmin(np.einsum("nij,nij->ni", cart, cart), axis=1)
+        squared = np.einsum("nij,nij->ni", cart, cart)
+        best = np.argmin(squared, axis=1)
         vectors[first:first + _IMAGE_CHUNK] = cart[np.arange(len(part)), best]
-    return vectors
+        if return_margin:
+            two = np.sqrt(np.partition(squared, 1, axis=1)[:, :2])
+            margin[first:first + _IMAGE_CHUNK] = two[:, 1] - two[:, 0]
+    return (vectors, margin) if return_margin else vectors
 
 
 def make_kmc_supercell(structure: Structure, scaling_matrix=(1, 2, 3)) -> Structure:

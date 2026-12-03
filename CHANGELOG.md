@@ -229,6 +229,18 @@ one HDF5 file during the run. Runs can record their trajectory.
   regression reference was regenerated; initial rates are the old ones,
   permuted). Event files written before keep their order.
   `EventLibrary.take(order)` reorders or selects events.
+- The correlation factor is a ratio of sums over ions,
+  f = sum_i |r_i|^2 / sum_i sum_k |d_ik|^2, where each hop d_ik has its own
+  length from the structure (the tracker adds up the squared hop lengths of
+  every ion, also in compiled steps). Before, it was the mean over ions of
+  |r_i|^2 / (n_i a^2) with one hop length a, ions that never hopped counted
+  as 0 (which pulled f down early in a run), and hops of different lengths
+  got their root-mean-square length with a warning. f is NaN until the
+  first hop. `compute_transport_properties` takes the per-ion squared hop
+  sums instead of `hop_counter` and `elementary_hop_distance`.
+- A simulation whose events include a hop with two equally near periodic
+  images (a hop of half the supercell) raises an error asking for a larger
+  supercell; before, one of the two directions was picked silently.
 
 ### New features
 
