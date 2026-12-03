@@ -499,7 +499,10 @@ run instead of the last sample.
   `kmcpy.models.lce_kernels.typed_nested_indices` is now `nested_indices`.
   The clusters, orbits and model files are unchanged. NASICON, 8 A
   environment: site-centered 1.4 -> 0.09 s (pairs 6 A, triplets 5 A),
-  hop-centered 1.1 -> 0.08 s.
+  hop-centered 1.1 -> 0.08 s. The cost follows the number of clusters,
+  not the number of site combinations: a 12 A environment (170 sites) with
+  pairs 10 A, triplets 8 A and quadruplets 7 A (45k clusters) builds in
+  about 10 s.
 - Setting up large simulations no longer builds pymatgen structures of the
   supercell or anything quadratic in its size. Hop-centered events find each
   site's unit-cell site and cell from the supercell arrays (before, by

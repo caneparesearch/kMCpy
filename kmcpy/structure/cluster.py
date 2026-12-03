@@ -751,23 +751,26 @@ def orbits_by_shape(clusters: Sequence[Cluster]) -> list[Orbit]:
     # the slow match for a few candidates; representatives are still tried
     # in order, so each cluster joins the same orbit as with a plain scan.
     groups: list[list[Cluster]] = []
-    buckets: dict[tuple, list[int]] = {}
+    # Per (size, species counts): group indices and their sorted distances.
+    buckets: dict[tuple, tuple[list[int], list[np.ndarray]]] = {}
     for cluster in clusters:
-        bucket = buckets.setdefault((len(cluster.site_indices), cluster.signature), [])
+        members, lengths_of = buckets.setdefault((len(cluster.site_indices), cluster.signature), ([], []))
         lengths = np.asarray(cluster.bond_distances, dtype=float)
-        for index in bucket:
-            representative = groups[index][0]
-            reference = np.asarray(representative.bond_distances, dtype=float)
-            if len(lengths):
-                largest = max(lengths[-1], reference[-1])
-                tolerance = (_MATCH_ATOL + _MATCH_RTOL * largest) * (1 + 1e-9)
-                if np.any(np.abs(lengths - reference) > tolerance):
-                    continue
-            if representative == cluster:
-                groups[index].append(cluster)
+        candidates = range(len(members))
+        if members and len(lengths):
+            reference = np.asarray(lengths_of)
+            largest = np.maximum(lengths[-1], reference[:, -1])
+            tolerance = (_MATCH_ATOL + _MATCH_RTOL * largest) * (1 + 1e-9)
+            close = np.all(np.abs(reference - lengths) <= tolerance[:, None], axis=1)
+            candidates = np.flatnonzero(close).tolist()
+        for position in candidates:
+            group = groups[members[position]]
+            if group[0] == cluster:
+                group.append(cluster)
                 break
         else:
-            bucket.append(len(groups))
+            members.append(len(groups))
+            lengths_of.append(lengths)
             groups.append([cluster])
     orbits = []
     for group in groups:
