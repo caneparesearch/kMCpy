@@ -125,7 +125,7 @@ def test_compiled_steps_match_python_steps(lattice, tmp_path, monkeypatch, rate_
         np.testing.assert_array_equal(trajectory.times, reference.times)
         np.testing.assert_array_equal(trajectory.keyframe_steps, reference.keyframe_steps)
         assert trajectory.occupation_at(trajectory.last_step) == compiled_results.final_occupation
-    assert len(reference.events) == compiled_kmc.settings.kmc_passes * compiled_kmc._mobile_site_count_for_pass()
+    assert len(reference.events) == compiled_kmc.settings.kmc_passes * compiled_kmc.pass_length()
 
 
 @pytest.mark.integration
@@ -193,21 +193,21 @@ def test_compiled_steps_load_from_the_numba_cache_in_a_new_process(tmp_path):
 @pytest.mark.unit
 def test_python_steps_for_models_and_subclasses_without_a_kernel(lattice):
     rules = KMCEngine(_simulation(lattice, model=kmcpy.RuleBarrierModel.constant_barrier(300.0)))
-    assert rules._compiled_steps() is None
+    assert rules.compiled_steps() is None
 
     kmc = KMCEngine(_simulation(lattice))
-    assert kmc._compiled_steps() is not None
+    assert kmc.compiled_steps() is not None
 
     class CountingEngine(KMCEngine):
         def update(self, event_index, dt=0.0):
             super().update(event_index, dt=dt)
 
     kmc.__class__ = CountingEngine
-    assert kmc._compiled_steps() is None
+    assert kmc.compiled_steps() is None
 
     patched = KMCEngine(_simulation(lattice))
     patched.update = lambda event_index, dt=0.0: KMCEngine.update(patched, event_index, dt)
-    assert patched._compiled_steps() is None
+    assert patched.compiled_steps() is None
 
 
 @pytest.mark.unit
@@ -235,7 +235,7 @@ def test_python_steps_for_tracker_subclasses(lattice, tmp_path, monkeypatch):
     monkeypatch.setattr(engine_module, "Tracker", RecordingTracker)
     kmc = KMCEngine(_simulation(lattice))
     kmc.run()
-    assert len(updates) == kmc.state.step - 2 * kmc._mobile_site_count_for_pass()
+    assert len(updates) == kmc.state.step - 2 * kmc.pass_length()
 
 
 @pytest.mark.unit

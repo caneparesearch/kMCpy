@@ -37,7 +37,8 @@ and model, event and initial-state files from before still load.
 | `EventLib` | `EventLibrary` |
 | `LocalClusterExpansion.fit(corr_fname=, ekra_fname=, ...)` | `LCEBarrierModel.fit(entries)` with `NEBEntry` objects, or `fit_data(...)` |
 | `State`, `state.occupations` (a list) | `SimulationState`, `state.occupation` (an `Occupation`), `state.occupations` (an `int8` array) |
-| `LocalSiteOrder`, `LocalEnvironmentEnumerator`, `OccupationBasis`, `BasisOccupation`, `SiteMapping`, `LCEModelParameters` | `LocalOrderingConvention`, `LocalStructureEnumerator`, `IndicatorBasis`, `EncodedOccupation`, `AllowedSpecies`, `LCEParameters` |
+| `LocalSiteOrder`, `LocalEnvironmentEnumerator`, `SiteMapping`, `LCEModelParameters` | `LocalOrderingConvention`, `LocalStructureEnumerator`, `AllowedSpecies`, `LCEParameters` |
+| occupation (0/1) basis, `OccupationBasis`, `BasisOccupation` | removed; `ChebyshevBasis` only (rebuild and refit occupation-basis models) |
 
 Seeded runs give other trajectories than in 0.4 (events are numbered in
 spatial order), and the transport attributes are estimates over the whole
@@ -95,10 +96,17 @@ run instead of the last sample.
   occupation slot still takes an object with `build(lattice_structure)`,
   which now returns an `Occupation`.
 - `SimulationState` moved to `kmcpy.structure.state` (still exported from
-  `kmcpy.simulator`). The basis classes (`ChebyshevBasis`,
-  `OccupationBasis`, `BasisOccupation`, `get_basis`, `register_basis`)
-  moved from `kmcpy.structure` to `kmcpy.models` (`kmcpy.models.basis`);
-  model files that name the old module still load.
+  `kmcpy.simulator`). `ChebyshevBasis` moved from `kmcpy.structure` to
+  `kmcpy.models` (`kmcpy.models.basis`); model files that name the old
+  module still load.
+- The occupation (0/1) basis is removed, with `OccupationBasis`,
+  `BasisOccupation`, the `BasisFunction` base class, `get_basis` and
+  `register_basis`: the cluster expansion only uses `ChebyshevBasis`, which
+  keeps `site_basis_values`, `num_site_basis_functions` and its model-file
+  entry (no `match_value`, `flip`, `to_occupation`, ... any more). A model
+  file with an occupation basis raises an error asking to rebuild and refit:
+  its kMC rates were wrong before (see Fixes). Chebyshev model files,
+  including all models kMCpy shipped, are unchanged.
 - `LatticeStructure` and `LocalLatticeStructure` no longer take
   `basis_type` (and `LocalLatticeStructure` no longer takes
   `is_write_basis`); the cluster expansion always uses the Chebyshev basis.
@@ -264,19 +272,24 @@ run instead of the last sample.
   (module `kmcpy.structure.local_ordering_convention`),
   `LocalEnvironmentEnumerator` / `LocalEnvironmentEnumeration` ->
   `LocalStructureEnumerator` / `EnumeratedLocalStructure` (module
-  `kmcpy.structure.local_structure_enumerator`), `OccupationBasis` /
-  `BasisOccupation` -> `IndicatorBasis` / `EncodedOccupation` (basis type
-  `"occupation"` unchanged in files), `SiteMapping` -> `AllowedSpecies`,
+  `kmcpy.structure.local_structure_enumerator`), `SiteMapping` -> `AllowedSpecies`,
   `LCEModelParameters` -> `LCEParameters`, and
   `LatticeStructure.site_index(label)` -> `template_site_index(label)` (it
   returns an index of the template structure). `ActiveSiteOrder` is internal
   (`kmcpy.structure.active_site_order`, no longer exported from
   `kmcpy.structure`). `FitReport` is exported from `kmcpy.models`.
 - Removed unused helpers: `LocalLatticeStructure.match_with_reference`,
-  `is_equivalent_to` and `ordered_neighbor_info_from_finder`;
-  `EncodedOccupation.equivalent_to`, `count_match`, `count_mismatch`,
-  `get_match_indices` and `get_mismatch_indices`;
-  `EventLibrary.get_event` (use `events[i]`); `kmcpy.structure.cluster.match_clusters`
+  `is_equivalent_to`, `ordered_neighbor_info_from_finder` and
+  `get_environment_signature` (use `to_cluster().signature`);
+  `LocalClusterSpace.write_representative_clusters` and
+  `get_corr_from_structure` (use `get_occ_corr_from_structure`);
+  `LocalClusterExpansion.load_parameters_from_file` (use
+  `set_parameters(LCEParameters.from_file(...))`);
+  `EventLibrary.get_event` (use `events[i]`) and `get_dependency_statistics`;
+  `HopStateLookup.annotate_event` (use `hop_codes`);
+  `kmcpy.simulator.property.describe_property_calculations` and
+  `BUILTIN_PROPERTY_UNITS`; `kmcpy.units.unit_for`,
+  `MODEL_PROPERTY_UNITS` and `ANGSTROM_CUBED_TO_CM_CUBED`; `kmcpy.structure.cluster.match_clusters`
   (use `ClusterMatcher`); `kmcpy.callables.accepts_keyword`;
   `kmcpy.event.generators.normalize_supercell_tuple`.
 - Generated events are in spatial order: by the cell of the start site,
@@ -349,6 +362,12 @@ run instead of the last sample.
 
 ### Fixes
 
+- Cluster expansions with the occupation (0/1) basis gave wrong kMC rates:
+  NEB fitting read occupied sites as 1 and vacant ones as 0, but the
+  simulation passed species-state indices (0 for the first species, so
+  occupied) to the same features. The basis is removed (see Breaking API
+  changes); the Chebyshev basis, the default and the only one kMCpy shipped
+  models with, was not affected.
 - GUI (`start_kmcpy_gui`): `fitLCEmodel` failed at once (it read an option
   only the other commands have), and `KMCSimulation` ran the KRA LCE file
   alone as the rate model and ignored the fitting results and the ΔE part;
@@ -513,6 +532,13 @@ run instead of the last sample.
 
 ### Internal
 
+- Methods other modules or tests call are no longer private:
+  `Simulation.resolved_events()`, `resolved_model()`, `initial_state()`,
+  `input_record()` and `attachments` (used by the engine);
+  `KMCEngine.pass_length()`, `compiled_steps()` and `run_steps()`;
+  `Tracker.records(name)`; `LocalOrderingConvention.sort_key`;
+  `EventGenerator.site_selection_kind`;
+  `kmcpy.structure.active_site_order.make_supercell_with_properties`.
 - The result-file writer is split: `ResultsWriter` writes what any KMC run
   has (settings, input, units, versions, series, properties, transport
   blocks, final displacements, `complete`), and `LatticeResultsWriter` adds

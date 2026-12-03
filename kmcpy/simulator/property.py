@@ -13,7 +13,6 @@ from kmcpy.units import (
     ANGSTROM_SQUARED_TO_CM_SQUARED,
     BOLTZMANN_CONSTANT_MEV_PER_K,
     CONDUCTIVITY_MS_PER_CM_FACTOR,
-    TRANSPORT_PROPERTY_UNITS,
 )
 
 if TYPE_CHECKING:
@@ -32,7 +31,6 @@ class PropertySpec:
     max_records: Optional[int] = None
     enabled: bool = True
     on_error: Optional[Callable[[Exception, "SimulationState", int, float], bool]] = None
-    last_trigger_step: int = 0
     last_trigger_time: Optional[float] = None
 
 
@@ -133,11 +131,6 @@ BUILTIN_PROPERTY_FIELDS = (
     "correlation_factor",
 )
 
-BUILTIN_PROPERTY_UNITS = {
-    field: TRANSPORT_PROPERTY_UNITS[field] for field in BUILTIN_PROPERTY_FIELDS
-}
-
-
 def make_property_spec(
     func: Callable[["SimulationState", int, float], Any],
     *,
@@ -175,32 +168,6 @@ def make_property_spec(
         enabled=bool(enabled),
         on_error=on_error,
     )
-
-
-def describe_property_calculations(
-    *,
-    builtin_enabled: Mapping[str, bool],
-    attached_properties: Mapping[str, PropertySpec],
-) -> dict[str, list[str]]:
-    """Return enabled/disabled built-ins and custom callbacks."""
-    built_in_enabled = [
-        name for name in BUILTIN_PROPERTY_FIELDS if builtin_enabled.get(name, True)
-    ]
-    built_in_disabled = [
-        name for name in BUILTIN_PROPERTY_FIELDS if not builtin_enabled.get(name, True)
-    ]
-    attached_enabled = [
-        name for name, spec in attached_properties.items() if spec.enabled
-    ]
-    attached_disabled = [
-        name for name, spec in attached_properties.items() if not spec.enabled
-    ]
-    return {
-        "built_in_enabled": built_in_enabled,
-        "built_in_disabled": built_in_disabled,
-        "attached_enabled": attached_enabled,
-        "attached_disabled": attached_disabled,
-    }
 
 
 def set_property_enabled_flag(
@@ -300,11 +267,11 @@ class PropertyPlan:
         """
         Return callback specs with runtime sampling counters reset.
 
-        Trackers mutate ``last_trigger_step`` and ``last_trigger_time`` while
+        Trackers mutate ``last_trigger_time`` while
         sampling, so each run must receive fresh spec objects.
         """
         return [
-            replace(spec, last_trigger_step=0, last_trigger_time=None)
+            replace(spec, last_trigger_time=None)
             for spec in self._attached_properties.values()
         ]
 

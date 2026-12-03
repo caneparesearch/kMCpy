@@ -80,10 +80,10 @@ def run_one(shape: tuple[int, int, int], events_kind: str, steps: int, model_kin
     stage("engine", start)
 
     engine.rng = np.random.default_rng(1)
-    compiled = engine._compiled_steps()
-    engine._run_steps(min(steps, 1000), compiled)  # warm-up (compilation)
+    compiled = engine.compiled_steps()
+    engine.run_steps(min(steps, 1000), compiled)  # warm-up (compilation)
     start = time.perf_counter()
-    engine._run_steps(steps, compiled)
+    engine.run_steps(steps, compiled)
     step_us = (time.perf_counter() - start) / steps * 1e6
 
     atoms = len(lattice.template_structure) * int(np.prod(shape))

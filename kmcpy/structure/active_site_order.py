@@ -420,7 +420,7 @@ class ActiveSiteOrder(MSONable):
             )
         return self._cache_structure(
             "full",
-            _make_supercell_with_properties(
+            make_supercell_with_properties(
                 template_structure=self.template_structure,
                 primitive_active_lookup=self.primitive_to_active,
                 supercell_shape=self.supercell_shape,
@@ -536,7 +536,7 @@ def _normalize_supercell_shape(
     return shape
 
 
-def _make_supercell_with_properties(
+def make_supercell_with_properties(
     template_structure: Structure,
     primitive_active_lookup: Mapping[int, int],
     supercell_shape: tuple[int, int, int],

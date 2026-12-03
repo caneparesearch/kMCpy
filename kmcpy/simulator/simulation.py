@@ -149,7 +149,7 @@ class Simulation:
         self.settings = SimulationSettings(**settings)
         self._event_lib: EventLibrary | None = None
         self._model = None
-        self._attachments: list[tuple[Callable, dict[str, Any]]] = []
+        self.attachments: list[tuple[Callable, dict[str, Any]]] = []
 
     def attach(
         self,
@@ -191,9 +191,9 @@ class Simulation:
         make_property_spec(
             func,
             **options,
-            existing_names={spec.get("name") or getattr(f, "__name__", None) for f, spec in self._attachments},
+            existing_names={spec.get("name") or getattr(f, "__name__", None) for f, spec in self.attachments},
         )
-        self._attachments.append((func, options))
+        self.attachments.append((func, options))
         return self
 
     def run(self, output: str | Path | None = None) -> "Results":
@@ -241,12 +241,12 @@ class Simulation:
 
     # ----- the parts, resolved once -----------------------------------------
 
-    def _resolved_events(self) -> EventLibrary:
+    def resolved_events(self) -> EventLibrary:
         """The event library, generated or loaded once."""
         if self._event_lib is None:
             events = self.events
             if events is None:
-                hop_events = getattr(self._resolved_model(), "hop_events", None)
+                hop_events = getattr(self.resolved_model(), "hop_events", None)
                 events = hop_events() if callable(hop_events) else None
                 if events is None:
                     raise ValueError(
@@ -257,13 +257,13 @@ class Simulation:
             self._event_lib = _resolve_events(events, self.lattice_structure)
         return self._event_lib
 
-    def _resolved_model(self):
+    def resolved_model(self):
         """The rate model, loaded once if it was given as a file."""
         if self._model is None:
             self._model = _resolve_model(self.model)
         return self._model
 
-    def _initial_state(self) -> SimulationState:
+    def initial_state(self) -> SimulationState:
         """A fresh state with the initial occupation."""
         return SimulationState(_resolve_occupation(self.occupation, self.lattice_structure))
 
@@ -289,7 +289,7 @@ class Simulation:
             "run": run,
         }
 
-    def _record(self, initial_occupation: Sequence[int]) -> dict[str, Any]:
+    def input_record(self, initial_occupation: Sequence[int]) -> dict[str, Any]:
         """``as_dict`` with the initial occupation actually used, for result files."""
         data = self.as_dict()
         data["occupation"] = {"occupations": [int(value) for value in initial_occupation]}

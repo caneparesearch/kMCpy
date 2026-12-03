@@ -26,7 +26,10 @@ REQUIRED = {
 
 REMOVED = {
     "kmcpy": ["CompositeLCEModel", "LocalBarrierModel", "BaseModel"],
-    "kmcpy.models": ["CompositeLCEModel", "LocalBarrierModel", "BaseModel", "SiteEnergyModel"],
+    "kmcpy.models": [
+        "CompositeLCEModel", "LocalBarrierModel", "BaseModel", "SiteEnergyModel",
+        "BasisFunction", "IndicatorBasis", "EncodedOccupation", "get_basis", "register_basis",
+    ],
     "kmcpy.simulator": ["KMC", "Configuration", "SystemConfig", "RuntimeConfig", "State", "run"],
     "kmcpy.structure": ["SiteMapping", "ActiveSiteOrder", "LocalSiteOrder", "BasisOccupation", "OccupationBasis"],
     "kmcpy.event": ["EventLib", "EventGenerator"],

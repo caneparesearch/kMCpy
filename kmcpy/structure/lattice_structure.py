@@ -212,7 +212,6 @@ class LatticeStructure:
             active_site_order.active_structure(),
             self.site_mapping.copy(),
         )
-        active_lattice_structure.source_active_site_order = active_site_order
         return active_lattice_structure
 
     def get_occ_from_structure(

@@ -44,7 +44,7 @@ def test_hop_state_lookup_annotates_multistate_mobile_sites():
     lookup = HopStateLookup.from_active_site_order(active_site_order, "Na")
     event = HopEvent(mobile_site_indices=(0, 1), local_site_indices=())
 
-    lookup.annotate_event(event)
+    event.hop_state_codes = tuple(lookup.hop_codes([event.mobile_site_indices])[0].tolist())
 
     assert event.hop_state_codes == (2, 1, 1, 2)
     assert event_direction([2, 1], event) == 1
@@ -74,7 +74,7 @@ def test_hop_state_lookup_marks_non_mobile_endpoints_unavailable():
         vacancy_state_by_site=np.array([1, 1], dtype=np.int64),
     )
 
-    lookup.annotate_event(event)
+    event.hop_state_codes = tuple(lookup.hop_codes([event.mobile_site_indices])[0].tolist())
 
     assert event_direction([0, 1], event) == 0
 

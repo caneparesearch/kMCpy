@@ -7,7 +7,6 @@ import pytest
 
 from kmcpy.event import EventLibrary, HopEvent
 from kmcpy.models.lce_kernels import (
-    correlation,
     decorated_correlation,
     flatten_cluster_indices,
     typed_nested_indices,
@@ -36,16 +35,6 @@ CLUSTER_BASIS_INDICES = [
 ]
 
 
-def _reference_corr(occupation, cluster_site_indices):
-    return np.array(
-        [
-            sum(np.prod([occupation[site] for site in cluster]) for cluster in orbit)
-            for orbit in cluster_site_indices
-        ],
-        dtype=float,
-    )
-
-
 def _reference_decorated_corr(occupation, cluster_site_indices, basis_indices, values):
     corr = []
     for orbit, basis_orbit in zip(cluster_site_indices, basis_indices):
@@ -57,21 +46,6 @@ def _reference_decorated_corr(occupation, cluster_site_indices, basis_indices, v
             total += product
         corr.append(total)
     return np.array(corr)
-
-
-@pytest.mark.unit
-def test_flat_correlation_kernel_matches_nested_reference():
-    occupation = np.array([1, -1, -1, 1], dtype=np.int64)
-    orbit_offsets, cluster_offsets, sites, _ = flatten_cluster_indices(
-        CLUSTER_SITE_INDICES
-    )
-    corr = np.empty(len(CLUSTER_SITE_INDICES))
-
-    correlation(corr, occupation, orbit_offsets, cluster_offsets, sites)
-
-    np.testing.assert_array_equal(
-        corr, _reference_corr(occupation, CLUSTER_SITE_INDICES)
-    )
 
 
 @pytest.mark.unit
@@ -106,9 +80,22 @@ def test_flat_decorated_kernel_matches_nested_reference():
     )
 
 
+
+def _set_clusters(space, clusters):
+    """Give a hand-made cluster space its clusters, one site function per site.
+
+    States 0..3 take the values -1, 1, 2, 3 (0 and 1 as in the binary Chebyshev basis).
+    """
+    space.cluster_site_indices = typed_nested_indices(clusters)
+    space.correlation_basis_indices = typed_nested_indices(
+        [[[0] * len(cluster) for cluster in orbit] for orbit in clusters]
+    )
+    space.site_basis_values = np.tile(np.array([[-1.0], [1.0], [2.0], [3.0]]), (8, 1, 1))
+
+
 def _plain_lce():
     model = LocalClusterExpansion(LocalClusterSpace())
-    model.cluster_space.cluster_site_indices = typed_nested_indices([[[0]], [[1]]])
+    _set_clusters(model.cluster_space, [[[0]], [[1]]])
     model.keci = [1.0, 10.0]
     model.empty_cluster = 0.5
     return model
@@ -120,7 +107,7 @@ def test_lce_predict_uses_reassigned_parameters_and_clusters():
     state = make_state([0, 1, 1])
     event = HopEvent(mobile_site_indices=(0, 1), local_site_indices=(1, 2))
 
-    # Local occupations are [1, 1] (active sites 1 and 2).
+    # Active sites 1 and 2 are in state 1: site values [1, 1].
     assert model.predict(events=[event], event_indices=[0], state=state)[0] == pytest.approx(11.5)
 
     model.keci = [2.0, 3.0]
@@ -129,9 +116,9 @@ def test_lce_predict_uses_reassigned_parameters_and_clusters():
     model.keci[1] = 4.0
     assert model.predict(events=[event], event_indices=[0], state=state)[0] == pytest.approx(6.5)
 
-    model.cluster_space.cluster_site_indices = typed_nested_indices([[[0, 1]], [[1]]])
-    state.occupations[2] = -1
-    # Local occupations are [1, -1]: corr = [1 * -1, -1], keci = [2, 4].
+    _set_clusters(model.cluster_space, [[[0, 1]], [[1]]])
+    state.occupations[2] = 0
+    # States [1, 0]: site values [1, -1], corr = [1 * -1, -1], keci = [2, 4].
     assert model.predict(events=[event], event_indices=[0], state=state)[0] == pytest.approx(-5.5)
 
 
@@ -217,9 +204,7 @@ BATCH_EVENTS = [
 
 def _lce(keci, empty_cluster, target="kra"):
     model = LocalClusterExpansion(LocalClusterSpace(), target=target)
-    model.cluster_space.cluster_site_indices = typed_nested_indices(
-        [[[0]], [[1]], [[0, 1]]]
-    )
+    _set_clusters(model.cluster_space, [[[0]], [[1]], [[0, 1]]])
     model.keci = list(keci)
     model.empty_cluster = empty_cluster
     return model
@@ -309,7 +294,7 @@ def test_batched_composite_rates_fall_back_for_custom_submodels():
 
     state = make_state([0, 1, 0, 1])
     delta_e_model = OffsetLCE(LocalClusterSpace(), target="delta_e")
-    delta_e_model.cluster_space.cluster_site_indices = typed_nested_indices([[[0]]])
+    _set_clusters(delta_e_model.cluster_space, [[[0]]])
     delta_e_model.keci = [1.0]
     delta_e_model.empty_cluster = 0.0
     model = _initialized_composite(delta_e_model, state)

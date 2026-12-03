@@ -79,7 +79,7 @@ def test_tracker_uses_precomputed_nonzero_mobile_state():
         vacancy_state_by_site=np.array([1, 1, -1], dtype=np.int64),
     )
     event = types.SimpleNamespace(mobile_site_indices=(0, 1), probability=1.0)
-    lookup.annotate_event(event)
+    event.hop_state_codes = tuple(lookup.hop_codes([event.mobile_site_indices])[0].tolist())
     tracker, _ = _make_tracker(occupations=(2, 1, 0), lookup=lookup)
 
     tracker.update(event=event, dt=0.25)
@@ -96,7 +96,7 @@ def test_tracker_custom_property_step_interval():
     tracker, state = _make_tracker(plan=plan)
     _sample(tracker, state, range(1, 6), 0.1)
 
-    records = tracker._records("custom")
+    records = tracker.records("custom")
     assert [record["step"] for record in records] == [2, 4]
     assert records[-1]["value"]["sites"] == 3
 
@@ -111,9 +111,9 @@ def test_tracker_applies_property_plan_with_fresh_specs():
     assert tracker._enabled_builtin_properties["msd"] is False
     assert list(tracker._properties) == ["custom"]
 
-    tracker._properties["custom"].last_trigger_step = 99
+    tracker._properties["custom"].last_trigger_time = 99.0
     tracker2, _ = _make_tracker(plan=plan)
-    assert tracker2._properties["custom"].last_trigger_step == 0
+    assert tracker2._properties["custom"].last_trigger_time is None
 
 
 @pytest.mark.unit
@@ -129,7 +129,7 @@ def test_tracker_custom_property_time_interval():
     tracker, state = _make_tracker(plan=plan)
     _sample(tracker, state, range(1, 7), 0.4)
 
-    assert [record["step"] for record in tracker._records("time_prop")] == [3, 6]
+    assert [record["step"] for record in tracker.records("time_prop")] == [3, 6]
 
 
 @pytest.mark.unit
@@ -140,7 +140,7 @@ def test_tracker_property_time_interval_ignores_the_run_step_interval():
     tracker, state = _make_tracker(plan=plan)
     _sample(tracker, state, range(1, 7), 0.4)
 
-    assert [record["step"] for record in tracker._records("time_prop")] == [3, 6]
+    assert [record["step"] for record in tracker.records("time_prop")] == [3, 6]
     assert len(tracker.series["time"]) == 3   # the transport series keeps the run's schedule
 
 

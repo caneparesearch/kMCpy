@@ -43,18 +43,12 @@ class HopStateLookup:
         units = np.asarray(active_site_order.active_to_primitive, dtype=np.int64)
         return cls(mobile_state_by_site=unit_mobile[units], vacancy_state_by_site=unit_vacancy[units])
 
-    def annotate_event(self, event: Any) -> None:
-        """Attach hot-loop state codes to an event in compact active-site space."""
-        from_site, to_site = event.mobile_site_indices
-        event.hop_state_codes = (
-            int(self.mobile_state_by_site[int(from_site)]),
-            int(self.vacancy_state_by_site[int(to_site)]),
-            int(self.vacancy_state_by_site[int(from_site)]),
-            int(self.mobile_state_by_site[int(to_site)]),
-        )
-
     def hop_codes(self, mobile_site_indices: np.ndarray) -> np.ndarray:
-        """State codes of hops between the given end sites, ``(n, 4)``: see ``annotate_event``."""
+        """State codes of hops between the given end sites, ``(n, 4)``.
+
+        Per hop: mobile state at the start site, vacancy state at the end site,
+        vacancy state at the start site, mobile state at the end site.
+        """
         mobile = np.asarray(mobile_site_indices, dtype=np.int64).reshape(-1, 2)
         first, second = mobile[:, 0], mobile[:, 1]
         return np.stack(

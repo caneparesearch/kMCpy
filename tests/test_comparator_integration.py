@@ -25,7 +25,7 @@ def test_local_lattice_structure_exposes_cluster():
         len(local_env.structure),
         len(local_env.structure),
     )
-    assert local_env.get_environment_signature() == cluster.signature
+    assert local_env.to_cluster().signature == cluster.signature
 
 
 def test_cluster_matcher_reorders_neighbor_info():

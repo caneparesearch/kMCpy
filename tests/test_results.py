@@ -256,7 +256,7 @@ def test_a_run_with_a_file_keeps_only_unwritten_samples(supercell, monkeypatch):
     assert len(results.series) == 12 and len(results.properties["na"]) > 1
     assert results.series.equals(kmcpy.Results.from_file("nameless.h5").series)
     # Events were written in blocks as the buffer filled, none lost.
-    assert len(results.trajectory.events) == 12 * engine._mobile_site_count_for_pass()
+    assert len(results.trajectory.events) == 12 * engine.pass_length()
 
     # Without a file nothing is written and every sample stays in memory.
     in_memory = _simulation(supercell, kmc_passes=12, name="in_memory").run()

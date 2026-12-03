@@ -324,17 +324,6 @@ class EventLibrary:
         offsets, indices = self.dependency_arrays()
         return indices[offsets[event_index]:offsets[event_index + 1]].tolist()
 
-    def get_dependency_statistics(self):
-        """Number of dependencies per event: total, max, min, mean."""
-        counts = np.diff(self.dependency_arrays()[0])
-        return {
-            "total_events": len(self),
-            "total_dependencies": int(counts.sum()),
-            "max_dependencies_per_event": int(counts.max(initial=0)),
-            "min_dependencies_per_event": int(counts.min(initial=0)),
-            "avg_dependencies_per_event": float(counts.mean()) if len(counts) else 0.0,
-        }
-
     def as_dict(self):
         """The events as arrays (lists) with their active-site order metadata.
 

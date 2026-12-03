@@ -84,8 +84,3 @@ def test_names_removed_in_0_4_are_gone():
     for old_module in ("kmcpy.api", "kmcpy.simulation", "kmcpy.io.neb.data"):
         with pytest.raises(ModuleNotFoundError):
             importlib.import_module(old_module)
-
-def test_units_lookup():
-    from kmcpy.units import unit_for
-
-    assert unit_for("conductivity") == "mS/cm"

@@ -16,9 +16,8 @@ import warnings
 import numpy as np
 from pymatgen.core import Structure
 
-from kmcpy.models.basis import BasisFunction, ChebyshevBasis
+from kmcpy.models.basis import ChebyshevBasis
 from kmcpy.models.lce_kernels import (
-    correlation,
     decorated_correlation,
     flatten_cluster_indices,
     typed_nested_indices,
@@ -303,21 +302,6 @@ class LocalClusterSpace:
         self.fill_correlations(corr, local_occ)
         return occ, corr
 
-    def get_corr_from_structure(
-        self,
-        structure: Structure,
-        reference_local_lattice_structure: Optional[LocalLatticeStructure] = None,
-        tol=None,
-    ):
-        '''get_corr_from_structure() returns a correlation numpy array.
-        '''
-        _, corr = self.get_occ_corr_from_structure(
-            structure,
-            reference_local_lattice_structure=reference_local_lattice_structure,
-            tol=tol,
-        )
-        return corr
-
     def _cluster_orientations(self, orbit: Orbit) -> list[list[tuple[int, ...]]]:
         """``cluster_orientations`` of ``orbit`` under this space's symmetry (the hop's operations, if hop-centered)."""
         operations = self.hop_operations if self.hop_vector is not None else None
@@ -347,8 +331,6 @@ class LocalClusterSpace:
             orbit_partner.append(partner)
             # Position k of the partner's clusters holds the image of position image.index(member[k]).
             position_maps.append([image.index(site) for site in member])
-        if not self.is_decorated():
-            return orbit_partner
         feature_of = {
             (int(meta["orbit_index"]), tuple(meta["basis_indices"])): index
             for index, meta in enumerate(self.correlation_feature_metadata)
@@ -410,19 +392,6 @@ class LocalClusterSpace:
             len(local_lattice_structure.allowed_species[site_index])
             for site_index in local_site_indices
         ]
-
-        if not getattr(self.basis, "uses_state_indices", False):
-            self.cluster_site_indices = typed_nested_indices(
-                [
-                    [cluster.site_indices for cluster in orbit.clusters]
-                    for orbit in self.orbits
-                ]
-            )
-            self.correlation_basis_indices = None
-            self.site_basis_values = None
-            self.correlation_feature_metadata = None
-            self.correlation_fingerprints = [orbit.fingerprint for orbit in self.orbits]
-            return
 
         self.site_basis_values = self._build_site_basis_values(
             self.basis_site_state_counts
@@ -518,32 +487,22 @@ class LocalClusterSpace:
 
     def fill_correlations(self, corr: np.ndarray, occupation: np.ndarray) -> None:
         """Fill a correlation vector for an occupation array."""
-        decorated = self.is_decorated()
-        orbit_offsets, cluster_offsets, sites, basis = self.flat_cluster_indices(
-            self.correlation_basis_indices if decorated else None
-        )
-        if decorated:
-            decorated_correlation(
-                corr,
-                occupation.astype(np.int64),
-                orbit_offsets,
-                cluster_offsets,
-                sites,
-                basis,
-                self.site_basis_values,
-            )
-        else:
-            correlation(corr, occupation, orbit_offsets, cluster_offsets, sites)
-
-    def is_decorated(self) -> bool:
-        """Return whether correlations use per-site basis decorations (Chebyshev)."""
-        return (
-            self.correlation_basis_indices is not None
-            and self.site_basis_values is not None
+        orbit_offsets, cluster_offsets, sites, basis = self.flat_cluster_indices()
+        decorated_correlation(
+            corr,
+            occupation.astype(np.int64),
+            orbit_offsets,
+            cluster_offsets,
+            sites,
+            basis,
+            self.site_basis_values,
         )
 
-    def flat_cluster_indices(self, correlation_basis_indices=None):
+    def flat_cluster_indices(self):
         """Return cached flat (CSR-style) arrays for the nested cluster indices.
+
+        Returns ``(orbit_offsets, cluster_offsets, sites, basis)`` from
+        ``cluster_site_indices`` and ``correlation_basis_indices``.
 
         Passing nested ``numba.typed.List`` objects into an ``njit`` function
         costs more than the correlation calculation itself, so the nested
@@ -551,6 +510,7 @@ class LocalClusterSpace:
         or ``correlation_basis_indices``.
         """
         cluster_site_indices = self.cluster_site_indices
+        correlation_basis_indices = self.correlation_basis_indices
         cache = self._flat_cluster_indices_cache
         if (
             cache is not None
@@ -566,22 +526,6 @@ class LocalClusterSpace:
             flat,
         )
         return flat
-
-    def write_representative_clusters(self, filename='representative_clusters.txt'):
-        """
-        Write representative clusters to a text file.
-        
-        Args:
-            filename: Name of the output file
-        """
-        with open(filename, 'w') as f:
-            f.write("Representative Clusters for LocalClusterExpansion\n")
-            f.write("=" * 50 + "\n\n")
-            f.write("Type\tIndex\tmax_length\tmin_length\tPoint Group\tMultiplicity\n")
-            for i, orbit in enumerate(self.orbits):
-                cluster = orbit.clusters[0]  # representative cluster
-                f.write(f"{cluster.type}\t{i}\t{cluster.max_length:.3f}\t{cluster.min_length:.3f}\t{cluster.sym}\t{orbit.multiplicity}\n")
-        logger.info(f"Representative clusters written to {filename}")
 
     def _build(self, local_lattice_structure: LocalLatticeStructure, cutoff_cluster=(6, 6, 6)) -> None:
         """
@@ -730,7 +674,7 @@ class LocalClusterSpace:
         obj = cls()
 
         if data.get("basis") is not None:
-            obj.basis = BasisFunction.from_dict(data["basis"])
+            obj.basis = ChebyshevBasis.from_dict(data["basis"])
         else:
             state_counts = data.get("basis_site_state_counts") or [2]
             obj.basis = ChebyshevBasis(max_states=max(2, max(state_counts)))
@@ -774,9 +718,8 @@ class LocalClusterSpace:
                 stacklevel=2,
             )
         if (
-            getattr(obj.basis, "uses_state_indices", False)
-            and obj.cluster_site_indices is not None
-            and not obj.is_decorated()
+            obj.cluster_site_indices is not None
+            and (obj.correlation_basis_indices is None or obj.site_basis_values is None)
         ):
             raise ValueError(
                 "Chebyshev LocalClusterExpansion model files must include "
@@ -830,7 +773,7 @@ class LocalClusterSpace:
         payload = {
             "@module": self.__class__.__module__,
             "@class": self.__class__.__name__,
-            "basis": self.basis.as_dict() if hasattr(self.basis, "as_dict") else None,
+            "basis": self.basis.as_dict() if self.basis is not None else None,
             "orbits": [orbit.as_dict() for orbit in self.orbits],
             "orbit_fingerprints": self.get_orbit_fingerprints(),
             "cluster_site_indices": cluster_site_indices,

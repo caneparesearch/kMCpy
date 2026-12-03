@@ -176,6 +176,8 @@ def test_a_delta_e_lce_gives_the_energy_change_for_the_events_direction():
     event = HopEvent(mobile_site_indices=(0, 1), local_site_indices=(0, 1))
     delta_e = LocalClusterExpansion(LocalClusterSpace(), target="delta_e")
     delta_e.cluster_space.cluster_site_indices = typed_nested_indices([[[0]]])
+    delta_e.cluster_space.correlation_basis_indices = typed_nested_indices([[[0]]])
+    delta_e.cluster_space.site_basis_values = np.array([[[-1.0], [1.0]]] * 2)
     delta_e.keci = [0.0]
     delta_e.empty_cluster = 40.0
     values = {

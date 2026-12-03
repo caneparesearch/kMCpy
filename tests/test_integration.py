@@ -18,7 +18,6 @@ def test_eventlib_integration():
 
     assert len(event_lib) > 0
     assert hasattr(event_lib, "generate_event_dependencies")
-    assert hasattr(event_lib, "get_dependency_statistics")
 
 
 def test_eventlib_bundled_format():

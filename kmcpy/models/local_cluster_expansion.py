@@ -11,10 +11,7 @@ from kmcpy.event.hop import event_direction
 from kmcpy.models.local_cluster_space import LocalClusterSpace
 from kmcpy.models.fitting.lasso import fit_lce_coefficients, select_alpha
 from kmcpy.models.fitting.report import PartFit
-from kmcpy.models.lce_kernels import (
-    EMPTY_SITE_BASIS_VALUES,
-    LCEKernelInputs,
-)
+from kmcpy.models.lce_kernels import LCEKernelInputs
 
 logger = logging.getLogger(__name__) 
 logging.getLogger('pymatgen').setLevel(logging.WARNING)
@@ -56,8 +53,6 @@ class LocalClusterExpansion(PropertyModel):
         self.empty_cluster: float | None = None
         self.parameter_orbit_fingerprints: list[str] | None = None
         self.parameter_local_environment_hash: str | None = None
-        self.parameter_local_site_order = None
-        self._parameters = None
 
         # compute() cache; see _validate_keci_once().
         self._keci_cache = None
@@ -407,7 +402,7 @@ class LocalClusterExpansion(PropertyModel):
         value times the hop direction, 0 for an event that cannot happen).
         """
         if not self.has_parameters():
-            raise ValueError("No stored parameters found. Call set_parameters() or load_parameters_from_file() first.")
+            raise ValueError("No stored parameters found. Call set_parameters() or fit() first.")
         correlation_count = self._validate_keci_once()
         occupations = state.occupations
         values = np.empty(len(event_indices), dtype=np.float64)
@@ -461,19 +456,14 @@ class LocalClusterExpansion(PropertyModel):
         """Return this model's validated parameters as arrays for batch kernels."""
         correlation_count = self._validate_keci_once()
         space = self.cluster_space
-        decorated = space.is_decorated()
-        orbit_offsets, cluster_offsets, sites, basis = space.flat_cluster_indices(
-            space.correlation_basis_indices if decorated else None
-        )
-        site_basis_values = space.site_basis_values if decorated else EMPTY_SITE_BASIS_VALUES
+        orbit_offsets, cluster_offsets, sites, basis = space.flat_cluster_indices()
         return LCEKernelInputs(
-            decorated,
             correlation_count,
             orbit_offsets,
             cluster_offsets,
             sites,
             basis,
-            np.asarray(site_basis_values, dtype=np.float64),
+            np.asarray(space.site_basis_values, dtype=np.float64),
             np.asarray(self.keci, dtype=np.float64),
             float(self.empty_cluster),
         )
@@ -496,13 +486,11 @@ class LocalClusterExpansion(PropertyModel):
             empty_cluster = parameters.empty_cluster
             orbit_fingerprints = getattr(parameters, "orbit_fingerprints", None)
             local_environment_hash = getattr(parameters, "local_environment_hash", None)
-            local_site_order = getattr(parameters, "local_site_order", None)
         elif isinstance(parameters, dict):
             keci = parameters['keci']
             empty_cluster = parameters['empty_cluster']
             orbit_fingerprints = parameters.get("orbit_fingerprints")
             local_environment_hash = parameters.get("local_environment_hash")
-            local_site_order = parameters.get("local_site_order")
         else:
             raise TypeError("Parameters must be LCEParameters object or dict")
 
@@ -522,22 +510,9 @@ class LocalClusterExpansion(PropertyModel):
             if local_environment_hash is not None
             else self.local_environment_hash
         )
-        self.parameter_local_site_order = local_site_order
-        self._parameters = parameters
         
         logger.info(f"Parameters set for LocalClusterExpansion: keci length={len(self.keci)}, empty_cluster={self.empty_cluster}")
 
-    def load_parameters_from_file(self, filename: str):
-        """
-        Load fitted parameters from a JSON file.
-        
-        Args:
-            filename: Path to the JSON file containing LCE parameters
-        """
-        from kmcpy.models.parameters import LCEParameters
-        
-        parameters = LCEParameters.from_file(filename)
-        self.set_parameters(parameters)
 
     
 

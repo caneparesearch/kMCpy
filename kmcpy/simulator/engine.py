@@ -46,14 +46,14 @@ class KMCEngine:
         self.simulation = simulation
         self.settings = settings = simulation.settings
         self.lattice_structure = lattice_structure = simulation.lattice_structure
-        self.model = simulation._resolved_model()
+        self.model = simulation.resolved_model()
         if not isinstance(self.model, RateModel):
             raise TypeError(
                 f"model must be a kmcpy RateModel, not {type(self.model).__name__}; "
                 "subclass RateModel (or BarrierModel) to get its default hooks"
             )
-        self.event_lib = simulation._resolved_events()
-        self.state = simulation._initial_state()
+        self.event_lib = simulation.resolved_events()
+        self.state = simulation.initial_state()
 
         self.active_site_order = order = lattice_structure.active_site_order
         self.event_lib.validate_index_metadata(order)
@@ -117,7 +117,7 @@ class KMCEngine:
                 max_records=spec.get("max_records"),
                 enabled=spec.get("enabled", True),
             )
-        for func, options in self.simulation._attachments:
+        for func, options in self.simulation.attachments:
             plan.attach(func, **options)
         return plan
 
@@ -149,12 +149,12 @@ class KMCEngine:
             )
             self.rate_sums.update(self.prob_list, updated)
 
-    def _mobile_site_count_for_pass(self) -> int:
+    def pass_length(self) -> int:
         """Number of active sites that can hold the mobile species (one pass)."""
         mobile_states = self.hop_state_lookup.mobile_state_by_site
         return int(np.count_nonzero(mobile_states != INVALID_STATE))
 
-    def _compiled_steps(self) -> CompiledSteps | None:
+    def compiled_steps(self) -> CompiledSteps | None:
         """Compiled steps for this run, or ``None`` to run every step in Python.
 
         Steps run in Python when the model has no compiled kernel, or when
@@ -166,7 +166,7 @@ class KMCEngine:
                 return None
         return CompiledSteps.for_kmc(self)
 
-    def _run_steps(self, n_steps: int, compiled_steps: CompiledSteps | None, tracker: Tracker | None = None) -> None:
+    def run_steps(self, n_steps: int, compiled_steps: CompiledSteps | None, tracker: Tracker | None = None) -> None:
         """Run ``n_steps`` steps, in compiled code where possible.
 
         Without a tracker these are equilibration steps: time does not
@@ -202,15 +202,15 @@ class KMCEngine:
         settings = self.settings
         self.rng = np.random.default_rng(seed=settings.random_seed)
         # One pass is one attempt per active site that can hold the mobile species.
-        pass_length = self._mobile_site_count_for_pass()
-        compiled_steps = self._compiled_steps()
+        pass_length = self.pass_length()
+        compiled_steps = self.compiled_steps()
         logger.info("Steps run in %s", "compiled code" if compiled_steps else "Python")
         # The inputs with the occupation the run starts from (before
         # equilibration), so the recorded simulation runs again the same way.
-        record = self.simulation._record(self.state.occupations)
+        record = self.simulation.input_record(self.state.occupations)
 
         for _ in range(settings.equilibration_passes):
-            self._run_steps(pass_length, compiled_steps)
+            self.run_steps(pass_length, compiled_steps)
 
         event_sites = self.event_lib.mobile_site_indices
         writer = None
@@ -237,7 +237,7 @@ class KMCEngine:
             )
             self._active_tracker = tracker
             for current_pass in range(settings.kmc_passes):
-                self._run_steps(pass_length, compiled_steps, tracker)
+                self.run_steps(pass_length, compiled_steps, tracker)
                 tracker.end_pass(current_pass)
             return tracker.results(
                 settings=settings,

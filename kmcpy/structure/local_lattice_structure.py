@@ -141,7 +141,7 @@ class LocalLatticeStructure(LatticeStructure):
         species first, then x coordinate.
         """
         order = LocalOrderingConvention.from_name(EVENT_SITE_ORDER)
-        return sorted(neighbor_info, key=lambda x: order._sort_key(x["site"]))
+        return sorted(neighbor_info, key=lambda x: order.sort_key(x["site"]))
 
     def to_cluster(self):
         """Return this local environment as a finite structural cluster."""
@@ -150,10 +150,6 @@ class LocalLatticeStructure(LatticeStructure):
             site_indices=self.site_indices,
         )
     
-    def get_environment_signature(self) -> tuple:
-        """Get a signature that uniquely identifies the environment type."""
-        return self.to_cluster().signature
-
     def get_ordered_site_signature(self) -> list[dict[str, Any]]:
         """Get an order-sensitive signature for this local environment."""
         return ordered_site_signature(self.structure)

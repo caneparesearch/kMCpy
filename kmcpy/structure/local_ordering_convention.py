@@ -138,7 +138,7 @@ class LocalOrderingConvention(MSONable):
 
     def sort_local_env_sites(self, local_env_sites: list[Any]) -> list[Any]:
         """Sort ``get_sites_in_sphere`` results according to this order."""
-        return sorted(local_env_sites, key=lambda item: self._sort_key(item[0]))
+        return sorted(local_env_sites, key=lambda item: self.sort_key(item[0]))
 
     def order_local_env_sites(
         self,
@@ -163,7 +163,7 @@ class LocalOrderingConvention(MSONable):
         """Whether a site is the center itself (by position, so periodic images are kept)."""
         return np.linalg.norm(site_info[0].coords - center_site.coords) <= self.center_match_tolerance
 
-    def _sort_key(self, site: Any) -> tuple[Any, ...]:
+    def sort_key(self, site: Any) -> tuple[Any, ...]:
         values: list[Any] = []
         for key in self.sort_keys:
             if key == "species_string":

@@ -148,7 +148,7 @@ def _read_local_states(space, structure, center, rotation, tol) -> np.ndarray:
             raise ValueError(
                 f"{label} found on local site {index}, which allows {'/'.join(allowed)}"
             )
-        values.append(space.basis.state_value(allowed.index(label), len(allowed)))
+        values.append(allowed.index(label))
     return np.array(values)
 
 

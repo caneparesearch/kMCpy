@@ -1,369 +1,66 @@
-"""
-Unit tests for basis functions and Occupation class in kmcpy.models.basis.
+"""ChebyshevBasis: the site basis of the local cluster expansion and its model-file entry.
 
-This test suite covers:
-- IndicatorBasis and ChebyshevBasis functionality
-- Occupation class with both basis types
-- Basis conversion operations
-- Edge cases and error conditions
+The site-function values are tested in ``test_multicomponent_chebyshev.py``.
 """
 
-import pytest
+import json
+
 import numpy as np
-from kmcpy.models.basis import IndicatorBasis, ChebyshevBasis, EncodedOccupation
+import pytest
+
+from kmcpy.models.basis import ChebyshevBasis
+from kmcpy.models.local_cluster_expansion import LocalClusterExpansion
+from pathlib import Path
+
+FILES = Path(__file__).parent / "files"
 
 
-class TestOccupationBasis:
-    """Test the IndicatorBasis class."""
-    
-    def test_init(self):
-        """Test IndicatorBasis initialization."""
-        basis = IndicatorBasis()
-        assert basis.vacant_value == 0
-        assert basis.occupied_value == 1
-        assert basis.valid_values == {0, 1}
-        assert basis.basis_function == [0, 1]
-    
-    def test_is_occupied(self):
-        """Test occupation detection."""
-        basis = IndicatorBasis()
-        assert basis.is_occupied(1) is True
-        assert basis.is_occupied(0) is False
-    
-    def test_is_vacant(self):
-        """Test vacancy detection."""
-        basis = IndicatorBasis()
-        assert basis.is_vacant(0) is True
-        assert basis.is_vacant(1) is False
-    
-    def test_flip(self):
-        """Test value flipping."""
-        basis = IndicatorBasis()
-        assert basis.flip(0) == 1
-        assert basis.flip(1) == 0
-    
-    def test_basis_conversions(self):
-        """Test conversion to/from Chebyshev basis."""
-        basis = IndicatorBasis()
-        # To Chebyshev
-        assert basis.to_chebyshev(0) == 1   # vacant -> state 1
-        assert basis.to_chebyshev(1) == 0   # occupied -> state 0
-        # From Chebyshev
-        assert basis.from_chebyshev(1) == 0   # state 1 -> vacant
-        assert basis.from_chebyshev(0) == 1   # state 0 -> occupied
+@pytest.mark.unit
+def test_round_trip_and_function_counts():
+    basis = ChebyshevBasis(max_states=3)
+    again = ChebyshevBasis.from_dict(json.loads(json.dumps(basis.as_dict())))
+    assert again.max_states == 3
+    assert [basis.num_site_basis_functions(n) for n in (1, 2, 3, 4)] == [1, 1, 2, 3]
+    assert basis.site_basis_values(3).shape == (3, 2)
+    with pytest.raises(ValueError):
+        ChebyshevBasis(max_states=1)
 
 
-class TestChebyshevBasis:
-    """Test the ChebyshevBasis class."""
-    
-    def test_init(self):
-        """Test ChebyshevBasis initialization."""
-        basis = ChebyshevBasis()
-        assert basis.match_value == 0
-        assert basis.mismatch_value == 1
-        assert basis.vacant_value == 1
-        assert basis.occupied_value == 0
-        assert basis.valid_values == {0, 1}
-        assert basis.basis_function == [[-1.0], [1.0]]
-    
-    def test_is_occupied(self):
-        """Test occupation detection."""
-        basis = ChebyshevBasis()
-        assert basis.is_occupied(0) is True
-        assert basis.is_occupied(1) is False
-    
-    def test_is_vacant(self):
-        """Test vacancy detection."""
-        basis = ChebyshevBasis()
-        assert basis.is_vacant(1) is True
-        assert basis.is_vacant(0) is False
-    
-    def test_flip(self):
-        """Test value flipping."""
-        basis = ChebyshevBasis()
-        assert basis.flip(0) == 1
-        assert basis.flip(1) == 0
-    
-    def test_basis_conversions(self):
-        """Test conversion to/from occupation basis."""
-        basis = ChebyshevBasis()
-        # To occupation
-        assert basis.to_occupation(1) == 0   # state 1 (vacant) -> 0 (vacant)
-        assert basis.to_occupation(0) == 1   # state 0 (occupied) -> 1 (occupied)
-        # From occupation
-        assert basis.from_occupation(0) == 1   # 0 (vacant) -> state 1
-        assert basis.from_occupation(1) == 0   # 1 (occupied) -> state 0
+@pytest.mark.unit
+def test_reads_entries_written_before_0_5():
+    old = {"@module": "kmcpy.structure.basis", "@class": "ChebyshevBasis", "name": "chebyshev", "max_states": 2}
+    assert ChebyshevBasis.from_dict(old).max_states == 2
 
 
-class TestOccupation:
-    """Test the Occupation class."""
-    
-    def test_init_chebyshev(self):
-        """Test Occupation initialization with Chebyshev basis."""
-        occ = EncodedOccupation([0, 1, 0, 1], basis='chebyshev')
-        assert occ.basis == 'chebyshev'
-        assert occ.values == [0, 1, 0, 1]
-        assert len(occ) == 4
-    
-    def test_init_occupation(self):
-        """Test initialization with occupation basis."""
-        occ = EncodedOccupation([0, 1, 0, 1], basis='occupation')
-        assert occ.basis == 'occupation'
-        assert occ.values == [0, 1, 0, 1]
-        assert len(occ) == 4
-    
-    def test_init_validation_chebyshev(self):
-        """Test validation with Chebyshev basis."""
-        # Valid values
-        # Test with chebyshev basis (should work)
-        EncodedOccupation([0, 1], basis='chebyshev')  # Should not raise
-        
-        # Invalid values
-        with pytest.raises(ValueError, match="Invalid values"):
-            EncodedOccupation([-1, 1], basis='chebyshev')  # -1 not valid in Chebyshev
-    
-    def test_init_validation_occupation(self):
-        """Test validation with occupation basis."""
-        # Valid values
-        EncodedOccupation([0, 1], basis='occupation')  # Should not raise
-        
-        # Invalid values
-        with pytest.raises(ValueError, match="Invalid values"):
-            EncodedOccupation([-1, 1], basis='occupation')  # -1 not valid in occupation
-        
-    def test_properties(self):
-        """Test basic properties."""
-        occ = EncodedOccupation([0, 1, 0], basis='chebyshev')
-        assert occ.basis == 'chebyshev'
-        assert np.array_equal(occ.data, np.array([0, 1, 0]))
-        assert occ.values == [0, 1, 0]
-        assert len(occ) == 3
-    
-    def test_indexing_and_slicing(self):
-        """Test indexing and slicing operations."""
-        occ = EncodedOccupation([0, 1, 0, 1], basis='chebyshev')
-        
-        # Single index
-        assert occ[0] == 0
-        assert occ[1] == 1
-        
-        # Slicing returns new Occupation
-        sub_occ = occ[1:3]
-        assert isinstance(sub_occ, EncodedOccupation)
-        assert sub_occ.values == [1, 0]
-        assert sub_occ.basis == 'chebyshev'
-    
-    def test_setitem(self):
-        """Test setting values."""
-        occ = EncodedOccupation([0, 0], basis='chebyshev')
-        occ[0] = 1
-        assert occ[0] == 1
-        
-        # Setting invalid value should raise error
-        with pytest.raises(ValueError):
-            occ[1] = 2  # Invalid for binary Chebyshev basis
-    
-    def test_iteration(self):
-        """Test iteration over occupation values."""
-        occ = EncodedOccupation([0, 1, 0], basis='chebyshev')
-        values = list(occ)
-        assert values == [0, 1, 0]
-    
-    def test_equality(self):
-        """Test equality comparison."""
-        occ1 = EncodedOccupation([0, 1], basis='chebyshev')
-        occ2 = EncodedOccupation([0, 1], basis='chebyshev')
-        occ3 = EncodedOccupation([0, 1], basis='occupation')
-        occ4 = EncodedOccupation([1, 0], basis='chebyshev')
-        
-        assert occ1 == occ2  # Same values and basis
-        assert occ1 != occ3  # Different basis
-        assert occ1 != occ4  # Different values
-        assert occ1 != "not an occupation"  # Different type
-    
-    def test_string_representations(self):
-        """Test string representations."""
-        occ = EncodedOccupation([0, 1], basis='chebyshev')
-        assert "EncodedOccupation([0, 1], basis='chebyshev')" in repr(occ)
-        assert "Chebyshev occupation: [0, 1]" in str(occ)
-    
-    def test_count_operations_chebyshev(self):
-        """Test counting operations with Chebyshev basis."""
-        occ = EncodedOccupation([0, 1, 0, 1, 1], basis='chebyshev')
-        assert occ.count_occupied() == 2  # Two state-0 values
-        assert occ.count_vacant() == 3    # Three state-1 values
-    
-    def test_count_operations_occupation(self):
-        """Test counting operations with occupation basis."""
-        occ = EncodedOccupation([0, 1, 0, 1, 1], basis='occupation')
-        assert occ.count_occupied() == 3  # Three 1 values
-        assert occ.count_vacant() == 2    # Two 0 values
-    
-    def test_get_indices_chebyshev(self):
-        """Test getting indices with Chebyshev basis."""
-        occ = EncodedOccupation([0, 1, 0, 1], basis='chebyshev')
-        assert occ.get_occupied_indices() == [0, 2]  # state 0 at indices 0, 2
-        assert occ.get_vacant_indices() == [1, 3]    # state 1 at indices 1, 3
-    
-    def test_get_indices_occupation(self):
-        """Test getting indices with occupation basis."""
-        occ = EncodedOccupation([0, 1, 0, 1], basis='occupation')
-        assert occ.get_occupied_indices() == [1, 3]  # 1 at indices 1, 3
-        assert occ.get_vacant_indices() == [0, 2]    # 0 at indices 0, 2
-    
-    def test_flip_operations(self):
-        """Test flipping operations."""
-        occ = EncodedOccupation([0, 1, 0], basis='chebyshev')
-        
-        # Flip single index - returns new object
-        flipped = occ.flip(0)
-        assert flipped.values == [1, 1, 0]
-        assert occ.values == [0, 1, 0]  # Original unchanged
-        
-        # Flip multiple indices
-        flipped = occ.flip([0, 2])
-        assert flipped.values == [1, 1, 1]
-        
-        # Flip in-place
-        occ.flip_inplace(1)
-        assert occ.values == [0, 0, 0]
-    
-    def test_basis_conversion(self):
-        """Test basis conversion."""
-        # Chebyshev to occupation
-        cheb_occ = EncodedOccupation([0, 1, 0, 1], basis='chebyshev')
-        occ_occ = cheb_occ.to_basis('occupation')
-        assert occ_occ.basis == 'occupation'
-        assert occ_occ.values == [1, 0, 1, 0]
-        
-        # Occupation to Chebyshev  
-        occ_occ = EncodedOccupation([0, 1, 0, 1], basis='occupation')
-        cheb_occ = occ_occ.to_basis('chebyshev')
-        assert cheb_occ.basis == 'chebyshev'
-        assert cheb_occ.values == [1, 0, 1, 0]
-        
-        # Same basis - should return equivalent object
-        same = cheb_occ.to_basis('chebyshev')
-        assert same == cheb_occ
-        
-        # Invalid target basis
-        with pytest.raises(ValueError, match="Unknown basis"):
-            cheb_occ.to_basis('invalid')
-    
-    def test_copy(self):
-        """Test copying."""
-        occ = EncodedOccupation([0, 1], basis='chebyshev')
-        copied = occ.copy()
-        
-        assert copied == occ
-        assert copied is not occ  # Different objects
-        assert copied._data is not occ._data  # Different arrays
-        
-        # Modifying copy doesn't affect original
-        copied.flip_inplace(0)
-        assert copied != occ
-    
-    def test_factory_methods_chebyshev(self):
-        """Test factory methods with Chebyshev basis."""
-        # zeros (all vacant = state 1)
-        occ = EncodedOccupation.zeros(3, basis='chebyshev')
-        assert occ.values == [1, 1, 1]
-        assert occ.count_vacant() == 3
-        
-        # ones (all occupied/first species = state 0)
-        occ = EncodedOccupation.ones(3, basis='chebyshev')
-        assert occ.values == [0, 0, 0]
-        assert occ.count_occupied() == 3
-    
-    def test_factory_methods_occupation(self):
-        """Test factory methods with occupation basis."""
-        # zeros (all vacant = 0)
-        occ = EncodedOccupation.zeros(3, basis='occupation')
-        assert occ.values == [0, 0, 0]
-        assert occ.count_vacant() == 3
-        
-        # ones (all occupied = 1)
-        occ = EncodedOccupation.ones(3, basis='occupation')
-        assert occ.values == [1, 1, 1]
-        assert occ.count_occupied() == 3
-    
-    def test_numpy_array_input(self):
-        """Test initialization with numpy arrays."""
-        arr = np.array([0, 1, 0])
-        occ = EncodedOccupation(arr, basis='chebyshev')
-        assert occ.values == [0, 1, 0]
-    
-    def test_tuple_input(self):
-        """Test initialization with tuples."""
-        occ = EncodedOccupation((0, 1, 0), basis='chebyshev')
-        assert occ.values == [0, 1, 0]
-    
-    def test_edge_cases(self):
-        """Test edge cases."""
-        # Empty occupation
-        empty = EncodedOccupation([], basis='chebyshev')
-        assert len(empty) == 0
-        assert empty.count_occupied() == 0
-        assert empty.count_vacant() == 0
-        assert empty.get_occupied_indices() == []
-        assert empty.get_vacant_indices() == []
-        
-        # Single site
-        single = EncodedOccupation([0], basis='chebyshev')
-        assert len(single) == 1
-        assert single.count_occupied() == 1
-        
-        # Large array
-        large = EncodedOccupation.zeros(1000, basis='chebyshev')
-        assert len(large) == 1000
-        assert large.count_vacant() == 1000
-    
-    def test_validation_disabled(self):
-        """Test that validation can be disabled."""
-        # This should not raise an error even with invalid values
-        occ = EncodedOccupation([0, 2, -5], basis='chebyshev', validate=False)
-        assert occ.values == [0, 2, -5]
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    "entry",
+    [
+        {"@module": "kmcpy.structure.basis", "@class": "OccupationBasis", "name": "occupation"},
+        {"@module": "kmcpy.models.basis", "@class": "IndicatorBasis", "name": "occupation"},
+    ],
+)
+def test_occupation_basis_models_are_rejected(entry):
+    with pytest.raises(ValueError, match="occupation"):
+        ChebyshevBasis.from_dict(entry)
+
+    data = json.loads((FILES / "input" / "lce.json").read_text())
+
+    def replace(node):
+        if isinstance(node, dict):
+            for key, value in node.items():
+                if key == "basis":
+                    node[key] = entry
+                else:
+                    replace(value)
+
+    replace(data)
+    with pytest.raises(ValueError, match="occupation"):
+        LocalClusterExpansion.from_dict(data)
 
 
-class TestBasisIntegration:
-    """Test integration between basis classes and EncodedOccupation."""
-    
-    def test_roundtrip_conversion(self):
-        """Test roundtrip conversion between bases."""
-        original_cheb = EncodedOccupation([0, 1, 0, 1], basis='chebyshev')
-        
-        # Convert to occupation and back
-        occ_version = original_cheb.to_basis('occupation')
-        back_to_cheb = occ_version.to_basis('chebyshev')
-        
-        assert back_to_cheb == original_cheb
-        
-        # Test the other direction
-        original_occ = EncodedOccupation([0, 1, 0, 1], basis='occupation')
-        cheb_version = original_occ.to_basis('chebyshev')
-        back_to_occ = cheb_version.to_basis('occupation')
-        
-        assert back_to_occ == original_occ
-    
-    def test_consistent_operations_across_bases(self):
-        """Test that operations give consistent results across bases."""
-        # Create equivalent occupations in both bases
-        cheb_occ = EncodedOccupation([0, 1, 0, 1, 1], basis='chebyshev')
-        occ_occ = cheb_occ.to_basis('occupation')
-        
-        # Counts should be the same
-        assert cheb_occ.count_occupied() == occ_occ.count_occupied()
-        assert cheb_occ.count_vacant() == occ_occ.count_vacant()
-        
-        # Indices should be the same
-        assert cheb_occ.get_occupied_indices() == occ_occ.get_occupied_indices()
-        assert cheb_occ.get_vacant_indices() == occ_occ.get_vacant_indices()
-        
-        # Flipping should give equivalent results
-        cheb_flipped = cheb_occ.flip(0)
-        occ_flipped = occ_occ.flip(0)
-        assert cheb_flipped.to_basis('occupation') == occ_flipped
-
-
-if __name__ == '__main__':
-    pytest.main([__file__, '-v'])
+@pytest.mark.unit
+def test_bundled_models_use_chebyshev():
+    model = LocalClusterExpansion.from_file(FILES / "input" / "lce.json")
+    assert isinstance(model.cluster_space.basis, ChebyshevBasis)
+    assert np.array_equal(model.cluster_space.site_basis_values[:, :2, 0], np.tile([-1.0, 1.0], (12, 1)))

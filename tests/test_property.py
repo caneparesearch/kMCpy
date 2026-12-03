@@ -1,11 +1,10 @@
 import numpy as np
 
-from kmcpy.simulator.property import BUILTIN_PROPERTY_UNITS, compute_transport_properties
+from kmcpy.simulator.property import compute_transport_properties
 from kmcpy.units import (
     ANGSTROM_SQUARED_TO_CM_SQUARED,
     BOLTZMANN_CONSTANT_MEV_PER_K,
     CONDUCTIVITY_MS_PER_CM_FACTOR,
-    TRANSPORT_PROPERTY_UNITS,
 )
 
 
@@ -83,22 +82,6 @@ def test_correlation_factor_is_nan_before_the_first_hop():
     )
 
     assert np.isnan(metrics["correlation_factor"])
-
-
-def test_builtin_property_units_are_explicit():
-    assert BUILTIN_PROPERTY_UNITS == {
-        key: TRANSPORT_PROPERTY_UNITS[key]
-        for key in (
-            "msd",
-            "jump_diffusivity",
-            "tracer_diffusivity",
-            "conductivity",
-            "havens_ratio",
-            "correlation_factor",
-        )
-    }
-    assert TRANSPORT_PROPERTY_UNITS["jump_diffusivity"] == "cm^2/s"
-    assert TRANSPORT_PROPERTY_UNITS["conductivity"] == "mS/cm"
 
 
 def test_correlation_factor_is_a_ratio_of_sums_over_ions_with_their_own_hop_lengths():

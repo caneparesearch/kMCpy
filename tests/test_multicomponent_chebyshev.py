@@ -18,8 +18,6 @@ from kmcpy.io.neb import match_neb_entry
 def test_chebyshev_basis_uses_q_minus_one_functions_for_multicomponent_sites():
     basis = ChebyshevBasis(max_states=4)
 
-    assert basis.uses_state_indices
-    assert basis.valid_values == {0, 1, 2, 3}
     assert basis.num_site_basis_functions(4) == 3
     a, b = 3 / np.sqrt(5), 1 / np.sqrt(5)
     np.testing.assert_allclose(
@@ -121,7 +119,6 @@ def test_lce_expands_multicomponent_chebyshev_decorated_features():
     # Al = 0 -> (-1.2247, 0.7071), Mg = 2 -> (1.2247, 0.7071). The point orbit
     # has both sites; the pair's (0, 1) and (1, 0) decorations are one
     # feature (the two sites are equivalent), summed over both orderings.
-    assert model.cluster_space.basis.uses_state_indices
     assert [meta["basis_indices"] for meta in model.cluster_space.correlation_feature_metadata] == [
         [0], [1], [0, 0], [0, 1], [1, 1],
     ]

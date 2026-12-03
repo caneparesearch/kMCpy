@@ -3,7 +3,6 @@
 import pytest
 from pymatgen.core import DummySpecies, Lattice, Species, Structure
 
-from kmcpy.event.generators import EventGenerator
 from kmcpy.event.hop import HopStateLookup
 from kmcpy.structure import AllowedSpecies
 from kmcpy.structure.active_site_order import ActiveSiteOrder
@@ -61,9 +60,8 @@ def test_site_mapping_strictness_for_unmapped_sites():
 def test_mobile_species_accepts_every_vacancy_label(vacancy_label):
     site_mapping = {"Na": ["Na", vacancy_label], "Si": ["Si", "P"], "O": "O"}
 
-    assert AllowedSpecies(site_mapping).mobile_species() == ["Na"]
     # Previously "Va"/"VA" failed with "Could not infer mobile species".
-    assert EventGenerator._mobile_species_from_site_mapping(site_mapping) == ["Na"]
+    assert AllowedSpecies(site_mapping).mobile_species() == ["Na"]
 
 
 def test_lattice_structure_and_active_site_order_share_site_mapping():

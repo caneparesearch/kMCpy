@@ -1,7 +1,10 @@
-# Choose Basis Functions
+# Basis Functions
 
 Basis functions convert occupation states into numerical features for local
-cluster expansion.
+cluster expansion. kMCpy uses one basis, the discrete Chebyshev basis
+([`ChebyshevBasis`][kmcpy.models.basis.ChebyshevBasis]); there is nothing to
+choose, but the species order and the number of species per site decide the
+features.
 
 ## Occupation State Indices
 
@@ -63,6 +66,14 @@ pair features, not `3 x 3`.
     neither orthonormal functions nor symmetric decorations; kMCpy warns when it
     loads one. Rebuild and refit them. Binary models are unchanged.
 
+!!! note
+    The occupation (0/1) basis is removed in 0.5. Its kMC rates were wrong
+    before (the simulation passed species-state indices where the fit used
+    occupation values), so model files that use it raise an error when
+    loaded: rebuild them with `LCEBarrierModel.build` and fit again. For
+    binary sites both bases describe the same models; only the coefficients
+    differ.
+
 ## Cost
 
 More species per site increases the number of decorated cluster features. The
@@ -75,5 +86,5 @@ is useful only if the training data can constrain it.
 ## Practical Rules
 
 - Keep the same `site_mapping` species order throughout fitting and kMC.
-- Refit if you change the basis, local site order, cutoff, or allowed species.
+- Refit if you change the local site order, cutoff, or allowed species.
 - Check the correlation matrix shape before fitting.

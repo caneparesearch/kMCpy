@@ -33,8 +33,8 @@ def test_active_site_order_builds_its_supercell_once_and_returns_copies(monkeypa
     from kmcpy.structure import active_site_order as module
 
     builds = []
-    make = module._make_supercell_with_properties
-    monkeypatch.setattr(module, "_make_supercell_with_properties", lambda **kw: builds.append(1) or make(**kw))
+    make = module.make_supercell_with_properties
+    monkeypatch.setattr(module, "make_supercell_with_properties", lambda **kw: builds.append(1) or make(**kw))
     mapping = {"Na": ["Na", "X"], "O": "O", "Si": ["Si", "P"]}
     order = ActiveSiteOrder.from_structure_and_mapping(_structure(), mapping, supercell_shape=(2, 1, 1))
 
@@ -96,7 +96,6 @@ def test_lattice_structure_exposes_active_site_order():
 
     assert model.active_site_order.active_site_count == 3
     assert len(active_model.template_structure) == 3
-    assert hasattr(active_model, "source_active_site_order")
 
 
 def test_supercell_sites_are_unit_site_major_and_wrapped_into_the_cell():

@@ -457,7 +457,7 @@ class Results:
                 writer.start_trajectory(
                     keyframe_interval=trajectory.keyframe_interval,
                     start_step=trajectory.start_step,
-                    n_sites=len(self._occupation_values()),
+                    n_sites=len(_values(self.final_occupation)),
                     events=trajectory.has_events,
                 )
                 for step, time, occupation in trajectory.frames():
@@ -465,7 +465,7 @@ class Results:
                 if trajectory.has_events:
                     writer.append_events(trajectory.events, trajectory.times)
             writer.write_final(
-                self._occupation_values(),
+                _values(self.final_occupation),
                 self.final_displacement,
                 self.final_hop_counter,
                 step=self.final_step,
@@ -475,9 +475,6 @@ class Results:
             writer.finish(complete=self.complete)
         finally:
             writer.close()
-
-    def _occupation_values(self) -> np.ndarray:
-        return _values(self.final_occupation)
 
     def _event_sites(self) -> np.ndarray:
         if self.path is not None:

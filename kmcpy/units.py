@@ -15,7 +15,6 @@ BOLTZMANN_CONSTANT_MEV_PER_K: float = 8.617333262145e-2
 # Length and volume conventions.
 ANGSTROM_TO_CM: float = 1.0e-8
 ANGSTROM_SQUARED_TO_CM_SQUARED: float = ANGSTROM_TO_CM**2
-ANGSTROM_CUBED_TO_CM_CUBED: float = ANGSTROM_TO_CM**3
 
 
 # Conductivity convention.
@@ -71,13 +70,3 @@ TRANSPORT_PROPERTY_UNITS: dict[str, str] = {
     "correlation_factor": UNIT_CONVENTIONS["correlation_factor"],
 }
 
-
-MODEL_PROPERTY_UNITS: dict[str, str] = {
-    "barrier": UNIT_CONVENTIONS["barrier"],
-    "probability": UNIT_CONVENTIONS["probability"],
-}
-
-
-def unit_for(quantity: str, default: str | None = None) -> str | None:
-    """Return the configured unit label for a named quantity."""
-    return UNIT_CONVENTIONS.get(quantity, default)

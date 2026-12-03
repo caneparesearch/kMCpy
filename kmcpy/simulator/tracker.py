@@ -337,7 +337,6 @@ class Tracker:
                 value = spec.callback(self.state, step, sim_time)
             except Exception as exc:
                 self._handle_callback_error(spec=spec, exc=exc, step=step, sim_time=sim_time)
-                spec.last_trigger_step = step
                 spec.last_trigger_time = sim_time
                 continue
             if spec.store:
@@ -348,7 +347,6 @@ class Tracker:
                     sim_time=sim_time,
                     value=value,
                 )
-            spec.last_trigger_step = step
             spec.last_trigger_time = sim_time
 
         if self.keyframe_interval is not None and step % self.keyframe_interval == 0:
@@ -486,7 +484,7 @@ class Tracker:
             rows.append([name, records[-1].value if records else float("nan"), "user-defined"])
         logger.info("Tracker Summary:\n%s", pd.DataFrame(rows, columns=["Property", "Value", "Unit"]).to_string(index=False))
 
-    def _records(self, name: str, start: int = 0) -> list[dict[str, Any]]:
+    def records(self, name: str, start: int = 0) -> list[dict[str, Any]]:
         return [
             {"step": record.step, "time": record.time, "value": record.value}
             for record in self._property_records[name][start:]
@@ -519,10 +517,10 @@ class Tracker:
         for name, spec in self._properties.items():
             if spec.max_records is not None:
                 # Old records are dropped, so the stored ones are replaced.
-                writer.write_properties({name: self._records(name)})
+                writer.write_properties({name: self.records(name)})
             else:
                 records = self._property_records[name]
-                writer.append_property(name, self._records(name, self._records_written[name]))
+                writer.append_property(name, self.records(name, self._records_written[name]))
                 del records[:-1]
                 self._records_written[name] = len(records)
         writer.write_blocks(self.blocks, self.transport_system)
@@ -563,7 +561,7 @@ class Tracker:
             )
         path = None
         series = self.series
-        properties = {name: self._records(name) for name in self._property_records}
+        properties = {name: self.records(name) for name in self._property_records}
         if self.writer is not None:
             self.writer.finish(complete=complete)
             self.writer.close()

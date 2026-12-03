@@ -6,19 +6,11 @@ site-energy cluster expansions, built and fitted from NEB entries), its parts
 ``ExternalDeltaEModel``/``ExternalSiteMapping`` for energy changes from
 external codes. Models that are fitted have a ``fit``
 method; ``register_model`` (``kmcpy.register_model``) adds your own model types.
-The basis functions of the cluster expansions (``ChebyshevBasis``, ...) are
-here too.
+``ChebyshevBasis`` is the site basis of the cluster expansions.
 """
 
 from .base import BarrierModel, Model, PropertyModel, RateModel
-from .basis import (
-    BasisFunction,
-    EncodedOccupation,
-    ChebyshevBasis,
-    IndicatorBasis,
-    get_basis,
-    register_basis,
-)
+from .basis import ChebyshevBasis
 from .local_cluster_space import LocalClusterSpace
 from .local_cluster_expansion import LocalClusterExpansion
 from .rule_barrier_model import BarrierRule, RuleBarrierModel
@@ -42,10 +34,5 @@ __all__ = [
     "ExternalSiteMapping",
     "LCEBarrierModel",
     "FitReport",
-    "BasisFunction",
-    "EncodedOccupation",
     "ChebyshevBasis",
-    "IndicatorBasis",
-    "get_basis",
-    "register_basis",
 ]

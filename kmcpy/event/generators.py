@@ -92,7 +92,7 @@ class EventGenerator:
         return variants
 
     @classmethod
-    def _infer_site_selection_kind(
+    def site_selection_kind(
         cls,
         mobile_ion_identifiers: Any,
         mobile_species: List[str],
@@ -204,7 +204,7 @@ class EventGenerator:
         site_selection_kind = (
             "species"
             if mobile_ion_identifiers is None
-            else self._infer_site_selection_kind(
+            else self.site_selection_kind(
                 mobile_ion_identifiers,
                 mobile_species,
             )

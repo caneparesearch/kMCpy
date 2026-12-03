@@ -20,7 +20,6 @@ import numpy as np
 class LCEKernelInputs(NamedTuple):
     """Arrays describing one ``LocalClusterExpansion`` for the rate kernel."""
 
-    decorated: bool
     correlation_count: int
     orbit_offsets: np.ndarray
     cluster_offsets: np.ndarray
@@ -34,7 +33,6 @@ class LCEKernelInputs(NamedTuple):
     def empty(cls) -> "LCEKernelInputs":
         """Placeholder inputs for an absent submodel (evaluates to zero terms)."""
         return cls(
-            False,
             0,
             np.zeros(1, dtype=np.int64),
             np.zeros(1, dtype=np.int64),
@@ -46,7 +44,7 @@ class LCEKernelInputs(NamedTuple):
         )
 
 
-# Placeholder ``site_basis_values`` for undecorated (plain) models.
+# Placeholder ``site_basis_values`` for an absent submodel.
 EMPTY_SITE_BASIS_VALUES = np.zeros((1, 1, 1), dtype=np.float64)
 
 
@@ -102,27 +100,6 @@ def flatten_cluster_indices(cluster_site_indices, cluster_basis_indices=None):
 
 
 @nb.njit(cache=True)
-def correlation(corr, occ_latt, orbit_offsets, cluster_offsets, sites):
-    """
-    Calculate correlation function for cluster expansion.
-    
-    Args:
-        corr: Output correlation array
-        occ_latt: Occupation array for the lattice
-        orbit_offsets: Flat cluster indices from ``flatten_cluster_indices``.
-        cluster_offsets: Flat cluster indices from ``flatten_cluster_indices``.
-        sites: Flat cluster indices from ``flatten_cluster_indices``.
-    """
-    for i in range(len(orbit_offsets) - 1): # loop through orbits
-        corr[i] = 0
-        for cluster in range(orbit_offsets[i], orbit_offsets[i + 1]): # loop through clusters in the orbit
-            corr_cluster = 1
-            for position in range(cluster_offsets[cluster], cluster_offsets[cluster + 1]):
-                corr_cluster *= occ_latt[sites[position]]
-            corr[i] += corr_cluster
-
-
-@nb.njit(cache=True)
 def decorated_correlation(
     corr,
     occ_latt,
@@ -153,7 +130,6 @@ def decorated_correlation(
 @nb.njit(cache=True)
 def _lce_value(
     local_occupation,
-    decorated,
     correlation_count,
     orbit_offsets,
     cluster_offsets,
@@ -164,18 +140,15 @@ def _lce_value(
     empty_cluster,
 ):
     corr = np.empty(correlation_count)
-    if decorated:
-        decorated_correlation(
-            corr,
-            local_occupation,
-            orbit_offsets,
-            cluster_offsets,
-            sites,
-            basis,
-            site_basis_values,
-        )
-    else:
-        correlation(corr, local_occupation, orbit_offsets, cluster_offsets, sites)
+    decorated_correlation(
+        corr,
+        local_occupation,
+        orbit_offsets,
+        cluster_offsets,
+        sites,
+        basis,
+        site_basis_values,
+    )
     return np.dot(corr, keci) + empty_cluster
 
 
@@ -200,7 +173,6 @@ def lce_barrier_rates(
     hop_codes,
     env_offsets,
     env_sites,
-    kra_decorated,
     kra_correlation_count,
     kra_orbit_offsets,
     kra_cluster_offsets,
@@ -210,7 +182,6 @@ def lce_barrier_rates(
     kra_keci,
     kra_empty_cluster,
     has_delta_e_model,
-    site_decorated,
     site_correlation_count,
     site_orbit_offsets,
     site_cluster_offsets,
@@ -277,7 +248,6 @@ def lce_barrier_rates(
 
         e_kra = _lce_value(
             local_occupation,
-            kra_decorated,
             kra_correlation_count,
             kra_orbit_offsets,
             kra_cluster_offsets,
@@ -291,7 +261,6 @@ def lce_barrier_rates(
         if has_delta_e_model:
             delta_e_site = direction * _lce_value(
                 local_occupation,
-                site_decorated,
                 site_correlation_count,
                 site_orbit_offsets,
                 site_cluster_offsets,

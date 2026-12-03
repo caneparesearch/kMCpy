@@ -20,11 +20,11 @@ class TestNa3SbS4(unittest.TestCase):
 
         generator = EventGenerator()
         self.assertEqual(
-            generator._infer_site_selection_kind(("Na+", "Na+"), ["Na"]),
+            generator.site_selection_kind(("Na+", "Na+"), ["Na"]),
             "species",
         )
         self.assertEqual(
-            generator._infer_site_selection_kind(("Na1", "Na2"), ["Na"]),
+            generator.site_selection_kind(("Na1", "Na2"), ["Na"]),
             "label",
         )
 

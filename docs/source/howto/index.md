@@ -16,8 +16,8 @@ For the main workflow, start with the [tutorial overview](../tutorial/index.md).
 
 - [Use local barrier rules](local_barrier_model.md): define constant,
   count-based, and exact local-environment barriers.
-- [Choose basis functions](basis_functions.md): understand occupation and
-  Chebyshev basis functions for binary and multicomponent sites.
+- [Basis functions](basis_functions.md): the Chebyshev basis and its
+  site functions for binary and multicomponent sites.
 - [NEB fitting details](neb_fitting.md): how NEB entries are read, what the
   model file keeps, and migrating from `NEBDataLoader`, after the main
   [LCE workflow](../tutorial/local_environments_neb.md).
