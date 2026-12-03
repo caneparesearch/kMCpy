@@ -7,7 +7,10 @@ import pytest
 
 from kmcpy.event import EventLibrary, HopEvent
 from kmcpy.models.lce_kernels import (
+    NO_CLUSTER_MASKS,
+    binary_cluster_masks,
     decorated_correlation,
+    event_correlation,
     flatten_cluster_indices,
     typed_nested_indices,
 )
@@ -78,6 +81,77 @@ def test_flat_decorated_kernel_matches_nested_reference():
             site_basis_values,
         ),
     )
+
+
+
+def _event_correlation(occupation, cluster_site_indices, basis_indices, site_basis_values, cluster_masks):
+    """``event_correlation`` for one event whose environment is listed out of order in a larger occupation."""
+    n_local = len(occupation)
+    env_sites = np.arange(n_local)[::-1] + 3
+    occupations = np.zeros(n_local + 5, dtype=np.int8)
+    occupations[env_sites] = occupation
+    orbit_offsets, cluster_offsets, sites, basis = flatten_cluster_indices(cluster_site_indices, basis_indices)
+    corr = np.full(len(cluster_site_indices), np.nan)
+    work = np.empty((site_basis_values.shape[0], site_basis_values.shape[2]))
+    full_env = np.concatenate([[0], env_sites])
+    event_correlation(
+        corr, work, occupations, full_env, 1, n_local + 1,
+        orbit_offsets, cluster_offsets, sites, basis, site_basis_values, cluster_masks,
+    )
+    return corr
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("n_local", [4, 64])
+def test_binary_parity_correlation_equals_the_decorated_correlation(n_local):
+    rng = np.random.default_rng(n_local)
+    clusters = [[]] + [
+        [sorted(rng.choice(n_local, size, replace=False).tolist()) for _ in range(rng.integers(1, 6))]
+        for size in (1, 2, 2, 3, 4)
+    ]
+    basis_indices = [[[0] * len(cluster) for cluster in orbit] for orbit in clusters]
+    values = np.tile(np.array([[-1.0], [1.0]]), (n_local, 1, 1))
+    orbit_offsets, cluster_offsets, sites, basis = flatten_cluster_indices(clusters, basis_indices)
+    masks = binary_cluster_masks(cluster_offsets, sites, basis, values)
+    assert len(masks) == len(cluster_offsets) - 1
+    for _ in range(20):
+        occupation = rng.integers(0, 2, n_local)
+        reference = np.empty(len(clusters))
+        decorated_correlation(reference, occupation, orbit_offsets, cluster_offsets, sites, basis, values)
+        np.testing.assert_array_equal(_event_correlation(occupation, clusters, basis_indices, values, masks), reference)
+        np.testing.assert_array_equal(
+            _event_correlation(occupation, clusters, basis_indices, values, NO_CLUSTER_MASKS), reference
+        )
+
+
+@pytest.mark.unit
+def test_gathered_correlation_equals_the_decorated_correlation():
+    occupation = np.array([0, 2, 1, 2], dtype=np.int64)
+    site_basis_values = np.random.default_rng(0).normal(size=(4, 3, 2))
+    orbit_offsets, cluster_offsets, sites, basis = flatten_cluster_indices(CLUSTER_SITE_INDICES, CLUSTER_BASIS_INDICES)
+    assert len(binary_cluster_masks(cluster_offsets, sites, basis, site_basis_values)) == 0
+    reference = np.empty(len(CLUSTER_SITE_INDICES))
+    decorated_correlation(reference, occupation, orbit_offsets, cluster_offsets, sites, basis, site_basis_values)
+    corr = _event_correlation(occupation, CLUSTER_SITE_INDICES, CLUSTER_BASIS_INDICES, site_basis_values, NO_CLUSTER_MASKS)
+    np.testing.assert_array_equal(corr, reference)
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    "values, basis_index",
+    [
+        (np.tile(np.array([[-1.0], [1.0]]), (65, 1, 1)), 0),  # more than 64 sites
+        (np.tile(np.array([[1.0], [-1.0]]), (4, 1, 1)), 0),  # state 0 is not -1
+        (np.tile(np.array([[-1.0], [0.5]]), (4, 1, 1)), 0),
+        (np.random.default_rng(1).normal(size=(4, 3, 2)), 0),  # three species
+        (np.tile(np.array([[-1.0, 0.0], [1.0, 0.0]]), (4, 1, 1)), 1),  # second site function
+    ],
+)
+def test_binary_cluster_masks_only_for_plus_minus_one_sites(values, basis_index):
+    orbit_offsets, cluster_offsets, sites, basis = flatten_cluster_indices(
+        [[[0, 1], [2, 3]]], [[[basis_index, 0], [0, 0]]]
+    )
+    assert binary_cluster_masks(cluster_offsets, sites, basis, values) is NO_CLUSTER_MASKS
 
 
 

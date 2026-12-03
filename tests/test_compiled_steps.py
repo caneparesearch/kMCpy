@@ -129,6 +129,54 @@ def test_compiled_steps_match_python_steps(lattice, tmp_path, monkeypatch, rate_
 
 
 @pytest.mark.integration
+@pytest.mark.parametrize("shared_space", [False, True])
+def test_lce_rates_are_identical_on_every_correlation_path(lattice, monkeypatch, shared_space):
+    """Shared or separate correlations, bit masks or gathered site values, with or without the rate table."""
+    import kmcpy.models.lce_batch_rates as batch_module
+    import kmcpy.models.local_cluster_expansion as lce_module
+    from kmcpy.models.lce_kernels import NO_CLUSTER_MASKS
+
+    model = kmcpy.LCEBarrierModel.from_file(FILES / "input" / "model.json")
+    if shared_space:
+        # A ΔE part on the KRA cluster space: one correlation vector serves both.
+        kra = model.kra_model
+        model.delta_e_model = lce_module.LocalClusterExpansion(kra.cluster_space, target="delta_e")
+        model.delta_e_model.keci = np.random.default_rng(3).normal(0.0, 20.0, len(kra.keci))
+        model.delta_e_model.empty_cluster = 0.0
+    kmc = KMCEngine(_simulation(lattice, model=model, fractions={"Na": 0.75, "P": 0.5}))
+    batch = kmc.model._batch_rates
+    events = np.arange(len(kmc.prob_list))
+
+    def rates(table=True):
+        batch._inputs_key = None
+        env_length = batch.env_length
+        if not table:
+            batch.env_length = None
+        try:
+            return batch.compute(event_indices=events, settings=kmc.settings, state=kmc.state)
+        finally:
+            batch.env_length = env_length
+
+    arguments = batch._kernel_arguments(kmc.settings)
+    assert arguments[10] is shared_space  # shared_correlations
+    assert len(arguments[6]) > 0  # kra cluster masks: binary sites
+    reference = rates(table=False)
+    assert np.all(np.isfinite(reference)) and len(np.unique(reference)) > 2
+    np.testing.assert_array_equal(rates(), reference)
+    np.testing.assert_array_equal(kmc.prob_list, reference)
+    python_rates = super(kmcpy.LCEBarrierModel, kmc.model).compute_rates(
+        events=kmc.event_lib.events, event_indices=events, settings=kmc.settings, state=kmc.state
+    )
+    np.testing.assert_array_equal(python_rates, reference)
+    monkeypatch.setattr(batch_module, "_same_correlations", lambda a, b: False)
+    np.testing.assert_array_equal(rates(table=False), reference)
+    monkeypatch.setattr(lce_module, "binary_cluster_masks", lambda *args: NO_CLUSTER_MASKS)
+    np.testing.assert_array_equal(rates(table=False), reference)
+    monkeypatch.undo()
+    np.testing.assert_array_equal(rates(table=False), reference)
+
+
+@pytest.mark.integration
 def test_compiled_steps_raise_when_no_event_can_happen(lattice, tmp_path):
     kmc = KMCEngine(_simulation(lattice, fractions={"Na": 0.0}))
     assert CompiledSteps.for_kmc(kmc) is not None

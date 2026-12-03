@@ -51,6 +51,14 @@ def _kernel_inputs_key(model) -> tuple:
     )
 
 
+def _same_correlations(a: LCEKernelInputs, b: LCEKernelInputs) -> bool:
+    """Whether two parts compute the same correlation vector (the same cluster space)."""
+    return a.correlation_count == b.correlation_count and all(
+        np.array_equal(getattr(a, name), getattr(b, name))
+        for name in ("orbit_offsets", "cluster_offsets", "sites", "basis", "site_basis_values", "cluster_masks")
+    )
+
+
 class LCEBatchRates:
     """Batched rates of an ``LCEBarrierModel`` whose parts are plain LCEs.
 
@@ -169,9 +177,11 @@ class LCEBatchRates:
         if self.env_length is not None and code_base ** self.env_length <= MAX_RATE_TABLE_ROWS:
             rows = code_base ** self.env_length
         rate_table = np.full((rows or 0, 2), np.nan)
+        kra_inputs = self.kra_model.kernel_inputs()
         arguments = (
-            *self.kra_model.kernel_inputs(),
+            *kra_inputs,
             self.delta_e_model is not None,
+            self.delta_e_model is not None and _same_correlations(kra_inputs, site_inputs),
             *site_inputs,
             attempt_frequency,
             float(BOLTZMANN_CONSTANT_MEV_PER_K * temperature),

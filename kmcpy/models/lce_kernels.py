@@ -5,6 +5,15 @@ Cluster indices are passed as flat CSR-style arrays built by
 objects into ``njit`` functions costs more than the calculation itself.
 ``LCEKernelInputs`` bundles one model's arrays for the batched composite
 rate kernel.
+
+A correlation is a sum over the clusters of an orbit of the product of the
+sites' basis values. The rate kernel takes each event's site values once
+(``gather_site_values``) and multiplies those. When every local site has two
+species, the values are -1 (state 0) and +1 (state 1), so a cluster's product
+is -1 exactly when an odd number of its sites is in state 0: the kernel then
+counts those with one bit mask per cluster (``parity_correlation``). Both
+give the same floating-point values as ``decorated_correlation``, the
+reference used by the Python path.
 """
 
 from __future__ import annotations
@@ -18,7 +27,11 @@ import numpy as np
 
 
 class LCEKernelInputs(NamedTuple):
-    """Arrays describing one ``LocalClusterExpansion`` for the rate kernel."""
+    """Arrays describing one ``LocalClusterExpansion`` for the rate kernel.
+
+    ``cluster_masks`` has one bit mask of local sites per cluster when every
+    site has the binary values -1/+1 (at most 64 sites), else it is empty.
+    """
 
     correlation_count: int
     orbit_offsets: np.ndarray
@@ -26,6 +39,7 @@ class LCEKernelInputs(NamedTuple):
     sites: np.ndarray
     basis: np.ndarray
     site_basis_values: np.ndarray
+    cluster_masks: np.ndarray
     keci: np.ndarray
     empty_cluster: float
 
@@ -39,13 +53,42 @@ class LCEKernelInputs(NamedTuple):
             np.zeros(0, dtype=np.int64),
             np.zeros(0, dtype=np.int64),
             EMPTY_SITE_BASIS_VALUES,
+            NO_CLUSTER_MASKS,
             np.zeros(0, dtype=np.float64),
             0.0,
         )
 
 
-# Placeholder ``site_basis_values`` for an absent submodel.
+# Placeholders for an absent submodel / a model without binary bit masks.
 EMPTY_SITE_BASIS_VALUES = np.zeros((1, 1, 1), dtype=np.float64)
+NO_CLUSTER_MASKS = np.zeros(0, dtype=np.uint64)
+
+
+def binary_cluster_masks(cluster_offsets, sites, basis, site_basis_values) -> np.ndarray:
+    """One bit mask of local sites per cluster, if every site has the values -1, +1.
+
+    Returns ``NO_CLUSTER_MASKS`` when a site has more than two species, the
+    values are not exactly -1 (state 0) and +1 (state 1), a site function
+    other than the first is used, or there are more than 64 local sites.
+    """
+    values = np.asarray(site_basis_values, dtype=np.float64)
+    if (
+        values.ndim != 3
+        or values.shape[0] > 64
+        or values.shape[1] != 2
+        or values.shape[2] != 1
+        or not np.all(values[:, 0, 0] == -1.0)
+        or not np.all(values[:, 1, 0] == 1.0)
+        or np.any(np.asarray(basis) != 0)
+    ):
+        return NO_CLUSTER_MASKS
+    cluster_offsets = np.asarray(cluster_offsets, dtype=np.int64)
+    bits = np.left_shift(np.uint64(1), np.asarray(sites, dtype=np.uint64))
+    masks = np.zeros(len(cluster_offsets) - 1, dtype=np.uint64)
+    for cluster in range(len(masks)):
+        for bit in bits[cluster_offsets[cluster]:cluster_offsets[cluster + 1]]:
+            masks[cluster] |= bit
+    return masks
 
 
 def typed_nested_indices(nested):
@@ -128,28 +171,72 @@ def decorated_correlation(
 
 
 @nb.njit(cache=True)
-def _lce_value(
-    local_occupation,
-    correlation_count,
+def gathered_correlation(corr, site_values, orbit_offsets, cluster_offsets, sites, basis):
+    """``decorated_correlation`` from the site values ``site_values[site, basis_index]`` of one occupation."""
+    for i in range(len(orbit_offsets) - 1):
+        corr[i] = 0.0
+        for cluster in range(orbit_offsets[i], orbit_offsets[i + 1]):
+            corr_cluster = 1.0
+            for position in range(cluster_offsets[cluster], cluster_offsets[cluster + 1]):
+                corr_cluster *= site_values[sites[position], basis[position]]
+            corr[i] += corr_cluster
+
+
+@nb.njit(inline="always")
+def _popcount(x):
+    x = x - ((x >> np.uint64(1)) & np.uint64(0x5555555555555555))
+    x = (x & np.uint64(0x3333333333333333)) + ((x >> np.uint64(2)) & np.uint64(0x3333333333333333))
+    x = (x + (x >> np.uint64(4))) & np.uint64(0x0F0F0F0F0F0F0F0F)
+    return (x * np.uint64(0x0101010101010101)) >> np.uint64(56)
+
+
+@nb.njit(cache=True)
+def parity_correlation(corr, state_zero_mask, orbit_offsets, cluster_masks):
+    """Binary-site correlations: each cluster gives -1 if an odd number of its sites is in state 0, else +1.
+
+    ``state_zero_mask`` has bit ``k`` set when local site ``k`` is in state 0.
+    The sums are small integers, so they equal the floating-point sums of
+    ``decorated_correlation`` exactly.
+    """
+    for i in range(len(orbit_offsets) - 1):
+        odd = 0
+        for cluster in range(orbit_offsets[i], orbit_offsets[i + 1]):
+            odd += _popcount(cluster_masks[cluster] & state_zero_mask) & np.uint64(1)
+        corr[i] = float(orbit_offsets[i + 1] - orbit_offsets[i]) - 2.0 * float(odd)
+
+
+@nb.njit(cache=True)
+def event_correlation(
+    corr,
+    site_values,
+    occupations,
+    env_sites,
+    start,
+    stop,
     orbit_offsets,
     cluster_offsets,
     sites,
     basis,
     site_basis_values,
-    keci,
-    empty_cluster,
+    cluster_masks,
 ):
-    corr = np.empty(correlation_count)
-    decorated_correlation(
-        corr,
-        local_occupation,
-        orbit_offsets,
-        cluster_offsets,
-        sites,
-        basis,
-        site_basis_values,
-    )
-    return np.dot(corr, keci) + empty_cluster
+    """Fill ``corr`` for the environment ``env_sites[start:stop]`` of one event.
+
+    ``site_values`` is a work array of shape ``site_basis_values.shape[::2]``.
+    """
+    n_local = min(stop - start, site_basis_values.shape[0])
+    if len(cluster_masks) > 0:
+        state_zero_mask = np.uint64(0)
+        for offset in range(n_local):
+            if occupations[env_sites[start + offset]] == 0:
+                state_zero_mask |= np.uint64(1) << np.uint64(offset)
+        parity_correlation(corr, state_zero_mask, orbit_offsets, cluster_masks)
+    else:
+        for offset in range(n_local):
+            state = occupations[env_sites[start + offset]]
+            for b in range(site_basis_values.shape[2]):
+                site_values[offset, b] = site_basis_values[offset, state, b]
+        gathered_correlation(corr, site_values, orbit_offsets, cluster_offsets, sites, basis)
 
 
 @nb.njit(cache=True)
@@ -179,15 +266,18 @@ def lce_barrier_rates(
     kra_sites,
     kra_basis,
     kra_site_basis_values,
+    kra_cluster_masks,
     kra_keci,
     kra_empty_cluster,
     has_delta_e_model,
+    shared_correlations,
     site_correlation_count,
     site_orbit_offsets,
     site_cluster_offsets,
     site_sites,
     site_basis,
     site_site_basis_values,
+    site_cluster_masks,
     site_keci,
     site_empty_cluster,
     attempt_frequency,
@@ -198,9 +288,10 @@ def lce_barrier_rates(
 ):
     """Rates of ``LCEBarrierModel`` for many events, in compiled code.
 
-    The arithmetic mirrors the Python path (``predict`` of both parts, then
-    ``BarrierModel.compute_rates``) operation by operation, so both give
-    identical rates.
+    The arithmetic gives the same values as the Python path (``predict`` of
+    both parts, then ``BarrierModel.compute_rates``), so both give identical
+    rates. With ``shared_correlations`` the two parts have the same cluster
+    space and one correlation vector serves both.
 
     A rate depends only on the occupations of the event's environment sites
     and the hop direction. When ``rate_table`` has rows, each rate is stored
@@ -210,6 +301,10 @@ def lce_barrier_rates(
     the same environment length and ``code_base ** length`` rows.
     """
     use_table = rate_table.shape[0] > 0
+    kra_corr = np.empty(kra_correlation_count)
+    kra_values = np.empty((kra_site_basis_values.shape[0], kra_site_basis_values.shape[2]))
+    site_corr = kra_corr if shared_correlations else np.empty(site_correlation_count)
+    site_values = np.empty((site_site_basis_values.shape[0], site_site_basis_values.shape[2]))
     for position in range(len(event_indices)):
         event_index = event_indices[position]
         from_occ = occupations[from_sites[event_index]]
@@ -242,34 +337,21 @@ def lce_barrier_rates(
             else:
                 in_table = False
 
-        local_occupation = np.empty(stop - start, dtype=np.int64)
-        for offset in range(stop - start):
-            local_occupation[offset] = occupations[env_sites[start + offset]]
-
-        e_kra = _lce_value(
-            local_occupation,
-            kra_correlation_count,
-            kra_orbit_offsets,
-            kra_cluster_offsets,
-            kra_sites,
-            kra_basis,
-            kra_site_basis_values,
-            kra_keci,
-            kra_empty_cluster,
+        event_correlation(
+            kra_corr, kra_values, occupations, env_sites, start, stop,
+            kra_orbit_offsets, kra_cluster_offsets, kra_sites, kra_basis,
+            kra_site_basis_values, kra_cluster_masks,
         )
+        e_kra = np.dot(kra_corr, kra_keci) + kra_empty_cluster
         delta_e_site = 0.0
         if has_delta_e_model:
-            delta_e_site = direction * _lce_value(
-                local_occupation,
-                site_correlation_count,
-                site_orbit_offsets,
-                site_cluster_offsets,
-                site_sites,
-                site_basis,
-                site_site_basis_values,
-                site_keci,
-                site_empty_cluster,
-            )
+            if not shared_correlations:
+                event_correlation(
+                    site_corr, site_values, occupations, env_sites, start, stop,
+                    site_orbit_offsets, site_cluster_offsets, site_sites, site_basis,
+                    site_site_basis_values, site_cluster_masks,
+                )
+            delta_e_site = direction * (np.dot(site_corr, site_keci) + site_empty_cluster)
         e_barrier = e_kra + delta_e_site / 2
         rate = arrhenius_rate(attempt_frequency, e_barrier, k_times_temperature)
         rates[position] = rate

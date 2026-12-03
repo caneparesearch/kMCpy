@@ -11,7 +11,7 @@ from kmcpy.event.hop import event_direction
 from kmcpy.models.local_cluster_space import LocalClusterSpace
 from kmcpy.models.fitting.lasso import fit_lce_coefficients, select_alpha
 from kmcpy.models.fitting.report import PartFit
-from kmcpy.models.lce_kernels import LCEKernelInputs
+from kmcpy.models.lce_kernels import LCEKernelInputs, binary_cluster_masks
 
 logger = logging.getLogger(__name__) 
 logging.getLogger('pymatgen').setLevel(logging.WARNING)
@@ -457,13 +457,15 @@ class LocalClusterExpansion(PropertyModel):
         correlation_count = self._validate_keci_once()
         space = self.cluster_space
         orbit_offsets, cluster_offsets, sites, basis = space.flat_cluster_indices()
+        site_basis_values = np.asarray(space.site_basis_values, dtype=np.float64)
         return LCEKernelInputs(
             correlation_count,
             orbit_offsets,
             cluster_offsets,
             sites,
             basis,
-            np.asarray(space.site_basis_values, dtype=np.float64),
+            site_basis_values,
+            binary_cluster_masks(cluster_offsets, sites, basis, site_basis_values),
             np.asarray(self.keci, dtype=np.float64),
             float(self.empty_cluster),
         )

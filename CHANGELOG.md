@@ -478,6 +478,15 @@ run instead of the last sample.
 
 ### Performance
 
+- Faster compiled LCE rates for large local environments. For sites with
+  two species (values -1/+1) each cluster is a 64-bit mask of its sites,
+  and its value is the parity of the sites in state 0 (a popcount); for
+  other sites the environment's site-function values are gathered once per
+  event. The KRA and ΔE parts share one correlation vector when they use
+  the same cluster space, and work arrays are allocated once per call. The
+  rates are bit-identical to before. NASICON with an 8 A environment
+  (48 sites, too large for the rate table): 4.1 -> 0.41 us per rate, and a
+  5x5x5 seeded run 38.7 s -> 6.7 s with the same result.
 - Setting up large simulations no longer builds pymatgen structures of the
   supercell or anything quadratic in its size. Hop-centered events find each
   site's unit-cell site and cell from the supercell arrays (before, by
