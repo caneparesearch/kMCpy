@@ -1,5 +1,7 @@
 import unittest
 
+import numpy as np
+
 import pytest
 import os
 
@@ -15,58 +17,32 @@ class TestNa3SbS4(unittest.TestCase):
         monkeypatch.chdir(tmp_path)
         self.tmp_path = tmp_path
 
-    def test_generate_events_infers_identifier_kind(self):
-        from kmcpy.event.generators import EventGenerator
+    def _lattice(self, shape):
+        import kmcpy
 
-        generator = EventGenerator()
-        self.assertEqual(
-            generator.site_selection_kind(("Na+", "Na+"), ["Na"]),
-            "species",
-        )
-        self.assertEqual(
-            generator.site_selection_kind(("Na1", "Na2"), ["Na"]),
-            "label",
-        )
+        return kmcpy.LatticeStructure.from_cif(
+            f"{file_path}/Na3SbS4_cubic.cif", {"Na": ["Na", "X"], "Sb": "Sb", "S": "S"}
+        ).make_supercell(shape)
 
     def test_generate_events(self):
-        structure_file = f"{file_path}/Na3SbS4_cubic.cif"
-        local_env_cutoff_dict = {("Na+", "Na+"): 5, ("Na+", "Sb5+"): 4}
-        from kmcpy.event.generators import EventGenerator
+        import kmcpy
 
-        reference_local_env_dict = EventGenerator().generate_events(
-            structure_file=structure_file,
-            local_env_cutoff_dict=local_env_cutoff_dict,
-            mobile_ion_identifiers=("Na1", "Na1"),
-            site_mapping={"Na": ["Na", "X"], "Sb": "Sb", "S": "S"},
-            distance_matrix_rtol=0.01,
-            distance_matrix_atol=0.01,
-            find_nearest_if_fail=False,
-            convert_to_primitive_cell=False,
-            export_local_env_structure=True,
-            supercell_shape=[3, 3, 3],
-            event_file=str(self.tmp_path / "events.json"),
-        )
+        lattice = self._lattice((3, 3, 3))
+        events = kmcpy.HopEvents(cutoffs={("Na+", "Na+"): 5, ("Na+", "Sb5+"): 4}, site="Na1").generate(lattice)
+        # Every Na site is alike: the same number of hops and environment sites each.
+        n_na = sum(1 for site in lattice.template_structure if site.properties.get("label") == "Na1") * 27
+        self.assertEqual(len(events) % n_na, 0)
+        self.assertEqual(len(set(np.diff(events.local_offsets).tolist())), 1)
+        np.testing.assert_array_equal(np.bincount(events.mobile_site_indices[:, 0]), len(events) // n_na)
 
-        self.assertEqual(
-            len(reference_local_env_dict), 1
-        )  # only one type of local environment should be found. If more than 1, raise error.
+    def test_generate_events_for_every_mobile_site(self):
+        import kmcpy
 
-    def test_generate_events_with_new_style_arguments(self):
-        structure_file = f"{file_path}/Na3SbS4_cubic.cif"
-
-        from kmcpy.event.generators import EventGenerator
-
-        reference_local_env_dict = EventGenerator().generate_events(
-            structure_file=structure_file,
-            site_mapping={"Na": ["Na", "X"], "Sb": "Sb", "S": "S"},
-            local_env_cutoff=5.0,
-            supercell_shape=[2, 2, 2],
-            event_file=str(self.tmp_path / "events.json"),
-            rtol=0.01,
-            atol=0.01,
-        )
-
-        self.assertGreaterEqual(len(reference_local_env_dict), 1)
+        lattice = self._lattice((2, 2, 2))
+        by_label = kmcpy.HopEvents(cutoff=5.0, site="Na1").generate(lattice)
+        every_site = kmcpy.HopEvents(cutoff=5.0).generate(lattice)
+        np.testing.assert_array_equal(every_site.mobile_site_indices, by_label.mobile_site_indices)
+        np.testing.assert_array_equal(every_site.local_sites, by_label.local_sites)
 
     def test_generate_local_cluster_expansion(self):
         from kmcpy.models.local_cluster_expansion import LocalClusterExpansion

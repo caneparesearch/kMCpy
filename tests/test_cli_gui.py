@@ -1,5 +1,6 @@
 """The GUI commands (``start_kmcpy_gui``), run through the parser without Gooey."""
 
+import ast
 import json
 import shutil
 from pathlib import Path
@@ -8,8 +9,10 @@ import numpy as np
 import pytest
 
 from kmcpy.cli.gui_wrapper import build_parser, run_command
+from kmcpy.event import EventLibrary, HopEvents
 from kmcpy.models.parameters import LCEParameters
 from kmcpy.simulator.results import Results
+from kmcpy.structure.lattice_structure import LatticeStructure
 
 FILES = Path(__file__).parent / "files"
 CIF = FILES / "EntryWithCollCode15546_Na4Zr2Si3O12_573K.cif"
@@ -37,11 +40,15 @@ def test_fit_lce_model_writes_coefficients_and_results(tmp_path):
 def test_local_cluster_expansion_and_generate_events(tmp_path):
     _run("LocalClusterExpansion", CIF, "yes", "Na1", "Na2", SITE_MAPPING, 4.0, 10, 6, 6, 0,
          tmp_path / "lce.json")
-    _run("GenerateEvents", CIF, "yes", "Na1", "Na2", "Na+,Na+,4.0;Na+,Si4+,4.0", SITE_MAPPING,
+    _run("GenerateEvents", CIF, "yes", "Na1", "Na+,Na+,4.0;Na+,Si4+,4.0", SITE_MAPPING,
          tmp_path, "2,1,1", "WARNING", "events.json")
 
     assert json.loads((tmp_path / "lce.json").read_text())
-    assert (tmp_path / "events.json").exists()
+    events = EventLibrary.from_file(tmp_path / "events.json")
+    lattice = LatticeStructure.from_cif(CIF, ast.literal_eval(SITE_MAPPING), primitive=True).make_supercell((2, 1, 1))
+    expected = HopEvents(cutoffs={("Na+", "Na+"): 4.0, ("Na+", "Si4+"): 4.0}, site="Na1").generate(lattice)
+    np.testing.assert_array_equal(events.mobile_site_indices, expected.mobile_site_indices)
+    np.testing.assert_array_equal(events.local_sites, expected.local_sites)
 
 
 @pytest.mark.slow

@@ -35,6 +35,7 @@ and model, event and initial-state files from before still load.
 | `initialize_state(simulation_state, event_lib, structure, config, ...)` | `initialize_state(state, event_library, settings)` |
 | `Event`, `mobile_ion_indices`, `local_env_indices` | `HopEvent`, `mobile_site_indices`, `local_site_indices` |
 | `EventLib` | `EventLibrary` |
+| `EventGenerator().generate_events(structure_file=, local_env_cutoff_dict=, mobile_ion_identifiers=("Na1", "Na2"), ...)` | `HopEvents(cutoffs=, site="Na1").generate(lattice_structure)` |
 | `LocalClusterExpansion.fit_data(correlation_matrix, targets, ...)` | `fit_correlations(correlation_matrix, targets, ...)` |
 | `LocalClusterExpansion.fit(corr_fname=, ekra_fname=, ...)` | `LCEBarrierModel.fit(entries)` with `NEBEntry` objects, or `fit_correlations(...)` |
 | `State`, `state.occupations` (a list) | `SimulationState`, `state.occupation` (an `Occupation`), `state.occupations` (an `int8` array) |
@@ -219,9 +220,15 @@ run instead of the last sample.
   `build_orbits` and `build_symmetry_orbits` methods are removed.
 - `EventLib` is `EventLibrary` (event files unchanged), and
   `kmcpy.simulator.simulation.register_event_source` is
-  `kmcpy.event.register_event_generator`. `EventGenerator` is no longer
-  exported from `kmcpy.event` (it is the internal engine of `HopEvents`; use
-  `kmcpy.event.generators.EventGenerator` if you need it).
+  `kmcpy.event.register_event_generator`. `EventGenerator`
+  (`generate_events(structure_file=, site_mapping=, supercell_shape=,
+  local_env_cutoff_dict=, mobile_ion_identifiers=, event_file=, ...)`) and
+  `find_atom_indices` are removed: generate events with
+  `HopEvents(cutoff= or cutoffs=, site= or hop=).generate(lattice_structure)`
+  and write them with `EventLibrary.to`. The events are the same. The GUI
+  command `GenerateEvents` takes the start-site label only (the targets are
+  every neighboring site that can hold the ion) and has no
+  `--export_local_env_structure` / `--find_nearest_if_fail` options.
 - `RuleBarrierModel` rules only use quantities that do not depend on the
   order of the local sites (an environment with a rotation axis or a mirror
   has several equally valid orders):
@@ -567,7 +574,6 @@ run instead of the last sample.
   `input_record()` and `attachments` (used by the engine);
   `KMCEngine.pass_length()`, `compiled_steps()` and `run_steps()`;
   `Tracker.records(name)`; `LocalOrderingConvention.sort_key`;
-  `EventGenerator.site_selection_kind`;
   `kmcpy.structure.active_site_order.make_supercell_with_properties`.
 - The result-file writer is split: `ResultsWriter` writes what any KMC run
   has (settings, input, units, versions, series, properties, transport

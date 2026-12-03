@@ -77,7 +77,7 @@ class AllowedSpecies:
     species include a vacancy hosts a mobile species.
 
     This is the physical species mapping used by ``LatticeStructure``,
-    ``ActiveSiteOrder``, and ``EventGenerator``. It is unrelated to the
+    ``ActiveSiteOrder``, and ``HopEvents``. It is unrelated to the
     ``external_sites`` of ``ExternalDeltaEModel``.
     """
 

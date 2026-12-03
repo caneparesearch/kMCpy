@@ -33,7 +33,7 @@ from kmcpy.simulator.simulation import Simulation
 from kmcpy.structure.lattice_structure import LatticeStructure
 from kmcpy.models.lce_barrier_model import LCEBarrierModel
 from kmcpy.models.parameters import LCEParameters
-from kmcpy.event.generators import EventGenerator
+from kmcpy.event.generators import HopEvents
 from kmcpy.io.cif import load_labeled_structure_from_cif
 from kmcpy.models.local_cluster_expansion import LocalClusterExpansion
 from kmcpy.structure.local_lattice_structure import LocalLatticeStructure
@@ -137,8 +137,10 @@ def build_parser() -> argparse.ArgumentParser:
     event_parser.add_argument(
         "convert_to_primitive_cell", choices=["yes", "no"], default="yes"
     )
-    event_parser.add_argument("mobile_ion_specie_identifier", default="Na1")
-    event_parser.add_argument("mobile_ion_specie_2_identifier", default="Na2")
+    event_parser.add_argument(
+        "mobile_ion_site_label", default="Na1",
+        help="CIF label of the start sites (hops go to every neighboring site that can hold the ion)",
+    )
     event_parser.add_argument(
         "local_env_cutoff_dict", default="Na+,Na+,4.0;Na+,Si4+,4.0"
     )
@@ -149,20 +151,17 @@ def build_parser() -> argparse.ArgumentParser:
         widget="DirChooser",
     )
     event_parser.add_argument("supercell_shape", default="2,1,1")
-    # event_parser.add_argument("generate_events")
 
     # output
     event_parser.add_argument(
         "verbosity", choices=["INFO", "WARNING", "CRITICAL"], default="WARNING"
     )
-    event_parser.add_argument("--export_local_env_structure", action="store_true")
 
     # things that shouldn't change at all
     event_parser.add_argument("event_fname", default="events.json")
 
     event_parser.add_argument("--distance_matrix_rtol", default=0.01, type=float)
     event_parser.add_argument("--distance_matrix_atol", default=0.01, type=float)
-    event_parser.add_argument("--find_nearest_if_fail", default=False)
 
     fitting_parser = subs.add_parser(
         "fitLCEmodel", help="fit the local cluster expansion model."
@@ -273,51 +272,25 @@ def run_command(args: argparse.Namespace) -> None:
         a.to(args.local_cluster_expansion_json)
 
     if args.command == "GenerateEvents":
-        np.set_printoptions(precision=2)
-        args.site_mapping = ast.literal_eval(args.site_mapping)
-        tmp_local_env_cutoff_dict = {}
-
-        for cutoff in args.local_env_cutoff_dict.split(";"):
-            cutoff = cutoff.split(",")
-            tmp_local_env_cutoff_dict[(str(cutoff[0]), str(cutoff[1]))] = float(
-                cutoff[2]
-            )
-
-        args.local_env_cutoff_dict = tmp_local_env_cutoff_dict
-
-        # supercell
-        args.supercell_shape = [int(scale) for scale in args.supercell_shape.split(",")]
-
-        # fanme_path
-        args.event_fname = str(Path(args.events_output_dir).expanduser() / args.event_fname)
-
-        if isinstance(args.find_nearest_if_fail, str):
-            args.find_nearest_if_fail = args.find_nearest_if_fail.lower() in {
-                "1",
-                "true",
-                "yes",
-                "y",
-            }
-
-        print((vars(args)))
-
-        generator = EventGenerator()
-        generator.generate_events(
-            structure_file=args.prim_cif_name,
-            convert_to_primitive_cell=args.convert_to_primitive_cell,
-            local_env_cutoff_dict=args.local_env_cutoff_dict,
-            mobile_ion_identifiers=(
-                args.mobile_ion_specie_identifier,
-                args.mobile_ion_specie_2_identifier,
-            ),
-            site_mapping=args.site_mapping,
-            distance_matrix_rtol=args.distance_matrix_rtol,
-            distance_matrix_atol=args.distance_matrix_atol,
-            find_nearest_if_fail=args.find_nearest_if_fail,
-            export_local_env_structure=args.export_local_env_structure,
-            supercell_shape=args.supercell_shape,
-            event_file=args.event_fname,
+        cutoffs = {}
+        for entry in args.local_env_cutoff_dict.split(";"):
+            a, b, radius = entry.split(",")
+            cutoffs[(a.strip(), b.strip())] = float(radius)
+        lattice = LatticeStructure.from_cif(
+            Path(args.prim_cif_name).expanduser(),
+            site_mapping=ast.literal_eval(args.site_mapping),
+            primitive=args.convert_to_primitive_cell,
         )
+        lattice.make_supercell([int(scale) for scale in args.supercell_shape.split(",")])
+        events = HopEvents(
+            cutoffs=cutoffs,
+            site=args.mobile_ion_site_label or None,
+            rtol=args.distance_matrix_rtol,
+            atol=args.distance_matrix_atol,
+        ).generate(lattice)
+        output = Path(args.events_output_dir).expanduser() / args.event_fname
+        events.to(output)
+        print(f"{len(events)} events written to {output}")
 
     if args.command == "KMCSimulation":
         work_dir = Path(args.work_dir).expanduser()

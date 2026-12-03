@@ -95,43 +95,16 @@ class TestNASICONbulk(unittest.TestCase):
         )
 
     def test_generate_events(self):
-        mobile_ion_identifiers = ("Na1", "Na2")
-        structure_file = (
-            f"{file_path}/EntryWithCollCode15546_Na4Zr2Si3O12_573K.cif"
-        )
-        local_env_cutoff_dict = {("Na+", "Na+"): 4, ("Na+", "Si4+"): 4}
-        from kmcpy.event.generators import EventGenerator
+        import kmcpy
 
-        generator = EventGenerator()
-        generator.generate_events(
-            structure_file=structure_file,
-            local_env_cutoff_dict=local_env_cutoff_dict,
-            mobile_ion_identifiers=mobile_ion_identifiers,
-            site_mapping={"Na": ["Na", "X"], "Zr": "Zr", "Si": ["Si", "P"], "O": "O"},
-            distance_matrix_rtol=0.01,
-            distance_matrix_atol=0.01,
-            find_nearest_if_fail=False,
-            convert_to_primitive_cell=False,
-            export_local_env_structure=True,
-            supercell_shape=[2, 1, 1],
-            event_file=str(self.tmp_path / "events.json"),
+        lattice = kmcpy.LatticeStructure.from_cif(
+            f"{file_path}/EntryWithCollCode15546_Na4Zr2Si3O12_573K.cif",
+            {"Na": ["Na", "X"], "Zr": "Zr", "Si": ["Si", "P"], "O": "O"},
+            primitive=True,
+        ).make_supercell((2, 1, 1))
+        kmcpy.HopEvents(cutoffs={("Na+", "Na+"): 4, ("Na+", "Si4+"): 4}, site="Na1").generate(lattice).to(
+            str(self.tmp_path / "events.json")
         )
-
-        reference_local_env_dict = generator.generate_events(
-            structure_file=structure_file,
-            local_env_cutoff_dict=local_env_cutoff_dict,
-            mobile_ion_identifiers=mobile_ion_identifiers,
-            site_mapping={"Na": ["Na", "X"], "Zr": "Zr", "Si": ["Si", "P"], "O": "O"},
-            distance_matrix_rtol=0.01,
-            distance_matrix_atol=0.01,
-            find_nearest_if_fail=False,
-            convert_to_primitive_cell=True,
-            export_local_env_structure=True,
-            supercell_shape=[2, 1, 1],
-            event_file=str(self.tmp_path / "events.json"),
-        )
-
-        print("reference_local_env_dict:", reference_local_env_dict)
 
         from kmcpy.event import EventLibrary
 
@@ -162,7 +135,6 @@ class TestNASICONbulk(unittest.TestCase):
             ]
             self.assertEqual(generated.get_dependent_events(index), expected_dependencies)
 
-        self.assertGreaterEqual(len(reference_local_env_dict), 1)
 
     def test_generate_local_cluster_exapnsion(self):
         from kmcpy.models.local_cluster_expansion import LocalClusterExpansion
